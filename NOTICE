@@ -38,8 +38,9 @@ Bluetooth SIG, Inc.
 See Packages/DeviceFingerprint/Sources/DeviceFingerprint/Resources/ble-data-NOTICE.txt
 and ble-data-SOURCE.txt for the upstream files and commits.
 
-IEEE Registration Authority MA-L assignments
+IEEE Registration Authority MA-L and CID assignments
 mDNSShark/Resources/oui-database.txt lists MAC address prefixes and organization
-names from the IEEE Registration Authority's public MA-L list,
-https://standards-oui.ieee.org/oui/oui.csv, retrieved 2026-11-27 and converted
+names from the IEEE Registration Authority's public MA-L and CID lists,
+https://standards-oui.ieee.org/oui/oui.csv and
+https://standards-oui.ieee.org/cid/cid.csv, retrieved 2026-11-30 and converted
 by scripts/convert_ieee_oui.py.

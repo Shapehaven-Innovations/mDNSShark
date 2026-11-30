@@ -19,7 +19,7 @@ public enum ApplianceVendorHint {
         "Enphase Energy", "SolarEdge Technologies", "Fronius Schweissmaschinen", "SMA Solar Technology AG", "SUNGROW POWER SUPPLY CO.,LTD.",
         "GoodWe Technologies CO., Ltd", "VICTRON BV", "Sense Labs, Inc.",
         // Home control
-        "ecobee inc", "Resideo", "tado GmbH", "The Chamberlain Group, Inc", "Kwikset", "August Home, Inc.", "Orbit Irrigation",
+        "ecobee inc", "Resideo", "tado GmbH", "The Chamberlain Group, Inc", "Kwikset", "August Home, Inc.", "Allegion PLC", "Orbit Irrigation",
         "Rain Bird Corporation", "Husqvarna AB",
         // Grills and other
         "Weber-Stephen Products LLC", "Apption Labs Limited", "Apption Labs Ltd", "Eight Sleep",
