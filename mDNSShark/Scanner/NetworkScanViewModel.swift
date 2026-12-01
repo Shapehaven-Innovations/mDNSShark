@@ -657,7 +657,9 @@ final class NetworkScanViewModel: ObservableObject {
         var byIP: [String: DiscoveredDevice] = [:]
 
         var services: [DiscoveredService] = []
-        for (device, ip) in zip(raw, plan.effectiveIPByRow) {
+        // Bare sweep rows go last, so a host's advertised facts do not depend on whether the sweep answered first.
+        let pairs = Array(zip(raw, plan.effectiveIPByRow))
+        for (device, ip) in pairs.filter({ !$0.0.isSweepRow }) + pairs.filter({ $0.0.isSweepRow }) {
             guard let ip else {
                 // A Bonjour row whose resolve has not answered yet is neither a device nor a service, so it never flashes a services node.
                 guard device.resolveSettled else { continue }
@@ -749,6 +751,18 @@ final class NetworkScanViewModel: ObservableObject {
                 dispatchDescriptionFetchIfNeeded(ip: ip, locationURL: device.locationURL, allowed: onLocalSubnet != false || requested, pinHost: onLocalSubnet == false)
                 dispatchGoogleWifiIfNeeded(ip: ip, serviceType: device.serviceType, allowed: onLocalSubnet != false || requested)
             }
+        }
+        // Sweep and SSDP evidence is gathered from every row at an address, so it does not depend on which arrived first.
+        for (device, ip) in zip(raw, plan.effectiveIPByRow) {
+            guard let ip, var row = byIP[ip] else { continue }
+            switch device.sweepAnswer {
+            case .open(let port):    row.sweepOpenPorts.insert(port)
+            case .refused(let port): row.sweepRefusedPorts.insert(port)
+            case nil:                break
+            }
+            if device.serviceDomain == "ssdp" { row.heardSSDP = true }
+            if device.isAssumed { row.isAssumedGateway = true }
+            byIP[ip] = row
         }
         services.sort { ($0.name, $0.typeLabel, $0.id) < ($1.name, $1.typeLabel, $1.id) }
         let rows = Array(byIP.values).sorted { $0.ipAddress < $1.ipAddress }

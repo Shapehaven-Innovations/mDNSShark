@@ -93,6 +93,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				ChecksumHelpers.swift,
+				ConnectionRefusal.swift,
 				MDNSFrameBuilder.swift,
 				MDNSListener.swift,
 				PacketDirection.swift,

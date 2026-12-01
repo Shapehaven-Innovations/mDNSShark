@@ -117,8 +117,16 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
     private var cancellables = Set<AnyCancellable>()
     // Held so cancelScan() can stop the pending end-of-scan block from ending a restarted scan early.
     private var scanEndWorkItem: DispatchWorkItem?
-    // Held as one replaceable subscription so repeated scans do not stack duplicate $discoveredIPs sinks.
-    private var discoveredIPsSubscription: AnyCancellable?
+    /// Bumped by `scanNetwork` and `cancelScan`; anything an earlier scan queued carries an old value and is dropped. Main queue only.
+    private(set) var scanToken = 0
+    /// Runs one subnet sweep and completes on the main queue; a seam so tests decide when the result lands.
+    lazy var sweep: (@escaping (SweepResult) -> Void) -> Void = { [localScanner] completion in
+        localScanner.scanLocalSubnet(port: NWEndpoint.Port(rawValue: 80)!, completion: completion)
+    }
+    /// Starts one scan's Bonjour browsers and SSDP search; a seam so tests send nothing on the network.
+    lazy var discover: (TimeInterval, Int) -> Void = { [weak self] duration, token in
+        self?.startDiscovery(duration: duration, token: token)
+    }
     // Held so cancelScan() can close the previous scan's SSDP socket instead of leaving it listening.
     private var ssdpSource: DispatchSourceRead?
 
@@ -147,6 +155,10 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         private(set) var hostKey: String?
         /// False until the resolve answered (address, host-only fallback, or failure); sweep and SSDP rows are born settled.
         var resolveSettled = false
+        /// True for a sweep row listed as the gateway or `.1` guess although it did not answer.
+        var isAssumed = false
+        /// How this address answered the sweep's connection check, nil when it gave no answer or has not been asked.
+        var sweepAnswer: SweepAnswer?
 
         static func normalizedHostKey(_ host: String?) -> String? {
             guard let lowered = host?.lowercased(), !lowered.isEmpty else { return nil }
@@ -158,6 +170,8 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         var ssdpServer: String?
 
         var identifier: String { friendlyName ?? serviceName }
+        /// True for a row the subnet sweep listed, which carries a placeholder type and nothing the host advertised.
+        var isSweepRow: Bool { serviceType == "tcp" }
         
         init(serviceName: String, serviceDomain: String, serviceType: String) {
             self.serviceName = serviceName
@@ -180,31 +194,14 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         devices.removeAll()
         isScanning = true
         stopActiveResolves()
+        scanToken += 1
+        let token = scanToken
         logger.info("Starting network scan for service types: \(Self.serviceTypes)")
         
-        // Start Bonjour scanning.
-        for type in Self.serviceTypes {
-            createAndStartBrowser(for: type)
-        }
-        
-        // Start SSDP scanning with the provided duration.
-        scanSSDP(duration: duration)
+        discover(duration, token)
         
         // Start local TCP subnet scanning.
-        localScanner.scanLocalSubnet(port: NWEndpoint.Port(rawValue: 80)!)
-        discoveredIPsSubscription = localScanner.$discoveredIPs
-            .sink { [weak self] ips in
-                guard let self = self else { return }
-                for ip in ips {
-                    if !self.devices.contains(where: { $0.resolvedIPAddress == ip }) {
-                        let device = Device(serviceName: ip, serviceDomain: "local", serviceType: "tcp")
-                        device.resolvedIPAddress = ip
-                        device.resolveSettled = true
-                        self.devices.append(device)
-                        self.logger.info("Local scan discovered device at IP: \(ip)")
-                    }
-                }
-            }
+        sweep { [weak self] result in self?.applySweep(result, token: token) }
 
         // End the scan after the specified duration.
         let endWorkItem = DispatchWorkItem { [weak self] in
@@ -222,17 +219,48 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
     /// Stops an in-flight scan immediately so a fresh one can start, and does nothing when no scan is running.
     func cancelScan() {
         guard isScanning else { return }
+        scanToken += 1
         scanEndWorkItem?.cancel()
         scanEndWorkItem = nil
         for browser in bonjourBrowsers { browser.cancel() }
         bonjourBrowsers.removeAll()
         ssdpSource?.cancel()
         ssdpSource = nil
-        discoveredIPsSubscription?.cancel()
-        discoveredIPsSubscription = nil
         stopActiveResolves()
         isScanning = false
         logger.info("Scan cancelled for restart.")
+    }
+
+    private func startDiscovery(duration: TimeInterval, token: Int) {
+        // Start Bonjour scanning.
+        for type in Self.serviceTypes {
+            createAndStartBrowser(for: type, token: token)
+        }
+        
+        // Start SSDP scanning with the provided duration.
+        scanSSDP(duration: duration, token: token)
+    }
+
+    /// Lists the swept addresses of the current scan, attaching an answer to a row already listed at that address. Main queue only.
+    private func applySweep(_ result: SweepResult, token: Int) {
+        guard token == scanToken else { return }
+        var annotatedListedRow = false
+        for ip in result.addresses {
+            if let listed = devices.first(where: { $0.resolvedIPAddress == ip }) {
+                guard let answer = result.answers[ip] else { continue }
+                listed.sweepAnswer = answer
+                annotatedListedRow = true
+            } else {
+                let device = Device(serviceName: ip, serviceDomain: "local", serviceType: "tcp")
+                device.resolvedIPAddress = ip
+                device.resolveSettled = true
+                device.isAssumed = ip == result.assumedGateway
+                device.sweepAnswer = result.answers[ip]
+                devices.append(device)
+                logger.info("Local scan discovered device at IP: \(ip)")
+            }
+        }
+        if annotatedListedRow { republishDevices() }
     }
 
     /// Stops every in-flight resolve and drops its references first, so the callbacks a stop() triggers find no mapping and return.
@@ -245,7 +273,7 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
     }
     
     // MARK: - Bonjour Scanning
-    private func createAndStartBrowser(for serviceType: String) {
+    private func createAndStartBrowser(for serviceType: String, token: Int) {
         let descriptor = NWBrowser.Descriptor.bonjour(type: serviceType, domain: nil)
         let parameters: NWParameters = serviceType.contains("_udp") ? .udp : .tcp
         let browser = NWBrowser(for: descriptor, using: parameters)
@@ -261,14 +289,14 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         
         browser.browseResultsChangedHandler = { [weak self] (results: Set<NWBrowser.Result>, changes: Set<NWBrowser.Result.Change>) -> Void in
             guard let self = self else { return }
-            self.processBrowseResults(results)
+            self.processBrowseResults(results, token: token)
         }
         
         browser.start(queue: bonjourQueue)
         bonjourBrowsers.append(browser)
     }
     
-    private func processBrowseResults(_ results: Set<NWBrowser.Result>) {
+    private func processBrowseResults(_ results: Set<NWBrowser.Result>, token: Int) {
         for result in results {
             switch result.endpoint {
             case .service(let name, let type, let domain, _):
@@ -278,19 +306,22 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
                 guard !type.hasPrefix("_mdnssharklnp._tcp"),
                       !name.hasPrefix("_mdnssharklnp._tcp") else { continue }
                 DispatchQueue.main.async {
-                    if !self.devices.contains(where: { $0.serviceName == name &&
-                        $0.serviceDomain == domain &&
-                        $0.serviceType == type }) {
-                        let device = Device(serviceName: name, serviceDomain: domain, serviceType: type)
-                        self.devices.append(device)
-                        self.logger.info("Bonjour discovered: \(name) in domain: \(domain) of type: \(type)")
-                        self.resolveService(name: name, type: type, domain: domain)
-                    }
+                    self.appendBrowsedService(name: name, type: type, domain: domain, token: token)
                 }
             default:
                 break
             }
         }
+    }
+
+    /// Adds a browsed service once and starts its resolve. Main queue only.
+    func appendBrowsedService(name: String, type: String, domain: String, token: Int) {
+        guard token == scanToken else { return }
+        guard !devices.contains(where: { $0.serviceName == name && $0.serviceDomain == domain && $0.serviceType == type }) else { return }
+        let device = Device(serviceName: name, serviceDomain: domain, serviceType: type)
+        devices.append(device)
+        logger.info("Bonjour discovered: \(name) in domain: \(domain) of type: \(type)")
+        resolveService(name: name, type: type, domain: domain)
     }
     
     private func resolveService(name: String, type: String, domain: String) {
@@ -325,7 +356,7 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
     }
     
     // MARK: - SSDP/UPnP Scanning via UDP
-    private func scanSSDP(duration: TimeInterval) {
+    private func scanSSDP(duration: TimeInterval, token: Int) {
         let ssdpAddress = "239.255.255.250"
         let ssdpPort: UInt16 = 1900
         let ssdpMessage = """
@@ -374,7 +405,7 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
                 let data = Data(buffer[0..<count])
                 if let response = String(data: data, encoding: .utf8) {
                     self?.logger.info("Received SSDP response: \(response)")
-                    self?.parseSSDPResponse(response)
+                    self?.parseSSDPResponse(response, token: token)
                 } else {
                     self?.logger.debug("Received non-string SSDP data")
                 }
@@ -391,7 +422,7 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         }
     }
     
-    private func parseSSDPResponse(_ response: String) {
+    func parseSSDPResponse(_ response: String, token: Int) {
         let lines = response.components(separatedBy: "\r\n")
         var headers: [String: String] = [:]
         for line in lines {
@@ -409,7 +440,7 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         let server = headers["server"]
         
         DispatchQueue.main.async { [weak self] in
-            guard let self = self else { return }
+            guard let self = self, token == self.scanToken else { return }
             if !self.devices.contains(where: { $0.serviceName == usn && $0.serviceDomain == "ssdp" }) {
                 let device = Device(serviceName: usn, serviceDomain: "ssdp", serviceType: "ssdp")
                 device.ssdpServer = server

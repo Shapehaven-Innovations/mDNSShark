@@ -116,6 +116,13 @@ struct DiscoveredDevice: Identifiable, Equatable {
     var probeRefused: Bool = false
     /// True when the user asked for probes on this off-network host in the current scan only.
     var probeRequested = false
+    /// Ports the subnet sweep's connection check found open, and those it found refused with a TCP reset.
+    var sweepOpenPorts: Set<Int> = []
+    var sweepRefusedPorts: Set<Int> = []
+    /// True when any scan row behind this device came from an SSDP reply.
+    var heardSSDP = false
+    /// True when the sweep listed this address as the gateway although it did not answer.
+    var isAssumedGateway = false
 
     init(id: UUID = UUID(), hostname: String, ipAddress: String,
          macAddress: String? = nil, manufacturer: String? = nil,
@@ -138,6 +145,8 @@ struct DiscoveredDevice: Identifiable, Equatable {
             && l.probesSettled == r.probesSettled && l.addresses == r.addresses && l.ssdpServer == r.ssdpServer
             && l.isOnLocalSubnet == r.isOnLocalSubnet && l.isDefaultGateway == r.isDefaultGateway && l.httpRedirectByPort == r.httpRedirectByPort
             && l.paymentVendorSkip == r.paymentVendorSkip && l.probeRefused == r.probeRefused && l.probeRequested == r.probeRequested
+            && l.sweepOpenPorts == r.sweepOpenPorts && l.sweepRefusedPorts == r.sweepRefusedPorts
+            && l.heardSSDP == r.heardSSDP && l.isAssumedGateway == r.isAssumedGateway
     }
 
     /// Whether the system's default gateway is one of this device's addresses; nil when the gateway is unknown.

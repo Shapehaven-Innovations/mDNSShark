@@ -40,6 +40,14 @@ struct ReviewRequestPolicy {
         defaults.set(defaults.integer(forKey: Key.successfulScanCount) + 1, forKey: Key.successfulScanCount)
     }
 
+    /// Rows that count toward a successful scan: everything but the assumed gateway and this phone.
+    static func countedDevices(_ devices: [DiscoveredDevice], ownAddressKeys: Set<String>) -> Int {
+        devices.filter { device in
+            !device.isAssumedGateway
+                && ownAddressKeys.isDisjoint(with: ([device.ipAddress] + device.addresses).map(LocalInterfaces.addressMatchKey))
+        }.count
+    }
+
     /// True only when nothing the system alert could interrupt is running and the scene is active.
     static func isQuiet(scanning: Bool, bluetoothScanning: Bool, readingDeviceInfo: Bool, tunnelActive: Bool,
                         capturing: Bool, gateInFlight: Bool, securityRefreshing: Bool, sceneActive: Bool) -> Bool {

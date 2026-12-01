@@ -125,7 +125,8 @@ final class AppCoordinator: ObservableObject {
                 guard let self else { return }
                 self.widgetWriter.scanDidFinish(self.widgetInput())
                 self.deepLinkRouter.scanFinished()
-                ReviewRequestPolicy().noteSuccessfulScan(deviceCount: self.networkScanViewModel.devices.count)
+                ReviewRequestPolicy().noteSuccessfulScan(deviceCount: ReviewRequestPolicy.countedDevices(
+                    self.networkScanViewModel.devices, ownAddressKeys: self.networkScanViewModel.ownAddressMatchKeys))
             }
             .store(in: &cancellables)
 

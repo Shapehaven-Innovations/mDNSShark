@@ -22,6 +22,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     /// Recorded at startTunnel so capture-meta.json can tell "the LAN route was never added" apart from "added but the on-link route still won".
     private var lanInterfaceIPv4 = ""
     private var lanRouteStatus = "not attempted (includeAllNetworksInCapture off)"
+    /// The LAN subnet routed into the tunnel, so the relay knows which destinations are on it.
+    private var lanRoute: LANIPv4Route?
 
     private let sharedFileURL: URL = {
         FileManager.default
@@ -54,6 +56,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
                 lanInterfaceIPv4 = lan.addressText
                 lanRouteStatus = "added \(lan.networkText)/\(lan.netmaskText) via \(lan.interfaceName)"
                 includedRoutes.append(NEIPv4Route(destinationAddress: lan.networkText, subnetMask: lan.netmaskText))
+                lanRoute = lan
             } else {
                 lanRouteStatus = "not added (no running interface with a routable IPv4 address and netmask)"
             }
@@ -94,6 +97,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
 
         let fwd = PacketForwarder(
             flow: packetFlow,
+            lanRoute: lanRoute,
             onDecryptedHTTPS: { [weak self] payload, domain in
                 self?.handleDecryptedHTTPS(payload: payload, domain: domain)
             },

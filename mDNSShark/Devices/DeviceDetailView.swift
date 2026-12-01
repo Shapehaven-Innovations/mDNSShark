@@ -6,6 +6,7 @@ struct DeviceDetailView: View {
     @EnvironmentObject var scanVM: NetworkScanViewModel
     @EnvironmentObject var securityVM: SecurityViewModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     // Navigation-time snapshot. Only a fallback; see `device` below.
     private let snapshot: DiscoveredDevice
     @State private var confirmingProbe = false
@@ -78,12 +79,13 @@ struct DeviceDetailView: View {
                         if device.isApplianceMaker { AppBadge(text: "Appliance maker (vendor name is on the appliance list)", color: AppColors.pending) }
                         DetailRow(label: "Inferred OS", value: device.displayInferredOS ?? "Unknown")
                         if let server = device.ssdpServer { DetailRow(label: "Server header", value: server, selectable: true) }
-                        DetailRow(label: "Open Ports", value: device.openPorts.isEmpty ? "None" : device.openPorts.map { String($0) }.joined(separator: ", "))
                         if let skip = device.paymentVendorSkip {
                             Text(skip.note(offNetwork: device.isOnLocalSubnet == false)).font(.caption).foregroundColor(.secondary)
                         }
                     }
                 }
+
+                portsCard(device)
 
                 CardView {
                     VStack(alignment: .leading, spacing: 10) {
@@ -123,29 +125,6 @@ struct DeviceDetailView: View {
                     }
                 }
 
-                if !device.bonjourServices.isEmpty {
-                    CardView {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Bonjour Services").font(.headline)
-                            Divider()
-                            ForEach(device.bonjourServices) { svc in
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(svc.serviceType).font(.subheadline.weight(.semibold))
-                                    Text(svc.serviceName).font(.caption).foregroundColor(.secondary)
-                                    if svc.port > 0 { Text("Advertised port \(String(svc.port))").font(.caption2).foregroundColor(.secondary) }
-                                    if svc.serviceType == "_matterc._udp", let dt = svc.txtRecords["DT"], let name = BonjourTypeCatalog.matterDeviceTypeName(dt) {
-                                        Text(verbatim: "Matter device type: \(name) (DT \(dt))").font(.caption2).foregroundColor(.secondary)
-                                    }
-                                    ForEach(svc.txtRecords.sorted(by: { $0.key < $1.key }), id: \.key) { key, value in
-                                        Text(verbatim: "\(key): \(value)").font(.caption2).foregroundColor(.secondary)
-                                    }
-                                }
-                                if svc.id != device.bonjourServices.last?.id { Divider() }
-                            }
-                        }
-                    }
-                }
-
                 if !device.securityFindings.isEmpty {
                     CardView {
                         VStack(alignment: .leading, spacing: 10) {
@@ -162,6 +141,75 @@ struct DeviceDetailView: View {
             .padding(.horizontal).padding(.vertical, 8)
         }
         .toolbar(.hidden, for: .navigationBar)
+    }
+
+    /// What is open, advertised or refused on this device, with the advertisement names and TXT records behind a disclosure.
+    private func portsCard(_ device: DiscoveredDevice) -> some View {
+        let summary = PortsAndServices(device: device)
+        return CardView {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Ports and Services").font(.headline)
+                Divider()
+                if summary.isEmpty {
+                    Text("No open or advertised ports.").font(.caption).foregroundColor(.secondary)
+                }
+                ForEach(summary.rows) { portLine($0) }
+                ForEach(summary.notes, id: \.self) { Text($0).font(.subheadline) }
+                if !device.bonjourServices.isEmpty {
+                    DisclosureGroup {
+                        bonjourDetails(device.bonjourServices)
+                    } label: {
+                        Text("Bonjour details").font(.subheadline)
+                    }
+                }
+            }
+        }
+    }
+
+    /// One port line: three columns, stacked at accessibility text sizes where columns would break words apart.
+    private func portLine(_ row: PortsAndServices.Row) -> some View {
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+        return layout {
+            // Side by side an empty column keeps the others aligned; stacked it would only be a blank line.
+            if !stacked || row.portText != nil {
+                Text(verbatim: row.portText ?? "").font(.subheadline.weight(.semibold))
+                    .frame(minWidth: 76, alignment: .leading)
+            }
+            if !stacked || !row.serviceTypes.isEmpty {
+                Text(verbatim: row.serviceTypes.joined(separator: ", ")).font(.subheadline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !stacked || !row.stateText.isEmpty {
+                Text(row.stateText).font(.caption).foregroundColor(.secondary)
+                    .multilineTextAlignment(stacked ? .leading : .trailing)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .textSelection(.enabled)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func bonjourDetails(_ services: [BonjourService]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(services) { svc in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(svc.serviceType).font(.subheadline.weight(.semibold))
+                    Text(svc.serviceName).font(.caption).foregroundColor(.secondary)
+                    if svc.port > 0 { Text("Advertised port \(String(svc.port))").font(.caption2).foregroundColor(.secondary) }
+                    if svc.serviceType == "_matterc._udp", let dt = svc.txtRecords["DT"], let name = BonjourTypeCatalog.matterDeviceTypeName(dt) {
+                        Text(verbatim: "Matter device type: \(name) (DT \(dt))").font(.caption2).foregroundColor(.secondary)
+                    }
+                    ForEach(svc.txtRecords.sorted(by: { $0.key < $1.key }), id: \.key) { key, value in
+                        Text(verbatim: "\(key): \(value)").font(.caption2).foregroundColor(.secondary)
+                    }
+                }
+                if svc.id != services.last?.id { Divider() }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 8)
     }
 
     /// The payment or roadside skip implied by the MAC in the device's TXT record, if any.

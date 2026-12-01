@@ -20,6 +20,8 @@ final class PacketForwarder {
     private var tlsInterceptor: TLSInterceptor?
     private var dnsCache: [String: String] = [:]   // [destIP: hostname] from observed DNS responses
     private var onDecryptedHTTPS: ((Data, String) -> Void)?
+    /// The LAN subnet routed into the tunnel, nil when LAN capture is off.
+    private let lanRoute: LANIPv4Route?
 
     /// Measures per-flow relay latency (session open → first reply) without
     /// the cost or Console-attachment requirement of `os.Logger`: signposts
@@ -53,9 +55,11 @@ final class PacketForwarder {
     private static let mssOption = Data([0x02, 0x04, 0x05, 0xB4])
 
     init(flow: NEPacketTunnelFlow,
+         lanRoute: LANIPv4Route? = nil,
          onDecryptedHTTPS: ((Data, String) -> Void)? = nil,
          onPacket: @escaping PacketHandler) {
         self.flow = flow
+        self.lanRoute = lanRoute
         self.onDecryptedHTTPS = onDecryptedHTTPS
         self.onPacket = onPacket
     }
@@ -492,15 +496,14 @@ final class PacketForwarder {
             switch state {
             case .ready:
                 self.completeHandshake(session: session, key: key, srcIP: srcIP, srcPort: srcPort)
-            case .failed, .waiting:
+            case .failed(let error), .waiting(let error):
                 // LAN connection-refused arrives as .waiting on
-                // Network.framework, not .failed; either one means the
-                // relay's own connection to the real destination will never
-                // open, so tell the device now via RST instead of leaving
-                // it to retransmit its SYN until its own timeout gives up.
+                // Network.framework, not .failed; either one means this
+                // attempt is over, so close now and let closeTCPSession decide
+                // whether the device is told with an RST.
                 guard self.sessions[key] === session else { return }
-                self.logger.debug("[\(srcIP, privacy: .public):\(srcPort)→\(key.dstIP, privacy: .public):\(key.dstPort)] relay connection \(String(describing: state), privacy: .public); sending RST to device")
-                self.closeTCPSession(session, key: key, srcIP: srcIP, srcPort: srcPort, sendReset: true)
+                self.logger.debug("[\(srcIP, privacy: .public):\(srcPort)→\(key.dstIP, privacy: .public):\(key.dstPort)] relay connection \(String(describing: state), privacy: .public); closing")
+                self.closeTCPSession(session, key: key, srcIP: srcIP, srcPort: srcPort, sendReset: true, relayError: error)
             case .cancelled:
                 // Defensive: NWConnection.cancelled should only ever follow
                 // one of our own connection.cancel() calls, already routed
@@ -673,10 +676,13 @@ final class PacketForwarder {
     /// sends its own FIN, and that FIN's sequence number still needs to be
     /// acked even though this call's own final packet is unconditional.
     private func closeTCPSession(_ session: ActiveSession, key: SessionKey, srcIP: String, srcPort: UInt16,
-                                  deviceFINSeq: UInt32? = nil, sendReset: Bool = false, notifyDevice: Bool = true) {
+                                  deviceFINSeq: UInt32? = nil, sendReset: Bool = false, notifyDevice: Bool = true,
+                                  relayError: NWError? = nil) {
         guard sessions[key] === session, !session.torndown else { return }
         session.torndown = true
         endSignpostIfNoReply(session)
+        // Read before cancel(), which discards the path that says whether Local Network access was denied.
+        let unsatisfiedReason = session.connection.currentPath?.unsatisfiedReason
         session.connection.cancel()
         // Left in `sessions` (marked torndown) instead of removed
         // immediately, and lastActivity refreshed so the existing 60s idle
@@ -698,6 +704,13 @@ final class PacketForwarder {
             // reply with the RFC 9293 reset-generation form for a segment
             // with no ACK flag (seq=0, ack=their SYN's seq+1) instead of
             // leaving it to retransmit its SYN until it gives up on its own.
+
+            // A LAN address that did not refuse stays silent, and the session is dropped so a retransmitted SYN gets a fresh attempt.
+            guard ConnectionRefusal.relaySendsReset(to: key.dstIP, lanRoute: lanRoute, error: relayError,
+                                                    unsatisfiedReason: unsatisfiedReason) else {
+                sessions.removeValue(forKey: key)
+                return
+            }
             sendRFC793Reset(key: key, srcIP: srcIP, srcPort: srcPort,
                              incomingSeq: session.clientISN, incomingHasACK: false, consumed: 1)
             return
@@ -745,7 +758,7 @@ final class PacketForwarder {
                 // the device to time out on its own — same reasoning as
                 // TLSSession.close() being reached from every termination
                 // path, not just the device-initiated one.
-                self.closeTCPSession(session, key: key, srcIP: srcIP, srcPort: srcPort, sendReset: error != nil)
+                self.closeTCPSession(session, key: key, srcIP: srcIP, srcPort: srcPort, sendReset: error != nil, relayError: error)
             }
         }
     }

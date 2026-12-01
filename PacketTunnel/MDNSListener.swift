@@ -86,6 +86,12 @@ struct LANIPv4Route: Equatable {
     var networkText: String { Self.dotted(networkAddress) }
 
     static func dotted(_ bytes: [UInt8]) -> String { bytes.map(String.init).joined(separator: ".") }
+
+    /// Whether a dotted IPv4 address falls inside this subnet.
+    func contains(_ ipv4: String) -> Bool {
+        let octets = ipv4.split(separator: ".").compactMap { UInt8($0) }
+        return octets.count == 4 && zip(octets, netmask).map { $0 & $1 } == networkAddress
+    }
 }
 
 /// Chooses the LAN subnet route from interface descriptors so the provider never names a BSD interface (en0 is not Wi-Fi on every device, and the Mac app differs again).
