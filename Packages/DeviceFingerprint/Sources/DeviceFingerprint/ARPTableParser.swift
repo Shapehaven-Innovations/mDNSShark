@@ -14,10 +14,29 @@ import Darwin
 public struct ARPTableEntry: Equatable {
     public let ipAddress: String
     public let macAddress: String?
+    /// `rmx_expire` in calendar seconds since 1970, 0 when the entry has none (static) or the kernel reported none.
+    public let expires: Int32
 
-    public init(ipAddress: String, macAddress: String?) {
+    public init(ipAddress: String, macAddress: String?, expires: Int32 = 0) {
         self.ipAddress = ipAddress
         self.macAddress = macAddress
+        self.expires = expires
+    }
+
+    /// Kernel default for `net.link.ether.inet.max_age`, in seconds.
+    public static let defaultMaxAge = 1200
+
+    /// The system's ARP entry lifetime, or the default when the sandbox refuses the read.
+    public static func systemMaxAge() -> Int {
+        var value: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        guard sysctlbyname("net.link.ether.inet.max_age", &value, &size, nil, 0) == 0, value > 0 else { return defaultMaxAge }
+        return Int(value)
+    }
+
+    /// True when the entry was refreshed at or after five seconds before `scanStart`: its expiry minus the entry lifetime.
+    public func isFresh(since scanStart: Date, maxAge: Int) -> Bool {
+        expires > 0 && Double(expires) - Double(maxAge) >= scanStart.timeIntervalSince1970 - 5
     }
 }
 
@@ -70,6 +89,8 @@ public enum ARPTableParser {
     private static let rtmMsglenOffset = 0
     private static let rtmFlagsOffset = 8
     private static let rtmAddrsOffset = 12
+    /// `rt_metrics.rmx_expire` (an `Int32` after `rmx_locks`, `rmx_mtu` and `rmx_hopcount`) sits 48 bytes into the message.
+    private static let rmxExpireOffset = 48
     /// `RTF_LLINFO` (0x400). Not `private`: `ARPTableReader` needs the same
     /// value for the sysctl MIB itself, and it's hidden from the iOS SDK
     /// the same way the other route constants above are.
@@ -122,7 +143,7 @@ public enum ARPTableParser {
             }
 
             if let ip {
-                entries.append(ARPTableEntry(ipAddress: ip, macAddress: mac))
+                entries.append(ARPTableEntry(ipAddress: ip, macAddress: mac, expires: readInt32(bytes, at: offset + rmxExpireOffset)))
             }
         }
 

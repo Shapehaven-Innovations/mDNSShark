@@ -129,6 +129,24 @@ final class ARPTableParserTests: XCTestCase {
         XCTAssertTrue(ARPTableParser.parse(Data(buffer)).isEmpty)
     }
 
+    // MARK: - expire
+
+    func test_parseReadsExpire() {
+        var buffer = makeEntry(ip: (192, 168, 1, 8), mac: [0x01, 0x02, 0x03, 0x04, 0x05, 0x06])
+        let expires: Int32 = 1_800_000_000
+        for i in 0..<4 { buffer[48 + i] = UInt8((expires >> Int32(8 * i)) & 0xFF) }
+        XCTAssertEqual(ARPTableParser.parse(Data(buffer))[0].expires, expires)
+        XCTAssertEqual(ARPTableParser.parse(Data(makeEntry(ip: (192, 168, 1, 9), mac: nil)))[0].expires, 0)
+    }
+
+    func test_isFresh_comparesExpiryMinusMaxAgeToScanStart() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertTrue(ARPTableEntry(ipAddress: "a", macAddress: nil, expires: 1_001_200).isFresh(since: start, maxAge: 1200))
+        XCTAssertTrue(ARPTableEntry(ipAddress: "a", macAddress: nil, expires: 1_001_196).isFresh(since: start, maxAge: 1200))
+        XCTAssertFalse(ARPTableEntry(ipAddress: "a", macAddress: nil, expires: 1_001_194).isFresh(since: start, maxAge: 1200))
+        XCTAssertFalse(ARPTableEntry(ipAddress: "a", macAddress: nil, expires: 0).isFresh(since: start, maxAge: 1200))
+    }
+
     // MARK: - ARPLookup
 
     func test_lookup_resolvedMAC_isReturned() {

@@ -1,0 +1,322 @@
+// mDNSSharkTests/LANScanEvidenceTests.swift
+import Testing
+import Foundation
+import Combine
+import DeviceFingerprint
+@testable import mDNSShark
+
+/// A view model on 192.168.1.0/24 with the phone at .20 and the router at .1, scan started at `start`.
+@MainActor
+struct LANFixture {
+    static let subnet = LocalInterfaces.IPv4Subnet(network: 0xC0A80100, prefixLength: 24)
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    let vm: NetworkScanViewModel
+
+    init(gateways: [String] = ["192.168.1.1"], lookup: @escaping @Sendable (String) -> ARPLookup = { _ in .hidden },
+         entries: [ARPTableEntry] = [], subnetProvider: (() -> LocalInterfaces.IPv4Subnet)? = nil) {
+        vm = NetworkScanViewModel(ownAddresses: {
+            LocalInterfaces.OwnAddresses(primary: ["192.168.1.20"], all: ["192.168.1.20"], ipv4Subnets: [Self.subnet],
+                                         gatewaysIPv4: gateways, primarySubnet: subnetProvider?() ?? Self.subnet)
+        }, probe: { _, _ in }, arpLookup: lookup)
+        vm.arpEntries = { entries }
+        vm.arpMaxAgeSeconds = 1200
+        vm.seedScanStart(start)
+    }
+
+    /// A resolved Bonjour row, as a printer at `ip` would produce.
+    static func bonjour(_ ip: String, host: String? = nil, txt: [String: String]? = nil) -> NetworkScanner.Device {
+        let d = NetworkScanner.Device(serviceName: "svc-\(ip)", serviceDomain: "local", serviceType: "_ipp._tcp.")
+        d.resolvedIPAddress = ip
+        d.resolvedAddresses = [ip]
+        if let host { d.hostName = host }
+        d.txtRecords = txt
+        d.resolveSettled = true
+        return d
+    }
+
+    static func sweep(_ ip: String, answer: SweepAnswer? = .open(port: 80), assumed: Bool = false) -> NetworkScanner.Device {
+        let d = NetworkScanner.Device(serviceName: ip, serviceDomain: "local", serviceType: "tcp")
+        d.resolvedIPAddress = ip
+        d.resolveSettled = true
+        d.isAssumed = assumed
+        d.sweepAnswer = answer
+        return d
+    }
+
+    static func ssdp(usn: String, location: String) -> NetworkScanner.Device {
+        let d = NetworkScanner.Device(serviceName: usn, serviceDomain: "ssdp", serviceType: "ssdp")
+        d.usn = usn
+        let url = URL(string: location)
+        d.locationURL = url
+        d.resolvedIPAddress = url?.host
+        d.resolveSettled = true
+        return d
+    }
+
+    func settle(_ ip: String, _ enrichments: [DeviceEnrichment] = []) {
+        vm.ingestEnrichment(ip: ip, enrichments: enrichments, completesProbeSet: true)
+    }
+
+    func observation(_ ip: String) -> LANObservation? {
+        vm.lanScanInput()?.observations.first { $0.ip == ip }
+    }
+}
+
+private func mac(_ m: String, source: EnrichmentSource = .ouiLookup, ports: [Int] = []) -> DeviceEnrichment {
+    DeviceEnrichment(mac: m, manufacturer: nil, inferredOS: nil, openPorts: ports, source: source)
+}
+
+/// An ARP table that shows MACs, so the scan is not in the hidden case.
+private let visible: @Sendable (String) -> ARPLookup = { _ in .resolved("aa:bb:cc:00:00:01") }
+
+@MainActor
+@Suite("Inventory observations come from this scan only")
+struct LANScanEvidenceTests {
+    @Test func carriedMACIsNotEvidence() {
+        let f = LANFixture()
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
+        f.settle("192.168.1.30", [mac("a4:77:33:00:00:01")])
+        f.vm.resetForNewScan()
+        f.vm.seedScanStart(f.start)
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
+        #expect(f.vm.devices.first?.macAddress == "a4:77:33:00:00:01")   // shown from last scan
+        let o = f.observation("192.168.1.30")
+        #expect(o?.macs.isEmpty == true)
+        #expect(o?.settled == false)
+    }
+
+    @Test func heldRowsProduceNoObservation() {
+        let f = LANFixture()
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
+        f.vm.resetForNewScan()
+        f.vm.seedScanStart(f.start)
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.31", host: "lamp.local.")])
+        #expect(Set(f.vm.devices.map(\.ipAddress)) == ["192.168.1.30", "192.168.1.31"])   // the old row is still shown
+        #expect(f.vm.lanScanInput()?.observations.map(\.ip) == ["192.168.1.31"])
+    }
+
+    @Test func rememberedIdentityIsNotEvidence() {
+        let f = LANFixture()
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
+        f.vm.resetForNewScan()
+        f.vm.seedScanStart(f.start)
+        f.vm.apply(raw: [LANFixture.sweep("192.168.1.30")])
+        f.settle("192.168.1.30")
+        let o = f.observation("192.168.1.30")
+        #expect(o != nil)
+        #expect(o?.hostNames.isEmpty == true)
+    }
+
+    @Test func hostNamesComeFromThisScansRows() {
+        let f = LANFixture()
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "TV.local.")])
+        #expect(f.observation("192.168.1.30")?.hostNames.contains("TV.local.") == true)
+    }
+
+    @Test func unsettledOrSilentRowIsNotWritten() {
+        let f = LANFixture()
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local."),
+                         LANFixture.sweep("192.168.1.1", answer: nil, assumed: true)])
+        f.settle("192.168.1.1")
+        let input = f.vm.lanScanInput()
+        #expect(input?.observations.first { $0.ip == "192.168.1.30" }?.settled == false)
+        #expect(input?.observations.first { $0.ip == "192.168.1.1" }?.answered == false)
+        let result = LANMatcher.reconcile(input?.observations ?? [], records: [], network: input?.network)
+        #expect(result.records.isEmpty)
+    }
+
+    @Test func staleARPEntryIsNotMACEvidence() {
+        let f = LANFixture(lookup: visible, entries: [ARPTableEntry(ipAddress: "192.168.1.30", macAddress: "a4:77:33:00:00:01",
+                                                   expires: Int32(1_800_000_000 + 1200 - 60))])
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
+        f.settle("192.168.1.30", [mac("a4:77:33:00:00:01", source: .arpTableLookup)])
+        #expect(f.observation("192.168.1.30")?.macs.isEmpty == true)
+    }
+
+    @Test func refreshedARPEntryIsEvidence() {
+        let f = LANFixture(lookup: visible, entries: [ARPTableEntry(ipAddress: "192.168.1.30", macAddress: "a4:77:33:00:00:01",
+                                                   expires: Int32(1_800_000_000 + 1200 + 10))])
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
+        f.settle("192.168.1.30", [mac("a4:77:33:00:00:01", source: .arpTableLookup)])
+        #expect(f.observation("192.168.1.30")?.macs == ["a4:77:33:00:00:01"])
+    }
+
+    @Test func staleARPEntryCountsWhenTheAddressAnsweredTCP() {
+        let f = LANFixture(lookup: visible, entries: [ARPTableEntry(ipAddress: "192.168.1.30", macAddress: "a4:77:33:00:00:01", expires: 0)])
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local."), LANFixture.sweep("192.168.1.30")])
+        f.settle("192.168.1.30", [mac("a4:77:33:00:00:01", source: .arpTableLookup)])
+        #expect(f.observation("192.168.1.30")?.macs == ["a4:77:33:00:00:01"])
+    }
+
+    @Test func hiddenARPWritesNoMAC() {
+        let f = LANFixture(lookup: { _ in .hidden },
+                           entries: [ARPTableEntry(ipAddress: "192.168.1.30", macAddress: "a4:77:33:00:00:01", expires: Int32(1_800_001_300))])
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.", txt: ["mac": "b8:27:eb:00:00:02"])])
+        f.settle("192.168.1.30", [mac("a4:77:33:00:00:01", source: .arpTableLookup), mac("00:11:22:33:44:55", source: .ouiLookup)])
+        let input = f.vm.lanScanInput()
+        #expect(input?.macsHidden == true)
+        #expect(input?.network?.gatewayMAC == nil)
+        // TXT and NBSTAT MACs still count; the ARP one does not.
+        #expect(Set(input?.observations.first?.macs ?? []) == ["b8:27:eb:00:00:02", "00:11:22:33:44:55"])
+    }
+
+    @Test func gatewayMACComesFromTheSystemGatewayOnly() {
+        let lookup: @Sendable (String) -> ARPLookup = { ip in ip == "192.168.1.1" ? .resolved("AA:BB:CC:00:00:01") : .missing }
+        #expect(LANFixture(lookup: lookup).vm.lanScanInput().map { $0.network?.gatewayMAC } == nil)   // no scan rows yet
+        let withGateway = LANFixture(lookup: lookup)
+        withGateway.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
+        #expect(withGateway.vm.lanScanInput()?.network?.gatewayMAC == "aa:bb:cc:00:00:01")
+        // No reported gateway: the .1 guess is never looked up.
+        let noGateway = LANFixture(gateways: [], lookup: lookup)
+        noGateway.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
+        #expect(noGateway.vm.lanScanInput()?.network?.gatewayMAC == nil)
+        // A gateway outside the subnet is ignored.
+        let outside = LANFixture(gateways: ["10.0.0.1"], lookup: { _ in .resolved("AA:BB:CC:00:00:09") })
+        outside.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
+        #expect(outside.vm.lanScanInput()?.network?.gatewayMAC == nil)
+    }
+
+    @Test func rootDeviceUDNOnly() {
+        let f = LANFixture()
+        f.vm.apply(raw: [
+            LANFixture.ssdp(usn: "uuid:AAA::upnp:rootdevice", location: "http://192.168.1.1:80/root.xml"),
+            LANFixture.ssdp(usn: "uuid:BBB::urn:schemas-upnp-org:service:WANIPConnection:1", location: "http://192.168.1.1:80/wan.xml"),
+            LANFixture.ssdp(usn: "uuid:CCC::upnp:rootdevice", location: "http://192.168.1.50:80/tv.xml"),
+            LANFixture.ssdp(usn: "uuid:AAA", location: "http://192.168.1.1:80/root.xml"),
+        ])
+        #expect(f.vm.lanScanInput()?.network?.gatewayUDNs == ["uuid:AAA"])
+    }
+
+    @Test func assumedGatewayAloneIsNotSaved() {
+        let f = LANFixture()
+        f.vm.apply(raw: [LANFixture.sweep("192.168.1.1", answer: nil, assumed: true)])
+        f.settle("192.168.1.1")
+        #expect(f.observation("192.168.1.1")?.answered == false)
+        // An open port or a MAC makes it a device that answered.
+        let g = LANFixture()
+        g.vm.apply(raw: [LANFixture.sweep("192.168.1.1", answer: nil, assumed: true)])
+        g.settle("192.168.1.1", [DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: [443], source: .portBanner)])
+        #expect(g.observation("192.168.1.1")?.answered == true)
+    }
+
+    @Test func ownPhoneRowIsMarked() {
+        let f = LANFixture()
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.20", host: "phone.local."), LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
+        #expect(f.observation("192.168.1.20")?.isOwnPhone == true)
+        #expect(f.observation("192.168.1.30")?.isOwnPhone == false)
+    }
+
+    @Test func resolvedBonjourAddressIsProofOfPresence() {
+        let f = LANFixture()
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
+        #expect(f.observation("192.168.1.30")?.answered == true)
+        // A refused port 80 is a reply from the host too.
+        let g = LANFixture()
+        g.vm.apply(raw: [LANFixture.sweep("192.168.1.31", answer: .refused(port: 80))])
+        #expect(g.observation("192.168.1.31")?.answered == true)
+    }
+
+    @Test func gatewayIsMarkedOnlyFromTheSystemAnswer() {
+        let f = LANFixture(gateways: [])
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.1", host: "router.local.")])
+        #expect(f.observation("192.168.1.1")?.isGateway == false)   // the .1 guess is not an answer
+        let g = LANFixture()
+        g.vm.apply(raw: [LANFixture.bonjour("192.168.1.1", host: "router.local.")])
+        #expect(g.observation("192.168.1.1")?.isGateway == true)
+    }
+
+    @Test func anEmptyARPTableWithNoGatewayMACIsHidden() {
+        let f = LANFixture(lookup: { _ in .missing })   // entries default to an empty table
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
+        #expect(f.vm.lanScanInput()?.macsHidden == true)
+        let g = LANFixture(lookup: { _ in .missing },
+                           entries: [ARPTableEntry(ipAddress: "192.168.1.40", macAddress: "a4:77:33:00:00:09", expires: 1)])
+        g.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
+        #expect(g.vm.lanScanInput()?.macsHidden == false)   // other entries show MACs, this one is just missing
+    }
+
+    @Test func theHiddenVerdictIsDecidedOncePerScan() {
+        final class Flag: @unchecked Sendable { var hidden = true }
+        let flag = Flag()
+        let f = LANFixture(lookup: { _ in flag.hidden ? .hidden : .resolved("aa:bb:cc:00:00:01") })
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
+        #expect(f.vm.lanScanInput()?.macsHidden == true)
+        flag.hidden = false
+        #expect(f.vm.lanScanInput()?.macsHidden == true)   // same scan: unchanged
+        f.vm.resetForNewScan()
+        f.vm.seedScanStart(f.start)
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
+        #expect(f.vm.lanScanInput()?.macsHidden == false)   // next scan decides again
+    }
+
+    @Test func aNameIsNilWhenItIsJustTheAddress() {
+        let f = LANFixture()
+        f.vm.apply(raw: [LANFixture.sweep("192.168.1.31")])
+        #expect(f.vm.devices.first?.hostname == "192.168.1.31")
+        #expect(f.observation("192.168.1.31")?.name == nil)
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
+        #expect(f.observation("192.168.1.30")?.name == "tv.local.")
+    }
+
+    @Test func aUPnPNameCountsOnlyWhenFetchedThisScan() {
+        let f = LANFixture()
+        f.vm.apply(raw: [LANFixture.sweep("192.168.1.32")])
+        f.vm.ingestEnrichment(ip: "192.168.1.32", enrichments: [], completesProbeSet: true, upnpName: "Living Room TV")
+        #expect(f.observation("192.168.1.32")?.name == "Living Room TV")   // fetched this scan
+        f.vm.resetForNewScan()
+        f.vm.seedScanStart(f.start)
+        f.vm.apply(raw: [LANFixture.sweep("192.168.1.32")])
+        #expect(f.vm.devices.first?.hostname == "Living Room TV")   // still shown from memory
+        #expect(f.observation("192.168.1.32")?.name == nil)   // but not this scan's evidence
+    }
+
+    @Test func latePassKeepsScanTime() {
+        let f = LANFixture()
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
+        let first = f.vm.lanScanInput()?.observations.first?.seenAt
+        f.settle("192.168.1.30", [mac("a4:77:33:00:00:01")])
+        #expect(first == f.start)
+        #expect(f.vm.lanScanInput()?.observations.first?.seenAt == f.start)
+    }
+
+    @Test func networkIsNilWhenTheSubnetChangesDuringTheScan() {
+        var calls = 0
+        let other = LocalInterfaces.IPv4Subnet(network: 0x0A000000, prefixLength: 24)
+        let f = LANFixture(subnetProvider: { calls += 1; return calls <= 1 ? LANFixture.subnet : other })
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
+        #expect(f.vm.lanScanInput()?.network == nil)
+    }
+
+    @Test func noInputBeforeAnyScan() {
+        let f = LANFixture()
+        f.vm.seedScanStart(nil)
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
+        #expect(f.vm.lanScanInput() == nil)
+    }
+
+    @Test func evidenceChangedFiresWhenDevicesDoNotChange() {
+        let f = LANFixture()
+        var count = 0
+        let sub = f.vm.evidenceChanged.sink { count += 1 }
+        defer { sub.cancel() }
+        let rows = [LANFixture.bonjour("192.168.1.30", host: "tv.local.")]
+        f.vm.apply(raw: rows)
+        #expect(count == 0)   // devices changed
+        f.vm.apply(raw: rows)
+        #expect(count == 1)
+        f.vm.scanner.isScanning = true
+        f.vm.apply(raw: rows)
+        #expect(count == 1)   // never while scanning
+        f.vm.scanner.isScanning = false
+    }
+
+    @Test func ownPhoneMACSaysItIsNotReadable() {
+        let phone = DiscoveredDevice(hostname: "phone", ipAddress: "192.168.1.20", addresses: ["192.168.1.20"])
+        #expect(phone.isOwnPhone(ownKeys: ["192.168.1.20"]))
+        #expect(phone.macDisplay(isOwnPhone: true) == "Not readable by iOS")
+        #expect(phone.macDisplay(isOwnPhone: false) == "Unknown")
+        var withMAC = phone
+        withMAC.macAddress = "aa:bb:cc:dd:ee:ff"
+        #expect(withMAC.macDisplay(isOwnPhone: true) == "aa:bb:cc:dd:ee:ff")
+    }
+}

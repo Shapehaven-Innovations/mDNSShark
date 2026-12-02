@@ -157,6 +157,8 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         var resolveSettled = false
         /// True for a sweep row listed as the gateway or `.1` guess although it did not answer.
         var isAssumed = false
+        /// The SSDP `USN` header as received, set on SSDP rows; the inventory reads it to find the router's root device.
+        var usn: String?
         /// How this address answered the sweep's connection check, nil when it gave no answer or has not been asked.
         var sweepAnswer: SweepAnswer?
 
@@ -444,6 +446,7 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
             if !self.devices.contains(where: { $0.serviceName == usn && $0.serviceDomain == "ssdp" }) {
                 let device = Device(serviceName: usn, serviceDomain: "ssdp", serviceType: "ssdp")
                 device.ssdpServer = server
+                device.usn = headers["usn"]
                 if let url = URL(string: location), let host = url.host {
                     // A DNS-named LOCATION has no address yet; keep the name so the row can attach by host or show as a service.
                     if Self.isIPAddressLiteral(host) { device.resolvedIPAddress = host } else { device.hostName = host }

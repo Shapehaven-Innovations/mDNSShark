@@ -5,6 +5,7 @@ struct DeviceCardView: View {
     let device: DiscoveredDevice
     let issueCount: Int
     let badgeColor: Color
+    var isOwnPhone = false
 
     var body: some View {
         CardView {
@@ -33,7 +34,7 @@ struct DeviceCardView: View {
                 // shared left edge. .leading pins every cell flush to its
                 // column's leading edge regardless of content width.
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 8) {
-                    cell("MAC",          device.macAddress ?? "Unknown")
+                    cell("MAC",          device.macDisplay(isOwnPhone: isOwnPhone))
                     cell("Manufacturer", device.manufacturer ?? (device.hasLocallyAdministeredMAC ? "Unknown (private MAC)" : "Unknown"))
                     cell("Type",         device.deviceType.label)
                     cell("OS",           device.displayInferredOS  ?? "Unknown")

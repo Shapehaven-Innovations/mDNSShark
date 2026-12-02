@@ -2,7 +2,7 @@
 import Foundation
 import DeviceFingerprint
 
-enum DeviceType: Hashable, CaseIterable {
+enum DeviceType: String, Hashable, CaseIterable {
     case router, apple, computer, printer, tv, camera, audio, smartHome, nas, unknown
 
     /// The chip for a catalog kind; `network` has no chip yet, so it returns nil.
@@ -177,6 +177,19 @@ struct DiscoveredDevice: Identifiable, Equatable {
             lines.append(!probeRequested ? "Skipped: on another network" : (probesSettled ? "Requested probes finished" : "Requested probes pending"))
         }
         return lines
+    }
+
+    static let ownMACUnreadable = "Not readable by iOS"
+    static let ownMACPointer = "Settings, Wi-Fi, (i) shows the address this network sees. General, About shows the hardware address."
+
+    /// True when one of this phone's own addresses is on the row.
+    func isOwnPhone(ownKeys: Set<String>) -> Bool {
+        !ownKeys.isDisjoint(with: ([ipAddress] + addresses).map(LocalInterfaces.addressMatchKey))
+    }
+
+    /// The MAC as shown: the literal value, or why this phone's own is missing.
+    func macDisplay(isOwnPhone: Bool) -> String {
+        macAddress ?? (isOwnPhone ? Self.ownMACUnreadable : "Unknown")
     }
 
     /// True when the MAC is private or derived, so the vendor cannot be read from it.

@@ -86,7 +86,8 @@ struct DevicesView: View {
             let findings = securityVM.findings.filter { $0.deviceID == device.id }
             let badgeColor = SecurityStatus.of(findings: findings, settled: device.probesSettled).color
             NavigationLink(destination: DeviceDetailView(device: device)) {
-                DeviceCardView(device: device, issueCount: findings.count, badgeColor: badgeColor)
+                DeviceCardView(device: device, issueCount: findings.count, badgeColor: badgeColor,
+                               isOwnPhone: device.isOwnPhone(ownKeys: scanVM.ownAddressMatchKeys))
             }
             .buttonStyle(.plain)
         case .peripheral(let p):

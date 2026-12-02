@@ -12,6 +12,19 @@ final class NetworkScanViewModel: ObservableObject {
     @Published var isScanning: Bool = false
     /// Sent after the final rows are applied when a scan really ends, so listeners read the finished list.
     let scanFinished = PassthroughSubject<Void, Never>()
+    /// Sent when a pass lands after the scan with no change to `devices`, so evidence only the inventory reads still gets saved.
+    let evidenceChanged = PassthroughSubject<Void, Never>()
+    /// When the current (or last) scan began; the inventory stamps every observation of that scan with it, late passes included.
+    private(set) var scanStartedAt: Date?
+    /// Test seam: stands in for the start time `beginScan` records.
+    func seedScanStart(_ date: Date?) { scanStartedAt = date }
+    /// Whether this scan's ARP table hides MACs, decided once per scan generation by the first inventory read.
+    var arpHiddenCache: (generation: Int, hidden: Bool)?
+    /// The raw rows and plan behind the last merge, so inventory observations read exactly what the rows were built from.
+    private(set) var planned: (raw: [NetworkScanner.Device], plan: MergePlan)?
+    /// The ARP table and its entry lifetime, read when the inventory builds observations; empty unless the real table is in use.
+    var arpEntries: @Sendable () -> [ARPTableEntry]
+    var arpMaxAgeSeconds = ARPTableEntry.systemMaxAge()
     /// Lets the launch gate skip its automatic first scan if the user already started one manually.
     private(set) var hasScannedAtLeastOnce = false
     /// True once the Local Network permission resolved as denied; drives the "Open Settings" banner in ContentView.
@@ -37,7 +50,11 @@ final class NetworkScanViewModel: ObservableObject {
         var generation: Int
     }
     // Counts scans; entries stamped more than `rememberedScans` generations ago are dropped at the next reset.
-    private var scanGeneration = 0
+    private(set) var scanGeneration = 0
+    /// A UPnP friendly name fetched during the current scan for one of `addresses`; names remembered from earlier scans do not count.
+    func freshUPnPName(forAddresses addresses: Set<String>) -> String? {
+        addresses.sorted().compactMap { upnpNameByIP[$0] }.first { $0.generation == scanGeneration }?.value
+    }
     private static let rememberedScans = 3
     // Maps any address seen on a host-keyed row to that host key, kept across scans so an address-only sweep or SSDP row that arrives
     // before the host's Bonjour row reuses the host's identity instead of minting a transient UUID. DHCP caveat: an address handed to
@@ -46,7 +63,7 @@ final class NetworkScanViewModel: ObservableObject {
     // Raw probe results keyed by the probed address, so they survive a device's identity flipping from its IP to its host key.
     private(set) var rawEnrichmentsByIP: [String: [DeviceEnrichment]] = [:]
     // Addresses whose full probe set answered this scan, or that the coordinator would refuse; a partial result alone never settles one.
-    private var settledIPsThisScan = Set<String>()
+    private(set) var settledIPsThisScan = Set<String>()
     // The previous scan's results, shown for an address until this scan's probe of it answers, so a rescan does not blank enrichment.
     private var carriedEnrichmentsByIP: [String: Stamped<[DeviceEnrichment]>] = [:]
     // UPnP friendly names by probed address, kept like `identityByIP` so a TV that is off during a rescan keeps its name for three scans.
@@ -87,12 +104,12 @@ final class NetworkScanViewModel: ObservableObject {
     // Addresses the gate kept passive this scan because their MAC vendor makes payment equipment.
     private var paymentSkipByIP: [String: PaymentVendorSkip] = [:]
     // ARP seam for the vendor gate; with the probe seam and no ARP seam the table reads as hidden, so tests never read this Mac's table.
-    private let arpLookup: @Sendable (String) -> ARPLookup
+    let arpLookup: @Sendable (String) -> ARPLookup
     // Stands in for the gate's one NBSTAT trigger (device test T9); with the probe seam and no trigger seam none is sent.
     private let arpTriggerOverride: ((String) async -> String?)?
     private let vendorGateTiming: PaymentVendorGate.Timing
     // This device's own interface addresses, read once per scan; injectable so tests can supply them.
-    private let ownAddressesProvider: () -> LocalInterfaces.OwnAddresses
+    let ownAddressesProvider: () -> LocalInterfaces.OwnAddresses
     private var ownAddressesThisScan: LocalInterfaces.OwnAddresses?
     // The header reads networkCIDR on every render, so the interface walk behind it runs once per scan, not per render.
     private var networkCIDRThisScan: String?
@@ -123,11 +140,14 @@ final class NetworkScanViewModel: ObservableObject {
         googleWifiOverride = googleWifi
         if let arpLookup {
             self.arpLookup = arpLookup
+            arpEntries = { [] }
         } else if probe == nil {
             let table = ARPTableProbe()
             self.arpLookup = { table.lookup(ip: $0) }
+            arpEntries = { ARPTableReader.readEntries() }
         } else {
             self.arpLookup = { _ in .hidden }
+            arpEntries = { [] }
         }
         arpTriggerOverride = arpTrigger
         self.vendorGateTiming = vendorGateTiming
@@ -179,6 +199,7 @@ final class NetworkScanViewModel: ObservableObject {
 
     private func beginScan(duration: Double) {
         hasScannedAtLeastOnce = true
+        scanStartedAt = Date()
         resetForNewScan()
         scanPermissionDecision = nil
         let generation = scanGeneration
@@ -224,7 +245,7 @@ final class NetworkScanViewModel: ObservableObject {
         heldServices = unattachedServices
     }
 
-    private func currentOwnAddresses() -> LocalInterfaces.OwnAddresses {
+    func currentOwnAddresses() -> LocalInterfaces.OwnAddresses {
         if let cached = ownAddressesThisScan { return cached }
         let addresses = ownAddressesProvider()
         ownAddressesThisScan = addresses
@@ -470,8 +491,10 @@ final class NetworkScanViewModel: ObservableObject {
         lastRaw = raw
         holdingUntilFirstResult = false
         let merged = overlayingHeld(mergeScan(raw: raw), raw: raw)
-        if merged.devices != devices { devices = merged.devices }
+        let devicesChanged = merged.devices != devices
+        if devicesChanged { devices = merged.devices }
         if merged.services != unattachedServices { unattachedServices = merged.services }
+        if !devicesChanged, !scanner.isScanning { evidenceChanged.send() }
     }
 
     /// Adds last scan's rows and services that this scan has not re-resolved yet. A service whose resolve settled this scan is final
@@ -647,6 +670,7 @@ final class NetworkScanViewModel: ObservableObject {
         let own = currentOwnAddresses()
         let plan = Self.plan(raw: raw, own: own, remembered: identityByIP.mapValues(\.value),
                              upnpNames: upnpNameByIP.mapValues(\.value))
+        planned = (raw, plan)
         for (address, identity) in plan.hostIdentityByAddress {
             identityByIP[address] = Stamped(value: identity, generation: scanGeneration)
         }

@@ -5,6 +5,7 @@ import DeviceFingerprint
 struct DeviceDetailView: View {
     @EnvironmentObject var scanVM: NetworkScanViewModel
     @EnvironmentObject var securityVM: SecurityViewModel
+    @EnvironmentObject var lanInventory: LANInventory
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     // Navigation-time snapshot. Only a fallback; see `device` below.
@@ -71,7 +72,11 @@ struct DeviceDetailView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Device Info").font(.headline)
                         Divider()
-                        DetailRow(label: "MAC Address", value: device.macAddress ?? "Unknown")
+                        let isOwnPhone = device.isOwnPhone(ownKeys: scanVM.ownAddressMatchKeys)
+                        DetailRow(label: "MAC Address", value: device.macDisplay(isOwnPhone: isOwnPhone))
+                        if isOwnPhone, device.macAddress == nil {
+                            Text(DiscoveredDevice.ownMACPointer).font(.caption).foregroundColor(.secondary)
+                        }
                         if let note = device.macNote(vendorLookup: { OUIDatabase.shared.manufacturer(for: $0) }) {
                             Text(note).font(.caption).foregroundColor(.secondary)
                         }
@@ -84,6 +89,8 @@ struct DeviceDetailView: View {
                         }
                     }
                 }
+
+                if let record = lanInventory.record(forRow: device.id) { savedCard(record, rowID: device.id, isOwnPhone: device.isOwnPhone(ownKeys: scanVM.ownAddressMatchKeys)) }
 
                 portsCard(device)
 
@@ -141,6 +148,35 @@ struct DeviceDetailView: View {
             .padding(.horizontal).padding(.vertical, 8)
         }
         .toolbar(.hidden, for: .navigationBar)
+    }
+
+    /// What the saved inventory holds for this device, shown only when a record is bound to the row.
+    private func savedCard(_ record: LANRecord, rowID: UUID, isOwnPhone: Bool) -> some View {
+        let matched: String
+        switch lanInventory.matchedBy[rowID] {
+        case .mac: matched = "MAC address"
+        case .host: matched = "Host name"
+        default: matched = "IP address only"
+        }
+        let when: (Date) -> String = { $0.formatted(date: .abbreviated, time: .shortened) }
+        let titles: [LANIdentifierKind: String] = [.mac: "MAC address", .host: "Host name", .ip: "IP address"]
+        return CardView {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Saved").font(.headline)
+                Divider()
+                DetailRow(label: "First seen", value: when(record.firstSeen))
+                DetailRow(label: "Last seen", value: when(record.lastSeen))
+                Text("Last seen is the last scan that heard this device.").font(.caption).foregroundColor(.secondary)
+                DetailRow(label: "Matched by", value: matched)
+                ForEach(Array(record.identifiers.enumerated()), id: \.offset) { _, id in
+                    DetailRow(label: titles[id.kind] ?? "", value: id.raw ?? id.value, selectable: true)
+                }
+                if lanInventory.macsHidden, !record.identifiers.contains(where: { $0.kind == .mac }) {
+                    Text(isOwnPhone ? DiscoveredDevice.ownMACPointer : "MAC addresses are not available on this network or iOS version.")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+            }
+        }
     }
 
     /// What is open, advertised or refused on this device, with the advertisement names and TXT records behind a disclosure.

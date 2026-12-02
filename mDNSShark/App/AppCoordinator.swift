@@ -35,6 +35,7 @@ final class AppCoordinator: ObservableObject {
     let packetCaptureManager: PacketCaptureManager
     let analysisViewModel: AnalysisViewModel
     let bluetoothViewModel: BluetoothViewModel
+    let lanInventory = LANInventory(store: .appSupport())
 
     let deepLinkRouter = DeepLinkRouter()
     let widgetWriter = WidgetSnapshotWriter(store: SnapshotStore.appGroup())
@@ -120,6 +121,9 @@ final class AppCoordinator: ObservableObject {
     }
 
     private func wire() {
+        // The only writer of saved LAN devices: a finished scan, and late evidence while idle. A widget run needs a confirmed grant.
+        lanInventory.connect(to: networkScanViewModel, requiresGrant: { UIApplication.shared.applicationState != .active })
+
         networkScanViewModel.scanFinished
             .sink { [weak self] in
                 guard let self else { return }
