@@ -3130,7 +3130,7 @@
 3365	System Elite Holdings Group Limited
 3366	Burkert Werke GmbH & Co. KG
 3367	velocitux
-3368	FUJITSU COMPONENT LIMITED
+3368	Meiko Electronic Components Co., Ltd.
 3369	MIYAKAWA ELECTRIC WORKS LTD.
 3370	PhysioLogic Devices, Inc.
 3371	Sensoryx AG
@@ -3482,7 +3482,7 @@
 3731	MIV ELECTRONICS, LTD
 3732	Tactrix
 3733	Viaanix, Inc.
-3734	Skeed,co,Ltd.
+3734	SCSK Corporation
 3735	kokoromil Inc.
 3736	Chromatic Inc.
 3737	Medibound, Inc.
@@ -4069,3 +4069,20 @@
 4422	Murray Blair Pty Ltd
 4423	NESTLE PURINA PETCARE COMPANY
 4424	Revelyst, Inc.
+4425	ITOKI CORPORATION
+4426	ASIMUT SOFTWARE ApS
+4427	Triciti Coverage LLC
+4428	Acin Instrumenten B.V.
+4429	LightingSoft AG
+4430	AutoStoa LLC
+4431	Electronic Silk Road (Shenzhen) Tech Co., Ltd
+4432	Kaz USA, Inc.
+4433	MEIKO Maschinenbau GmbH & Co. KG
+4434	LIMITED LIABILITY COMPANY “SFERA TELEMATICS”
+4435	Humax
+4436	Shenzhen Jusi Artificial Intelligence Technology Co., Ltd
+4437	Atlas Technologies Limited
+4438	Dongguan Edifier Esports Technology Co., Ltd.
+4439	Springs Window Fashions, LLC
+4440	Rosenberger Hochfrequenztechnik GmbH & Co. KG
+4441	Unmatched

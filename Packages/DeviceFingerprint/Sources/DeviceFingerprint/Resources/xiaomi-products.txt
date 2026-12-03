@@ -1,3 +1,4 @@
+613D	Temperature/Humidity Sensor qjiang.sensor_ht.002
 0C3C	Alarm Clock CGC1
 0576	3-in-1 Alarm Clock CGD1
 066F	Temperature/Humidity Sensor CGDK2
@@ -83,6 +84,7 @@
 4C04	Smart Scale S200 MJTZC02YM
 4DCB	Smart Scale S200 MJTZC02YM
 4B05	Body Composition Scale MJTZC03YM
+78BD	Body Composition Scale MJTZC03YM
 4FC2	Body Composition Scale MJTZC01YM
 4F59	Temperature/Humidity Sensor CGDK3
 50FB	Human Presence Sensor ES3
@@ -93,3 +95,4 @@
 59FC	Smart Band 10 Ceramic Edition M2456B1
 6188	Smart Band 10 Glimmer Edition M2456B1
 6A0F	Human Presence Sensor ES5BB
+6BDF	CO2 Monitor Lite MHO-H413
