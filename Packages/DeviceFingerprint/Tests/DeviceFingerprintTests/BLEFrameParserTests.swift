@@ -41,7 +41,7 @@ final class BLEFrameParserTests: XCTestCase {
     }
     func test_continuityUnknownTypeKeepsRaw() { XCTAssertEqual(AppleContinuity.messages(in: Data([0x7F, 0x01, 0x00]))[0].type, nil) }
     func test_proximityPairingModelHint() {
-        XCTAssertEqual(AppleContinuity.proximityPairingModelHint(Data([0x01, 0x0E, 0x20, 0x55])), "AirPods Pro")
+        XCTAssertEqual(AppleContinuity.proximityPairingModelHint(Data([0x01, 0x0E, 0x20, 0x55])), "AirPods Pro (1st generation)")
         XCTAssertNil(AppleContinuity.proximityPairingModelHint(Data([0x01])))
     }
     func test_homeKit() {

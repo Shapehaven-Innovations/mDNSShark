@@ -5,7 +5,7 @@ final class BLEAdvertisementParserTests: XCTestCase {
     let parser = BLEAdvertisementParser(companies: BLECompanyTable(text: "76\tApple, Inc.\n6\tMicrosoft"), services: BLEServiceNameTable(text: "180A\tDevice Information\n180F\tBattery\n1812\tHuman Interface Device"))
     func test_appleProximityPairingIsEarbudsWithHint() {
         let p = parser.parse(BLEAdvertisementFields(manufacturerData: Data([0x4C, 0x00, 0x07, 0x04, 0x01, 0x0E, 0x20, 0x55])))
-        XCTAssertEqual(p.companyName, "Apple, Inc."); XCTAssertEqual(p.kind, .earbuds); XCTAssertEqual(p.continuityModelHint, "AirPods Pro")
+        XCTAssertEqual(p.companyName, "Apple, Inc."); XCTAssertEqual(p.kind, .earbuds); XCTAssertEqual(p.continuityModelHint, "AirPods Pro (1st generation)")
     }
     func test_hidServiceIsInputDeviceAndNamesServices() {
         let p = parser.parse(BLEAdvertisementFields(localName: "Keyboard", serviceUUIDs: ["00001812-0000-1000-8000-00805F9B34FB", "180f", "180F"]))
@@ -41,7 +41,7 @@ final class BLEAdvertisementParserTests: XCTestCase {
     }
     func test_appleFindMyIsFindMyNotTracker() {
         let p = parser.parse(BLEAdvertisementFields(manufacturerData: Data([0x4C, 0x00, 0x12, 0x02, 0x00, 0x00])))
-        XCTAssertEqual(p.kind, .findMy); XCTAssertEqual(p.kindReason, "Sends an Apple Find My message")
+        XCTAssertEqual(p.kind, .findMy); XCTAssertEqual(p.kindReason, "Sends an Apple Find My message; its status byte suggests an Apple device (inferred)")
         XCTAssertFalse(BLEKind.findMy.offersDeviceInfoRead); XCTAssertFalse(BLEKind.tracker.offersDeviceInfoRead); XCTAssertTrue(BLEKind.phone.offersDeviceInfoRead)
     }
     func test_companyAloneNeverSetsAKind() {
@@ -54,7 +54,7 @@ final class BLEAdvertisementParserTests: XCTestCase {
     }
     func test_pairingBeaconsKeepTheirDataButNoKind() {
         let fastPair = parser.parse(BLEAdvertisementFields(serviceUUIDs: ["FE2C"], serviceData: ["FE2C": Data([0x2C, 0xFE, 0x01])]))
-        XCTAssertEqual(fastPair.kind, .unknown); XCTAssertNil(fastPair.kindReason); XCTAssertEqual(fastPair.fastPair?.modelID, 0x2CFE01)
+        XCTAssertEqual(fastPair.kind, .unknown); XCTAssertEqual(fastPair.kindReason, "Advertises a service registered to Google"); XCTAssertEqual(fastPair.fastPair?.modelID, 0x2CFE01)
         let swiftPair = parser.parse(BLEAdvertisementFields(manufacturerData: Data([0x06, 0x00, 0x03, 0x00, 0x80] + Array("Surface Keyboard".utf8))))
         XCTAssertEqual(swiftPair.kind, .unknown); XCTAssertEqual(swiftPair.displayName, "Surface Keyboard"); XCTAssertEqual(swiftPair.companyName, "Microsoft")
     }
