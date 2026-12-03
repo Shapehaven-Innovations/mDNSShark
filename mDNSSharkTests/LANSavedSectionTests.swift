@@ -1,0 +1,168 @@
+// mDNSSharkTests/LANSavedSectionTests.swift
+import Testing
+import Foundation
+import DeviceFingerprint
+@testable import mDNSShark
+
+@MainActor
+@Suite("LAN saved section")
+struct LANSavedSectionTests {
+    private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    private let home = LANNetwork(subnet: "192.168.1.0/24")
+    private let away = LANNetwork(subnet: "10.9.0.0/24")
+
+    private func inventory() -> LANInventory {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("lan-saved-\(UUID().uuidString)/devices.json")
+        return LANInventory(store: LANInventoryStore(fileURL: url), debounce: .seconds(60))
+    }
+
+    private func obs(_ ip: String, host: String, own: Bool = false) -> LANObservation {
+        LANObservation(rowID: UUID(), name: host, ip: ip, ipv4s: [ip], hostNames: [host],
+                       settled: true, answered: true, seenAt: t0, isOwnPhone: own)
+    }
+
+    private func scan(_ inv: LANInventory, _ network: LANNetwork?, _ rows: LANObservation...) {
+        inv.scanDidFinish(LANScanInput(observations: rows, network: network, macsHidden: false))
+    }
+
+    private func offline(_ inv: LANInventory, live: [LANObservation], scanning: Bool = false) -> [LANRecord] {
+        inv.offlineRecords(liveRowIDs: live.map(\.rowID), isScanning: scanning)
+    }
+
+    private func host(_ record: LANRecord) -> String? { record.lastObserved.name }
+
+    @Test func savedSectionExcludesLiveRecords() {
+        let inv = inventory()
+        scan(inv, home, obs("192.168.1.10", host: "a.local"), obs("192.168.1.11", host: "b.local"))
+        let a = obs("192.168.1.10", host: "a.local")
+        scan(inv, home, a)
+        #expect(offline(inv, live: [a]).map(host) == ["b.local"])
+    }
+
+    @Test func savedOnlyListIsNotEmptyState() {
+        let record = LANRecord(firstSeen: t0, lastSeen: t0, lastObserved: LANLastObserved(name: "b.local"))
+        let plan = DevicesListPlan.make(filter: .lan, devices: [], peripherals: [], saved: [], now: t0, savedLAN: [record])
+        #expect(!plan.isEmpty)
+        #expect(plan.sections.map(\.title) == [DevicesListPlan.savedTitle])
+        let empty = DevicesListPlan.make(filter: .lan, devices: [], peripherals: [], saved: [], now: t0)
+        #expect(empty.isEmpty)
+    }
+
+    @Test func savedSectionIsLastAfterLiveRows() {
+        let record = LANRecord(firstSeen: t0, lastSeen: t0)
+        let live = DiscoveredDevice(hostname: "a.local", ipAddress: "192.168.1.10")
+        let plan = DevicesListPlan.make(filter: .lan, devices: [live], peripherals: [], saved: [], now: t0, savedLAN: [record])
+        #expect(plan.sections.map(\.title) == ["", DevicesListPlan.savedTitle])
+    }
+
+    @Test func otherNetworkUneditedIsHidden() {
+        let inv = inventory()
+        scan(inv, home, obs("192.168.1.11", host: "b.local"))
+        let x = obs("10.9.0.5", host: "x.local")
+        scan(inv, away, x)
+        #expect(offline(inv, live: [x]).isEmpty)
+    }
+
+    @Test func otherNetworkEditedIsShown() {
+        let inv = inventory()
+        let b = obs("192.168.1.11", host: "b.local")
+        scan(inv, home, b)
+        inv.save(LANEdit(name: "Den TV"), forRow: b.rowID, input: LANScanInput(observations: [b], network: home, macsHidden: false))
+        let x = obs("10.9.0.5", host: "x.local")
+        scan(inv, away, x)
+        #expect(offline(inv, live: [x]).map(\.userName) == ["Den TV"])
+    }
+
+    @Test func noCurrentNetworkShowsAll() {
+        let inv = inventory()
+        scan(inv, away, obs("10.9.0.5", host: "x.local"))
+        scan(inv, home, obs("192.168.1.11", host: "b.local"))
+        #expect(offline(inv, live: []).count == 1)
+        scan(inv, nil)
+        #expect(offline(inv, live: []).count == 2)
+    }
+
+    @Test func noNetworkWithLiveRowShowsNothing() {
+        let inv = inventory()
+        scan(inv, home, obs("192.168.1.11", host: "b.local"))
+        let x = obs("10.9.0.5", host: "x.local")
+        scan(inv, nil, x)
+        #expect(offline(inv, live: [x]).isEmpty)
+    }
+
+    @Test func ownPhoneFlagIsNotStickyOnAddressEntries() {
+        let net = LANNetwork(subnet: "192.168.1.0/24")
+        let entry = LANRecord(firstSeen: t0, lastSeen: t0,
+                              identifiers: [LANIdentifier(kind: .ip, value: "192.168.1.5", network: net)], ownPhone: true)
+        let o = LANObservation(ip: "192.168.1.5", ipv4s: ["192.168.1.5"], seenAt: t0)
+        let result = LANMatcher.reconcile([o], records: [entry], network: net)
+        #expect(result.records.first { $0.id == entry.id }?.ownPhone != true)
+    }
+
+    @Test func heldRecordIsListedAsSaved() {
+        let inv = inventory()
+        scan(inv, home, obs("192.168.1.10", host: "a.local"))
+        let anon = LANObservation(rowID: UUID(), ip: "192.168.1.10", ipv4s: ["192.168.1.10"], seenAt: t0)
+        scan(inv, home, anon)
+        #expect(inv.bindings[anon.rowID] != nil)
+        #expect(offline(inv, live: [anon]).map(host) == ["a.local"])
+        #expect(inv.possiblyLiveRecordIDs(liveRowIDs: [anon.rowID]) == Set(inv.records.map(\.id)))
+    }
+
+    @Test func ambiguousCandidatesStayListedAndFlagged() {
+        let inv = inventory()
+        scan(inv, home, obs("192.168.1.10", host: "a.local"), obs("192.168.1.11", host: "b.local"))
+        let both = LANObservation(rowID: UUID(), ip: "192.168.1.20", ipv4s: ["192.168.1.20"],
+                                  hostNames: ["a.local", "b.local"], seenAt: t0)
+        let result = LANMatcher.reconcile([both], records: inv.records, network: home)
+        #expect(result.bindings[both.rowID] == .ambiguous)
+        #expect(Set(result.ambiguousCandidates[both.rowID] ?? []) == Set(inv.records.map(\.id)))
+        scan(inv, home, both)
+        #expect(offline(inv, live: [both]).count == 2)
+        #expect(inv.possiblyLiveRecordIDs(liveRowIDs: [both.rowID]) == Set(inv.records.map(\.id)))
+        let gone = inv.records[0].id
+        inv.forget(recordID: gone)
+        #expect(!inv.possiblyLiveRecordIDs(liveRowIDs: [both.rowID]).contains(gone))
+    }
+
+    @Test func ownPhoneNotListedAsSaved() {
+        let inv = inventory()
+        scan(inv, home, obs("192.168.1.2", host: "phone.local", own: true), obs("192.168.1.11", host: "b.local"))
+        #expect(inv.records.count == 2)
+        // Same network, phone row missing from this scan: still not offline.
+        let x = obs("192.168.1.30", host: "x.local")
+        scan(inv, home, x)
+        #expect(offline(inv, live: [x]).map(host) == ["b.local"])
+    }
+
+    @Test func notShownWhileScanningOrBeforeFirstPass() {
+        let inv = inventory()
+        #expect(!inv.hasDecidedBindings)
+        #expect(offline(inv, live: []).isEmpty)
+        scan(inv, home, obs("192.168.1.11", host: "b.local"))
+        #expect(offline(inv, live: [], scanning: true).isEmpty)
+        // A live row the last pass has not decided yet also hides the section.
+        #expect(inv.offlineRecords(liveRowIDs: [UUID()], isScanning: false).isEmpty)
+        #expect(offline(inv, live: []).count == 1)
+    }
+
+    @Test func resetRemovesOfflineRecord() {
+        let inv = inventory()
+        scan(inv, home, obs("192.168.1.11", host: "b.local"))
+        let id = inv.records[0].id
+        if case .failure = inv.save(LANEdit(name: "Desk"), forRecord: id) { Issue.record("save failed") }
+        #expect(inv.records[0].userName == "Desk")
+        inv.forget(recordID: id)
+        #expect(offline(inv, live: []).isEmpty)
+    }
+
+    @Test func oldFileWithoutOwnPhoneStillDecodes() throws {
+        let json = #"{"id":"6F1B0E0A-0000-4000-8000-000000000001","firstSeen":"2026-11-01T10:00:00Z","lastSeen":"2026-11-02T10:00:00Z"}"#
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let record = try decoder.decode(LANRecord.self, from: Data(json.utf8))
+        #expect(record.ownPhone == nil)
+        let data = try LANInventoryStore.encode([LANRecord(firstSeen: t0, lastSeen: t0, ownPhone: true)])
+        #expect(try LANInventoryStore.decodeLenient(data).records.first?.ownPhone == true)
+    }
+}

@@ -15,8 +15,14 @@ final class LANInventory: ObservableObject {
     @Published private(set) var bindings: [UUID: LANBinding] = [:] { didSet { if bindings != oldValue { changes.send() } } }
     @Published private(set) var matchedBy: [UUID: MatchKind] = [:]
     @Published private(set) var suggestions: [LANSuggestion] = []
+    /// Ambiguous row id to the records it could be, from the last pass.
+    @Published private(set) var ambiguousCandidates: [UUID: [UUID]] = [:]
     /// True when the last pass could not read MACs from the ARP table.
     @Published private(set) var macsHidden = false
+    /// The network the last pass ran on, nil when it had none.
+    @Published private(set) var currentNetwork: LANNetwork?
+    /// False until a pass has decided bindings, so no row is called offline before then.
+    @Published private(set) var hasDecidedBindings = false
 
     /// Fires after records or bindings change, so the scan view model can refresh the saved fields on its rows.
     let changes = PassthroughSubject<Void, Never>()
@@ -103,13 +109,7 @@ final class LANInventory: ObservableObject {
             createdFrom = observation
         }
         guard let id = recordID, let index = recs.firstIndex(where: { $0.id == id }) else { return .failure(.nothingToSaveAgainst) }
-        let name = edit.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        recs[index].userName = name.isEmpty ? nil : name
-        recs[index].icon = edit.icon
-        recs[index].notes = edit.notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        recs[index].enteredMAC = entered
-        recs[index].typeOverride = edit.typeOverride
-        recs[index].known = edit.known
+        Self.apply(edit, entered: entered, to: &recs[index])
         do { try store.replace(with: recs) } catch {
             logger.error("Saved devices write failed: \(error.localizedDescription, privacy: .public)")
             return .failure(.disabled("The change could not be saved."))
@@ -119,6 +119,64 @@ final class LANInventory: ObservableObject {
         bindings[rowID] = .record(id)
         if let createdFrom { matchedBy[rowID] = Self.matchKinds([createdFrom], bindings: [rowID: .record(id)], records: records)[rowID] }
         return .success(())
+    }
+
+    private static func apply(_ edit: LANEdit, entered: String?, to record: inout LANRecord) {
+        let name = edit.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        record.userName = name.isEmpty ? nil : name
+        record.icon = edit.icon
+        record.notes = edit.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        record.enteredMAC = entered
+        record.typeOverride = edit.typeOverride
+        record.known = edit.known
+    }
+
+    /// Saves the user's fields on a record that has no live row (the offline Saved detail).
+    @discardableResult
+    func save(_ edit: LANEdit, forRecord id: UUID) -> Result<Void, LANEditError> {
+        if case .disabled(let reason) = editAvailability(forRow: UUID()) { return .failure(.disabled(reason)) }
+        var entered: String?
+        let typed = edit.enteredMAC.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !typed.isEmpty {
+            guard let normalized = LANMatcher.normalizeMAC(typed) else { return .failure(.invalidMAC) }
+            entered = normalized
+        }
+        var recs = store.records
+        guard let index = recs.firstIndex(where: { $0.id == id }) else { return .failure(.nothingToSaveAgainst) }
+        Self.apply(edit, entered: entered, to: &recs[index])
+        do { try store.replace(with: recs) } catch {
+            logger.error("Saved devices write failed: \(error.localizedDescription, privacy: .public)")
+            return .failure(.disabled("The change could not be saved."))
+        }
+        records = store.records
+        return .success(())
+    }
+
+    /// Saved records with no live row, empty while scanning or before a pass has decided the live rows.
+    /// Shows records on the current network (all when none and nothing is live) plus edited ones from any network; never the phone's own.
+    func offlineRecords(liveRowIDs: [UUID], isScanning: Bool) -> [LANRecord] {
+        guard hasDecidedBindings, !isScanning, liveRowIDs.allSatisfy({ bindings[$0] != nil }) else { return [] }
+        // Without a network nothing binds, so a live row would be listed twice.
+        if currentNetwork == nil, !liveRowIDs.isEmpty { return [] }
+        var bound = Set<UUID>()
+        for rowID in liveRowIDs {
+            switch bindings[rowID] {
+            case .record(let id)?: bound.insert(id)
+            default: break
+            }
+        }
+        return records.filter { record in
+            guard !bound.contains(record.id), record.ownPhone != true else { return false }
+            guard !record.isEdited, let network = currentNetwork else { return true }
+            return record.identifiers.contains { LANMatcher.compatible($0.network, network) }
+        }
+    }
+
+    /// Records an ambiguous live row could be, so their Saved rows can say so instead of "not seen now".
+    func possiblyLiveRecordIDs(liveRowIDs: [UUID]) -> Set<UUID> {
+        var ids = Set(liveRowIDs.flatMap { ambiguousCandidates[$0] ?? [] })
+        for row in liveRowIDs { if case .held(let id)? = bindings[row] { ids.insert(id) } }
+        return ids
     }
 
     /// Removes one record. Its rows fall back to the scan's own names and it is not saved again until the next scan starts.
@@ -136,6 +194,7 @@ final class LANInventory: ObservableObject {
         }
         matchedBy = matchedBy.filter { bindings[$0.key] != .unmatched }
         suggestions = suggestions.filter { $0.a != recordID && $0.b != recordID }
+        ambiguousCandidates = ambiguousCandidates.mapValues { $0.filter { $0 != recordID } }.filter { !$0.value.isEmpty }
         return true
     }
 
@@ -152,6 +211,7 @@ final class LANInventory: ObservableObject {
         bindings = bindings.mapValues { _ in .unmatched }
         matchedBy = [:]
         suggestions = []
+        ambiguousCandidates = [:]
         return true
     }
 
@@ -206,6 +266,8 @@ final class LANInventory: ObservableObject {
     }
 
     private func commit(_ input: LANScanInput) {
+        currentNetwork = input.network
+        hasDecidedBindings = true
         guard store.isWritable, !input.observations.isEmpty else { return }
         let live = input.observations.filter { !suppressedRows.contains($0.rowID) }
         let result = LANMatcher.reconcile(live, records: store.records, network: input.network)
@@ -224,6 +286,7 @@ final class LANInventory: ObservableObject {
         for row in suppressedRows { next[row] = .unmatched }
         bindings = next
         suggestions = result.suggestions
+        ambiguousCandidates = result.ambiguousCandidates
         macsHidden = input.macsHidden
         matchedBy = Self.matchKinds(live, bindings: next, records: records)
     }

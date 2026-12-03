@@ -71,11 +71,13 @@ struct LANRecord: Codable, Identifiable, Equatable {
     /// The primary's id for every member of a link group, nil when not linked.
     var linkID: UUID?
     var keptSeparate: [UUID]
+    /// Set once a scan found this record on the phone itself, so the offline Saved list can skip it on another network. Absent in older files.
+    var ownPhone: Bool?
 
     init(id: UUID = UUID(), userName: String? = nil, notes: String = "", typeOverride: String? = nil,
          icon: String? = nil, enteredMAC: String? = nil, known: Bool? = nil, firstSeen: Date, lastSeen: Date,
          identifiers: [LANIdentifier] = [], lastObserved: LANLastObserved = LANLastObserved(),
-         linkID: UUID? = nil, keptSeparate: [UUID] = []) {
+         linkID: UUID? = nil, keptSeparate: [UUID] = [], ownPhone: Bool? = nil) {
         self.id = id
         self.userName = userName
         self.notes = notes
@@ -89,6 +91,7 @@ struct LANRecord: Codable, Identifiable, Equatable {
         self.lastObserved = lastObserved
         self.linkID = linkID
         self.keptSeparate = keptSeparate
+        self.ownPhone = ownPhone
     }
 
     /// Only the id and dates are required, so files written before later fields existed still decode.
@@ -107,6 +110,7 @@ struct LANRecord: Codable, Identifiable, Equatable {
         lastObserved = try c.decodeIfPresent(LANLastObserved.self, forKey: .lastObserved) ?? LANLastObserved()
         linkID = try c.decodeIfPresent(UUID.self, forKey: .linkID)
         keptSeparate = try c.decodeIfPresent([UUID].self, forKey: .keptSeparate) ?? []
+        ownPhone = try c.decodeIfPresent(Bool.self, forKey: .ownPhone)
     }
 
     /// The user changed something: a name, icon, notes, type, status or link. Edited records are never pruned.

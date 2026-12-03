@@ -7,10 +7,13 @@ struct DevicesListPlan: Equatable {
         case lan(DiscoveredDevice)
         case peripheral(BLEPeripheral)
         case saved(BLESavedDevice)
+        /// A saved LAN device that is not in the current scan.
+        case savedLAN(LANRecord, maybeLive: Bool)
 
         /// Prefixed so a LAN, live and saved id can never collide inside one `ForEach`.
         var id: String {
             switch self {
+            case .savedLAN(let r, _): return "savedlan-\(r.id.uuidString)"
             case .lan(let d): return "lan-\(d.id.uuidString)"
             case .peripheral(let p): return "ble-\(p.id.uuidString)"
             case .saved(let s): return "saved-\(s.id.uuidString)"
@@ -37,11 +40,21 @@ struct DevicesListPlan: Equatable {
             .map(\.element)
     }
 
+    /// Same grouping as the live rows, then most recently seen first.
+    static func savedLANSorted(_ records: [LANRecord], order: LANViewOrder) -> [LANRecord] {
+        records.sorted { a, b in
+            let ra = order.rank(for: LANSaved(record: a)), rb = order.rank(for: LANSaved(record: b))
+            if ra != rb { return ra < rb }
+            return a.lastSeen != b.lastSeen ? a.lastSeen > b.lastSeen : a.id.uuidString < b.id.uuidString
+        }
+    }
+
     var sections: [Section]
     var isEmpty: Bool { sections.allSatisfy { $0.rows.isEmpty } }
 
     static func make(filter: DevicesFilter, devices: [DiscoveredDevice], peripherals: [BLEPeripheral],
-                     saved: [BLESavedDevice], now: Date, lanOrder: LANViewOrder = .default) -> DevicesListPlan {
+                     saved: [BLESavedDevice], now: Date, lanOrder: LANViewOrder = .default,
+                     savedLAN: [LANRecord] = [], maybeLive: Set<UUID> = []) -> DevicesListPlan {
         let live = peripherals.filter { $0.lifecycle(now: now) != .expired }
         // A saved entry whose live row is still listed is drawn once, as that live row.
         let savedOnly = saved.filter { entry in !live.contains { $0.savedID == entry.id } }
@@ -49,7 +62,9 @@ struct DevicesListPlan: Equatable {
 
         switch filter {
         case .lan:
-            return DevicesListPlan(sections: lanRows.isEmpty ? [] : [Section(title: "", rows: lanRows)])
+            let offline = savedLANSorted(savedLAN, order: lanOrder).map { Row.savedLAN($0, maybeLive: maybeLive.contains($0.id)) }
+            return DevicesListPlan(sections: (lanRows.isEmpty ? [] : [Section(title: "", rows: lanRows)])
+                                   + (offline.isEmpty ? [] : [Section(title: savedTitle, rows: offline)]))
         case .bluetooth:
             return DevicesListPlan(sections: [
                 Section(title: "", rows: live.filter { $0.savedID == nil }.map(Row.peripheral)),

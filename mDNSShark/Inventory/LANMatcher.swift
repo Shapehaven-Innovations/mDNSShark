@@ -65,6 +65,8 @@ struct LANReconcileResult: Equatable {
     var records: [LANRecord]
     var bindings: [UUID: LANBinding]
     var suggestions: [LANSuggestion]
+    /// For each ambiguous row, the records it could be.
+    var ambiguousCandidates: [UUID: [UUID]] = [:]
 }
 
 enum LANMatcher {
@@ -212,12 +214,18 @@ enum LANMatcher {
 
     static func resolve(_ obs: LANObservation, in records: [LANRecord], network: LANNetwork,
                         droppedMACs: Set<String> = []) -> LANMatch {
+        resolveWithCandidates(obs, in: records, network: network, droppedMACs: droppedMACs).0
+    }
+
+    /// The match plus, for an ambiguous row, the records it could be.
+    private static func resolveWithCandidates(_ obs: LANObservation, in records: [LANRecord], network: LANNetwork,
+                                              droppedMACs: Set<String> = []) -> (LANMatch, [UUID]) {
         let ev = evidence(obs, dropped: droppedMACs)
         guard ev.hasIdentity else { return resolveAddress(ev, records, network) }
 
         let byGlobal = collapse(records.filter { r in r.identifiers.contains { macKey($0).map(ev.global.contains) ?? false } })
-        if byGlobal.count > 1 { return .ambiguous }
-        if let only = byGlobal.first { return .match(only.id) }
+        if byGlobal.count > 1 { return (.ambiguous, byGlobal.map(\.id)) }
+        if let only = byGlobal.first { return (.match(only.id), []) }
 
         var vetoed: [UUID] = []
         let byHost = records.filter { r in
@@ -227,16 +235,16 @@ enum LANMatcher {
             return true
         }
         let hostCandidates = collapse(byHost)
-        if hostCandidates.count > 1 { return .ambiguous }
-        if let only = hostCandidates.first { return .match(only.id) }
+        if hostCandidates.count > 1 { return (.ambiguous, hostCandidates.map(\.id)) }
+        if let only = hostCandidates.first { return (.match(only.id), []) }
 
         let byLocal = collapse(records.filter { r in
             r.identifiers.contains { id in macKey(id).map(ev.local.contains) ?? false && compatible(id.network, network) }
         })
-        if byLocal.count > 1 { return .ambiguous }
-        if let only = byLocal.first { return .match(only.id) }
+        if byLocal.count > 1 { return (.ambiguous, byLocal.map(\.id)) }
+        if let only = byLocal.first { return (.match(only.id), []) }
 
-        return .new(suggest: vetoed + editedEntries(records, ips: ev.ips, network))
+        return (.new(suggest: vetoed + editedEntries(records, ips: ev.ips, network)), [])
     }
 
     private static func editedEntries(_ records: [LANRecord], ips: [String], _ network: LANNetwork) -> [UUID] {
@@ -251,14 +259,14 @@ enum LANMatcher {
         r.identifiers.contains { $0.kind == .ip && ips.contains($0.value) && compatible($0.network, network) }
     }
 
-    private static func resolveAddress(_ ev: Evidence, _ records: [LANRecord], _ network: LANNetwork) -> LANMatch {
-        guard let ip = ev.ips.first else { return .noIdentity }
+    private static func resolveAddress(_ ev: Evidence, _ records: [LANRecord], _ network: LANNetwork) -> (LANMatch, [UUID]) {
+        guard let ip = ev.ips.first else { return (.noIdentity, []) }
         let holders = records.filter { holds($0, ips: [ip], network) }
         let entries = collapse(holders.filter(\.isAddressEntry))
-        if entries.count > 1 { return .ambiguous }
-        if let entry = entries.first { return .match(entry.id) }
-        if let held = collapse(holders).first { return .held(held.id) }
-        return .newAddress
+        if entries.count > 1 { return (.ambiguous, entries.map(\.id)) }
+        if let entry = entries.first { return (.match(entry.id), []) }
+        if let held = collapse(holders).first { return (.held(held.id), []) }
+        return (.newAddress, [])
     }
 
     // MARK: reconcile
@@ -266,6 +274,7 @@ enum LANMatcher {
     static func reconcile(_ observations: [LANObservation], records: [LANRecord], network: LANNetwork?,
                           limit: Int = 500) -> LANReconcileResult {
         var bindings: [UUID: LANBinding] = [:]
+        var candidates: [UUID: [UUID]] = [:]
         guard let network, !network.subnet.isEmpty else {
             for o in observations { bindings[o.rowID] = .unmatched }
             return LANReconcileResult(records: records, bindings: bindings, suggestions: [])
@@ -290,8 +299,9 @@ enum LANMatcher {
         for o in identified + addressOnly {
             let ev = evidence(o, dropped: dropped(o))
             var target: UUID
-            switch resolve(o, in: recs, network: network, droppedMACs: dropped(o)) {
-            case .ambiguous: bindings[o.rowID] = .ambiguous; continue
+            let (match, ids) = resolveWithCandidates(o, in: recs, network: network, droppedMACs: dropped(o))
+            switch match {
+            case .ambiguous: bindings[o.rowID] = .ambiguous; candidates[o.rowID] = ids; continue
             case .held(let id): bindings[o.rowID] = .held(id); continue
             case .noIdentity: bindings[o.rowID] = .unmatched; continue
             case .match(let id):
@@ -320,10 +330,12 @@ enum LANMatcher {
             bindings[row] = .record(id)
         }
         for o in observations where !(o.settled && o.answered) {
-            switch resolve(o, in: recs, network: network, droppedMACs: dropped(o)) {
+            let (match, ids) = resolveWithCandidates(o, in: recs, network: network, droppedMACs: dropped(o))
+            candidates[o.rowID] = nil
+            switch match {
             case .match(let id): bindings[o.rowID] = .record(id)
             case .held(let id): bindings[o.rowID] = .held(id)
-            case .ambiguous: bindings[o.rowID] = .ambiguous
+            case .ambiguous: bindings[o.rowID] = .ambiguous; candidates[o.rowID] = ids
             default: bindings[o.rowID] = .unmatched
             }
         }
@@ -334,7 +346,19 @@ enum LANMatcher {
                   isSuggestable(ra, rb), seen.insert([a, b]).inserted else { return nil }
             return LANSuggestion(a: a, b: b)
         }
-        return LANReconcileResult(records: recs, bindings: bindings, suggestions: suggestions)
+        let live = Set(recs.map(\.id))
+        // Candidates absorbed into another record by this pass follow it, like bindings do.
+        func followed(_ start: UUID) -> UUID {
+            var id = start
+            var hops = 0
+            while let to = absorbed[id], hops < 8 { id = to; hops += 1 }
+            return id
+        }
+        let kept = candidates.mapValues { ids in
+            var seenIDs = Set<UUID>()
+            return ids.map(followed).filter { live.contains($0) && seenIDs.insert($0).inserted }
+        }.filter { !$0.value.isEmpty }
+        return LANReconcileResult(records: recs, bindings: bindings, suggestions: suggestions, ambiguousCandidates: kept)
     }
 
     private struct WriteResult {
@@ -480,6 +504,7 @@ enum LANMatcher {
         r.lastObserved.ip = o.ip ?? ev.ips.first ?? r.lastObserved.ip
         r.lastObserved.manufacturer = o.manufacturer ?? r.lastObserved.manufacturer
         r.lastObserved.type = o.type ?? r.lastObserved.type
+        if o.isOwnPhone { r.ownPhone = true } else if r.isAddressEntry { r.ownPhone = nil }
         if let k = recs.firstIndex(where: { $0.id == id }) { recs[k] = r }
         for gone in doomed {
             absorb(gone, into: id, &recs)

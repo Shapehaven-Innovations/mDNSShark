@@ -2,12 +2,16 @@
 import SwiftUI
 import DeviceFingerprint
 
+/// The value a Saved row pushes, so no other bare UUID destination can collide with it.
+struct SavedRecordLink: Hashable { let id: UUID }
+
 struct DevicesView: View {
     @EnvironmentObject var scanVM: NetworkScanViewModel
     @EnvironmentObject var securityVM: SecurityViewModel
     @EnvironmentObject var deepLinks: DeepLinkRouter
     @EnvironmentObject var bluetoothVM: BluetoothViewModel
     @EnvironmentObject var coordinator: AppCoordinator
+    @EnvironmentObject var lanInventory: LANInventory
     @State private var filter: DevicesFilter = .lan
     @State private var editingDevice: DiscoveredDevice?
     /// Read here so changing the Settings choice re-sorts the list at once.
@@ -29,6 +33,8 @@ struct DevicesView: View {
             .overlay(alignment: .bottomTrailing) {
                 if filter == .bluetooth, accessState == .ready { scanButton }
             }
+            // Value-based, so an open Saved detail stays when its row leaves the list at the next scan.
+            .navigationDestination(for: SavedRecordLink.self) { DeviceDetailView(savedRecordID: $0.id) }
             .navigationDestination(item: $deepLinks.deviceLinkID) { id in
                 if let device = scanVM.devices.first(where: { $0.id == id }) { DeviceDetailView(device: device) }
             }
@@ -46,9 +52,11 @@ struct DevicesView: View {
 
     /// The LAN filter is a List so cards can swipe right to edit. No TimelineView: LAN rows do not age.
     @ViewBuilder private var lanList: some View {
+        let offline = lanInventory.offlineRecords(liveRowIDs: scanVM.devices.map(\.id), isScanning: scanVM.isScanning)
         let plan = DevicesListPlan.make(filter: .lan, devices: scanVM.devices, peripherals: bluetoothVM.peripherals,
                                         saved: bluetoothVM.saved, now: Date(),
-                                        lanOrder: LANViewOrder(rawValue: lanOrderRaw) ?? .default)
+                                        lanOrder: LANViewOrder(rawValue: lanOrderRaw) ?? .default, savedLAN: offline,
+                                        maybeLive: lanInventory.possiblyLiveRecordIDs(liveRowIDs: scanVM.devices.map(\.id)))
         List {
             Picker("Show", selection: $filter) {
                 ForEach(DevicesFilter.allCases) { Text($0.rawValue).tag($0) }
@@ -88,7 +96,13 @@ struct DevicesView: View {
     }
 
     @ViewBuilder private func lanRow(_ row: DevicesListPlan.Row) -> some View {
-        if case .lan(let device) = row {
+        if case .savedLAN(let record, let maybeLive) = row {
+            ZStack {
+                LANSavedRowView(record: record, maybeLive: maybeLive)
+                NavigationLink(value: SavedRecordLink(id: record.id)) { EmptyView() }.opacity(0)
+            }
+            .plainListRow()
+        } else if case .lan(let device) = row {
             let findings = securityVM.findings.filter { $0.deviceID == device.id }
             let badgeColor = SecurityStatus.of(findings: findings, settled: device.probesSettled).color
             ZStack {
@@ -188,7 +202,7 @@ struct DevicesView: View {
             }
         case .saved(let entry):
             savedRow(entry).plainListRow()
-        case .lan:
+        case .lan, .savedLAN:
             EmptyView()
         }
     }

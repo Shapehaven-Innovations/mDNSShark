@@ -1,5 +1,27 @@
 import Foundation
 
+extension LANRecord {
+    /// The saved name, else the last observed name, else the last address.
+    var offlineTitle: String {
+        let named = userName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let named, !named.isEmpty { return named }
+        return lastObserved.name ?? lastObserved.ip ?? "Unknown device"
+    }
+
+    /// The raw host shown under a saved name, nil when the record has no name or no observed host.
+    var offlineRawHost: String? {
+        guard offlineTitle != lastObserved.name else { return nil }
+        return lastObserved.name
+    }
+
+    /// The user's chosen type, else the last observed one.
+    var offlineType: DeviceType {
+        (typeOverride ?? lastObserved.type).flatMap(DeviceType.init(rawValue:)) ?? .unknown
+    }
+
+    var offlineIcon: String { icon ?? offlineType.symbol }
+}
+
 /// What a live row shows from its saved record: the user's own fields, never the scan's.
 struct LANSaved: Equatable {
     var recordID: UUID
