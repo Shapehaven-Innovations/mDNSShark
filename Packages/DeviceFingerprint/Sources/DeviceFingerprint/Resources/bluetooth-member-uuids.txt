@@ -1,3 +1,9 @@
+FC19	Shenzhen Deltron Intelligent Innovation Technology Co., Ltd.
+FC1A	Hitachi Industrial Equipment Systems Co.,Ltd.
+FC1B	InVue Security Products Inc
+FC1C	DS TAGS Group B.V.
+FC1D	BKS GmbH
+FC1E	Atomis Inc.
 FC1F	Eight Sleep Inc.
 FC20	PreStartGo Pty Ltd
 FC21	Plejd AB

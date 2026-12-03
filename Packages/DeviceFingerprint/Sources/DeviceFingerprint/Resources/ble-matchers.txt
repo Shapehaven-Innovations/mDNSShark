@@ -71,7 +71,6 @@ Probe Plus thermometer	smartHome	mfr=36606
 OKOK smart scale	health	mfr=4554
 Specialized e-bike	smartHome	mfr=525
 Govee sensor or light	smartHome	mfr=61320
-Kegtron keg monitor	smartHome	mfr=65535
 SwitchBot device	smartHome	mfr=741
 OKOK smart scale	health	mfr=8394
 SwitchBot device	smartHome	mfr=89
