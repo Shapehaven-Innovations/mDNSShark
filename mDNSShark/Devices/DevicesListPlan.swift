@@ -27,15 +27,25 @@ struct DevicesListPlan: Equatable {
 
     static let savedTitle = "Saved"
 
+    /// Groups rows by the chosen order and keeps the incoming order inside a group, so with nothing saved the list is unchanged.
+    static func lanSorted(_ devices: [DiscoveredDevice], order: LANViewOrder) -> [DiscoveredDevice] {
+        devices.enumerated()
+            .sorted { a, b in
+                let ra = order.rank(for: a.element.saved), rb = order.rank(for: b.element.saved)
+                return ra != rb ? ra < rb : a.offset < b.offset
+            }
+            .map(\.element)
+    }
+
     var sections: [Section]
     var isEmpty: Bool { sections.allSatisfy { $0.rows.isEmpty } }
 
     static func make(filter: DevicesFilter, devices: [DiscoveredDevice], peripherals: [BLEPeripheral],
-                     saved: [BLESavedDevice], now: Date) -> DevicesListPlan {
+                     saved: [BLESavedDevice], now: Date, lanOrder: LANViewOrder = .default) -> DevicesListPlan {
         let live = peripherals.filter { $0.lifecycle(now: now) != .expired }
         // A saved entry whose live row is still listed is drawn once, as that live row.
         let savedOnly = saved.filter { entry in !live.contains { $0.savedID == entry.id } }
-        let lanRows = devices.map(Row.lan)
+        let lanRows = lanSorted(devices, order: lanOrder).map(Row.lan)
 
         switch filter {
         case .lan:

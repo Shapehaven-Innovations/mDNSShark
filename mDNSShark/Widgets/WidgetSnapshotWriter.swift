@@ -140,9 +140,9 @@ final class WidgetSnapshotWriter {
             case .critical: counts.critical += 1
             case .pending: counts.pending += 1
             }
-            typeCounts[device.deviceType.label, default: 0] += 1
-            briefs.append(DeviceBrief(key: key, name: device.hostname, ip: device.ipAddress, typeLabel: device.deviceType.label,
-                                      symbol: device.deviceIcon, status: status.accessibilityName,
+            typeCounts[device.shownType.label, default: 0] += 1
+            briefs.append(DeviceBrief(key: key, name: device.shownName, ip: device.ipAddress, typeLabel: device.shownType.label,
+                                      symbol: device.shownIcon, status: status.accessibilityName,
                                       offNetwork: device.isOnLocalSubnet == false, isGateway: device.isGateway,
                                       firstSeen: updatedSeen[key] ?? now))
         }

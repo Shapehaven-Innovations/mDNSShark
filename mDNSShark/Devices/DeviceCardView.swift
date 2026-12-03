@@ -11,11 +11,15 @@ struct DeviceCardView: View {
         CardView {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Image(systemName: device.deviceIcon).font(.title2).foregroundColor(badgeColor).frame(width: 32)
+                    Image(systemName: device.shownIcon).font(.title2).foregroundColor(badgeColor).frame(width: 32)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(device.hostname).font(.headline)
+                        Text(device.shownName).font(.headline)
+                        if device.saved?.name != nil, device.hostname != device.ipAddress {
+                            Text(verbatim: device.hostname).font(.caption).foregroundColor(.secondary)
+                        }
                         HStack(spacing: 6) {
                             Text(device.ipAddress).font(.subheadline).foregroundColor(.secondary)
+                            if device.isMarkedUnrecognized { AppBadge(text: "Unrecognized", color: AppColors.critical) }
                             if device.isOnLocalSubnet == false { AppBadge(text: "Other network", color: AppColors.pending) }
                             if let skip = device.paymentVendorSkip { AppBadge(text: skip.badgeText, color: AppColors.pending) }
                         }
@@ -36,7 +40,7 @@ struct DeviceCardView: View {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 8) {
                     cell("MAC",          device.macDisplay(isOwnPhone: isOwnPhone))
                     cell("Manufacturer", device.manufacturer ?? (device.hasLocallyAdministeredMAC ? "Unknown (private MAC)" : "Unknown"))
-                    cell("Type",         device.deviceType.label)
+                    cell("Type",         device.shownType.label)
                     cell("OS",           device.displayInferredOS  ?? "Unknown")
                     cell("Open Ports",   device.openPorts.isEmpty ? "None" : "\(device.openPorts.count) detected")
                 }

@@ -100,6 +100,14 @@ final class SecurityViewModel: ObservableObject {
         if updated != findings { findings = updated }
     }
 
+    /// The name findings show: the saved name when there is one, else the raw one. Finding identity never reads it.
+    static func findingName(_ device: DiscoveredDevice) -> String { "\(device.shownName) · \(device.ipAddress)" }
+
+    /// The raw network name, only when a saved name replaces it in `findingName`.
+    static func rawName(_ device: DiscoveredDevice) -> String? {
+        device.saved?.name == nil || device.hostname == device.ipAddress ? nil : device.hostname
+    }
+
     private func findingKey(_ f: SecurityFinding) -> String { "\(f.deviceID)-\(f.title)" }
 
     /// Loads the current threat-data status (bundled snapshot date, last
@@ -261,7 +269,8 @@ final class SecurityViewModel: ObservableObject {
         ]
         for (deviceName, _, deviceFindings) in findingsByDevice {
             lines.append("")
-            lines.append("[\(deviceName)]")
+            let raw = deviceFindings.first?.rawName.map { " (network name: \($0))" } ?? ""
+            lines.append("[\(deviceName)\(raw)]")
             for f in deviceFindings {
                 lines.append("  [\(f.severity.exportLabel)] \(f.title)")
                 lines.append("  \(f.description)")
@@ -285,8 +294,8 @@ final class SecurityViewModel: ObservableObject {
     // MARK: - Private assessment layers
 
     private func portFindings(device: DiscoveredDevice) -> [SecurityFinding] {
-        let name = "\(device.hostname) · \(device.ipAddress)"
-        let icon = device.deviceIcon
+        let name = Self.findingName(device)
+        let icon = device.shownIcon
         return device.openPorts.compactMap { port -> SecurityFinding? in
             guard let (sev, title, rule, ruleRec) = portRules[port] else { return nil }
             // A web port that only answers with a redirect to https:// keeps its title (so the finding keeps its identity) but is described as that.
@@ -296,7 +305,7 @@ final class SecurityViewModel: ObservableObject {
                 rec = "Confirm the HTTPS interface uses a strong password."
             }
             return SecurityFinding(
-                deviceID: device.id, deviceName: name, deviceIcon: icon,
+                deviceID: device.id, deviceName: name, deviceIcon: icon, rawName: Self.rawName(device),
                 severity: sev, title: title, description: desc,
                 recommendation: rec, source: .portRule
             )
@@ -304,12 +313,12 @@ final class SecurityViewModel: ObservableObject {
     }
 
     private func bonjourFindings(device: DiscoveredDevice) -> [SecurityFinding] {
-        let name = "\(device.hostname) · \(device.ipAddress)"
-        let icon = device.deviceIcon
+        let name = Self.findingName(device)
+        let icon = device.shownIcon
         return device.bonjourServices.compactMap { svc -> SecurityFinding? in
             guard let (sev, title, desc, rec) = bonjourRules[svc.serviceType] else { return nil }
             return SecurityFinding(
-                deviceID: device.id, deviceName: name, deviceIcon: icon,
+                deviceID: device.id, deviceName: name, deviceIcon: icon, rawName: Self.rawName(device),
                 severity: sev, title: title, description: desc,
                 recommendation: rec, source: .bonjourRule
             )
@@ -328,8 +337,8 @@ final class SecurityViewModel: ObservableObject {
     /// nothing here can confirm which server software a device runs without
     /// the banner-capture work tracked as a separate follow-up.
     private func threatFindings(device: DiscoveredDevice) -> [SecurityFinding] {
-        let name = "\(device.hostname) · \(device.ipAddress)"
-        let icon = device.deviceIcon
+        let name = Self.findingName(device)
+        let icon = device.shownIcon
         var results: [SecurityFinding] = []
         if let advisory = vendorAdvisoryFinding(device: device, name: name, icon: icon) {
             results.append(advisory)
@@ -382,7 +391,7 @@ final class SecurityViewModel: ObservableObject {
             : URL(string: "https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=\(encodedVendorName)")
 
         return SecurityFinding(
-            deviceID: device.id, deviceName: name, deviceIcon: icon,
+            deviceID: device.id, deviceName: name, deviceIcon: icon, rawName: Self.rawName(device),
             severity: severity,
             title: "\(vendorName): known \(plural)",
             description: "This device's manufacturer (\(vendorName)) has \(matches.count) known \(plural). This flags the vendor, not a confirmed issue on this specific device.",

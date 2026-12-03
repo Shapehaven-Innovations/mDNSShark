@@ -18,7 +18,7 @@ struct DevicePickerSheet: View {
         let worst = findings.filter { $0.deviceID == d.id }.worstDeviceSeverity
         if worst == .critical { return 1 }
         if worst == .warning  { return 2 }
-        switch d.deviceType {
+        switch d.shownType {
         case .apple:    return 3
         case .tv:       return 4
         case .printer:  return 5
@@ -38,11 +38,14 @@ struct DevicePickerSheet: View {
         return pinned + sorted
     }
 
-    private var filteredDevices: [DiscoveredDevice] {
-        guard !searchText.isEmpty else { return sortedDevices }
-        let q = searchText.lowercased()
-        return sortedDevices.filter {
-            $0.hostname.lowercased().contains(q) || $0.ipAddress.lowercased().contains(q)
+    private var filteredDevices: [DiscoveredDevice] { Self.search(sortedDevices, query: searchText) }
+
+    /// Devices whose saved name, raw network name or address contains the query.
+    static func search(_ devices: [DiscoveredDevice], query: String) -> [DiscoveredDevice] {
+        guard !query.isEmpty else { return devices }
+        let q = query.lowercased()
+        return devices.filter {
+            $0.shownName.lowercased().contains(q) || $0.hostname.lowercased().contains(q) || $0.ipAddress.lowercased().contains(q)
         }
     }
 
@@ -57,7 +60,7 @@ struct DevicePickerSheet: View {
             VStack(spacing: 0) {
                 HStack {
                     Image(systemName: "magnifyingglass").foregroundColor(.secondary)
-                    TextField("Filter by hostname or IP", text: $searchText)
+                    TextField("Filter by name or IP", text: $searchText)
                         .autocapitalization(.none)
                         .disableAutocorrection(true)
                 }
@@ -81,14 +84,14 @@ struct DevicePickerSheet: View {
                 List(filteredDevices) { device in
                     Button { toggle(device.ipAddress) } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: device.deviceIcon)
+                            Image(systemName: device.shownIcon)
                                 .frame(width: 24)
                                 .foregroundColor(SecurityStatus.of(findings: findings.filter { $0.deviceID == device.id }, settled: device.probesSettled).color)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(device.hostname)
+                                Text(device.shownName)
                                     .font(.subheadline.weight(.medium))
                                     .foregroundColor(.primary)
-                                Text("\(device.ipAddress) · \(device.deviceType.label)")
+                                Text("\(device.ipAddress) · \(device.shownType.label)")
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                             }

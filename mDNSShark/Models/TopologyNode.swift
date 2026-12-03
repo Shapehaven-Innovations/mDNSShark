@@ -41,6 +41,9 @@ struct TopologyNode: Identifiable {
         self.securityStatus = Self.status(findings: device.securityFindings, settled: device.probesSettled)
     }
 
+    /// The saved name when there is one, else the raw network name.
+    var displayName: String { device.shownName }
+
     static func status(findings: [SecurityFinding], settled: Bool) -> SecurityStatus { .of(findings: findings, settled: settled) }
 
     /// Chip semantics: no chip shows every device, each chip shows its own status.
@@ -48,9 +51,9 @@ struct TopologyNode: Identifiable {
         filters.isEmpty || filters.contains(status)
     }
 
-    /// VoiceOver text for the node: "<hostname>, <ip>, <status>[, vendor advisory][, on another network]".
+    /// VoiceOver text for the node: "<shown name>, <ip>, <status>[, vendor advisory][, on another network]".
     var accessibilityLabel: String {
-        var text = "\(device.hostname), \(device.ipAddress), \(securityStatus.accessibilityName)"
+        var text = "\(displayName), \(device.ipAddress), \(securityStatus.accessibilityName)"
         if device.securityFindings.hasVendorAdvisory { text += ", vendor advisory" }
         if device.isOnLocalSubnet == false { text += ", on another network" }
         return text

@@ -173,6 +173,14 @@ enum LANMatcher {
         return Set(counts.filter { $0.value >= 2 }.keys)
     }
 
+    /// The MACs reconcile ignores for `o`: those shared by two rows of `rows`, and the gateway's on a non-gateway row.
+    static func droppedMACs(for o: LANObservation, among rows: [LANObservation], network: LANNetwork) -> Set<String> {
+        let gatewayMAC = network.gatewayMAC.flatMap(normalizeMAC)
+        var d = sharedMACs(rows, gatewayMAC: gatewayMAC)
+        if let gatewayMAC, !o.isGateway { d.insert(gatewayMAC) }
+        return d
+    }
+
     private static func macKey(_ id: LANIdentifier) -> String? { id.kind == .mac ? normalizeMAC(id.value) : nil }
     private static func hostKey(_ id: LANIdentifier) -> String? { id.kind == .host ? normalizeHost(id.value) : nil }
 

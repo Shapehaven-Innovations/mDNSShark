@@ -64,6 +64,20 @@ final class LANInventoryStore {
         try commit(LANMatcher.repairGroups(records.filter { $0.id != id }))
     }
 
+    /// Removes the file and every `devices.corrupt-*` copy beside it, then starts empty and writable. Throws if a file cannot be removed.
+    func deleteAll() throws {
+        let dir = fileURL.deletingLastPathComponent()
+        let prefix = "\(fileURL.deletingPathExtension().lastPathComponent).corrupt-"
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        var doomed = names.filter { $0.hasPrefix(prefix) }.map { dir.appendingPathComponent($0) }
+        doomed.append(fileURL)
+        for url in doomed where FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+        records = []
+        unavailable = nil
+        partialOriginal = nil
+        lastWritten = nil
+    }
+
     /// `devices.corrupt-<ISO 8601 basic>.json` beside the file, with a counter if that name is taken.
     private func corruptCopyURL() -> URL? {
         let formatter = ISO8601DateFormatter()

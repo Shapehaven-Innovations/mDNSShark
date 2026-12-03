@@ -11,6 +11,10 @@ struct DeviceDetailView: View {
     // Navigation-time snapshot. Only a fallback; see `device` below.
     private let snapshot: DiscoveredDevice
     @State private var confirmingProbe = false
+    @State private var editing = false
+    @State private var draft = LANEdit()
+    @State private var editError: String?
+    @State private var confirmingForget = false
 
     init(device: DiscoveredDevice) {
         snapshot = device
@@ -47,24 +51,31 @@ struct DeviceDetailView: View {
                     Spacer()
                 }
                 CardView {
-                    HStack(spacing: 16) {
-                        Image(systemName: device.deviceIcon).font(.system(size: 40))
-                            .foregroundColor(SecurityStatus.of(findings: device.securityFindings, settled: device.probesSettled).color)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(device.hostname).font(.title2.bold())
-                            Text(device.ipAddress).foregroundColor(.secondary)
-                            if device.isOnLocalSubnet == false {
-                                AppBadge(text: "Other network", color: AppColors.pending)
-                                Text("Not on the network you are connected to, so it may not be reachable directly.")
-                                    .font(.caption).foregroundColor(.secondary)
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 16) {
+                            Image(systemName: device.shownIcon).font(.system(size: 40))
+                                .foregroundColor(SecurityStatus.of(findings: device.securityFindings, settled: device.probesSettled).color)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(device.shownName).font(.title2.bold())
+                                if device.saved?.name != nil, device.hostname != device.ipAddress {
+                                    Text(verbatim: device.hostname).font(.caption).foregroundColor(.secondary)
+                                }
+                                Text(device.ipAddress).foregroundColor(.secondary)
+                                if device.isMarkedUnrecognized { AppBadge(text: "Unrecognized", color: AppColors.critical) }
+                                if device.isOnLocalSubnet == false {
+                                    AppBadge(text: "Other network", color: AppColors.pending)
+                                    Text("Not on the network you are connected to, so it may not be reachable directly.")
+                                        .font(.caption).foregroundColor(.secondary)
+                                }
+                                if let skip = device.paymentVendorSkip {
+                                    AppBadge(text: skip.badgeText, color: AppColors.pending)
+                                    Text(PaymentVendorSkip.detail).font(.caption).foregroundColor(.secondary)
+                                }
+                                if let os = device.displayInferredOS { Text(os).font(.caption).foregroundColor(.secondary) }
                             }
-                            if let skip = device.paymentVendorSkip {
-                                AppBadge(text: skip.badgeText, color: AppColors.pending)
-                                Text(PaymentVendorSkip.detail).font(.caption).foregroundColor(.secondary)
-                            }
-                            if let os = device.displayInferredOS { Text(os).font(.caption).foregroundColor(.secondary) }
+                            Spacer()
                         }
-                        Spacer()
+                        savedControls(device)
                     }
                 }
 
@@ -74,9 +85,6 @@ struct DeviceDetailView: View {
                         Divider()
                         let isOwnPhone = device.isOwnPhone(ownKeys: scanVM.ownAddressMatchKeys)
                         DetailRow(label: "MAC Address", value: device.macDisplay(isOwnPhone: isOwnPhone))
-                        if isOwnPhone, device.macAddress == nil {
-                            Text(DiscoveredDevice.ownMACPointer).font(.caption).foregroundColor(.secondary)
-                        }
                         if let note = device.macNote(vendorLookup: { OUIDatabase.shared.manufacturer(for: $0) }) {
                             Text(note).font(.caption).foregroundColor(.secondary)
                         }
@@ -90,7 +98,7 @@ struct DeviceDetailView: View {
                     }
                 }
 
-                if let record = lanInventory.record(forRow: device.id) { savedCard(record, rowID: device.id, isOwnPhone: device.isOwnPhone(ownKeys: scanVM.ownAddressMatchKeys)) }
+                savedCard(device, record: lanInventory.record(forRow: device.id), isOwnPhone: device.isOwnPhone(ownKeys: scanVM.ownAddressMatchKeys))
 
                 portsCard(device)
 
@@ -150,10 +158,36 @@ struct DeviceDetailView: View {
         .toolbar(.hidden, for: .navigationBar)
     }
 
-    /// What the saved inventory holds for this device, shown only when a record is bound to the row.
-    private func savedCard(_ record: LANRecord, rowID: UUID, isOwnPhone: Bool) -> some View {
+    /// The Saved badge with Edit and Reset, laid out like the Bluetooth saved controls. Edit says why when it is off.
+    @ViewBuilder private func savedControls(_ device: DiscoveredDevice) -> some View {
+        if !editing {
+            let availability = lanInventory.editAvailability(forRow: device.id)
+            HStack(spacing: 16) {
+                if device.saved?.isEdited == true { AppBadge(text: "Saved", color: AppColors.info) }
+                Spacer()
+                Button("Edit") { beginEditing(device) }.disabled(availability != .available)
+                if device.saved != nil {
+                    Button("Reset", role: .destructive) { confirmingForget = true }
+                        .disabled(!lanInventory.isWritable)
+                }
+            }
+            .font(.subheadline)
+            if case .disabled(let reason) = availability {
+                Text(reason).font(.caption).foregroundColor(.secondary)
+            }
+        }
+    }
+
+    private func beginEditing(_ device: DiscoveredDevice) {
+        draft = LANRecordEditor.draft(for: device)
+        editError = nil
+        editing = true
+    }
+
+    /// What the saved inventory holds for this device, or the form to name it.
+    private func savedCard(_ device: DiscoveredDevice, record: LANRecord?, isOwnPhone: Bool) -> some View {
         let matched: String
-        switch lanInventory.matchedBy[rowID] {
+        switch lanInventory.matchedBy[device.id] {
         case .mac: matched = "MAC address"
         case .host: matched = "Host name"
         default: matched = "IP address only"
@@ -164,18 +198,65 @@ struct DeviceDetailView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Saved").font(.headline)
                 Divider()
-                DetailRow(label: "First seen", value: when(record.firstSeen))
-                DetailRow(label: "Last seen", value: when(record.lastSeen))
-                Text("Last seen is the last scan that heard this device.").font(.caption).foregroundColor(.secondary)
-                DetailRow(label: "Matched by", value: matched)
-                ForEach(Array(record.identifiers.enumerated()), id: \.offset) { _, id in
-                    DetailRow(label: titles[id.kind] ?? "", value: id.raw ?? id.value, selectable: true)
-                }
-                if lanInventory.macsHidden, !record.identifiers.contains(where: { $0.kind == .mac }) {
-                    Text(isOwnPhone ? DiscoveredDevice.ownMACPointer : "MAC addresses are not available on this network or iOS version.")
-                        .font(.caption).foregroundColor(.secondary)
+                if editing {
+                    LANRecordEditor(draft: $draft, rawName: device.hostname, isOwnPhone: isOwnPhone, detectedType: device.deviceType)
+                    if let editError { Text(editError).font(.caption).foregroundColor(AppColors.critical) }
+                    HStack {
+                        Button("Cancel") { editing = false }
+                        Spacer()
+                        Button("Save") { saveEdit(device) }.bold()
+                    }
+                } else {
+                    DetailRow(label: "Name", value: device.saved?.displayName ?? "Not set")
+                    if let known = device.saved?.known { DetailRow(label: "Status", value: known ? "Known" : "Unrecognized") }
+                    if device.shownType != device.deviceType { DetailRow(label: "Type", value: device.shownType.label) }
+                    if let notes = device.saved?.notes, !notes.isEmpty {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Notes").foregroundColor(.secondary).font(.subheadline)
+                            Text(notes).font(.subheadline).textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    if let record {
+                        DetailRow(label: "First seen", value: when(record.firstSeen))
+                        DetailRow(label: "Last seen", value: when(record.lastSeen))
+                        Text("Last seen is the last scan that heard this device.").font(.caption).foregroundColor(.secondary)
+                        DetailRow(label: "Matched by", value: matched)
+                        ForEach(Array(record.identifiers.enumerated()), id: \.offset) { _, id in
+                            DetailRow(label: titles[id.kind] ?? "", value: id.raw ?? id.value, selectable: true)
+                        }
+                        if device.saved?.byAddress == true {
+                            Text("This device reported no MAC address or host name. If your router gives \(device.ipAddress) to another device, this name follows the address.")
+                                .font(.caption).foregroundColor(.secondary)
+                        }
+                    } else {
+                        Text("Not saved yet. Naming this device saves it.").font(.caption).foregroundColor(.secondary)
+                    }
+                    if isOwnPhone, device.macAddress == nil {
+                        if let entered = device.saved?.enteredMAC {
+                            DetailRow(label: "Wi-Fi address", value: "\(entered) (entered by you)", selectable: true)
+                        } else {
+                            Text(DiscoveredDevice.ownMACPointer).font(.caption).foregroundColor(.secondary)
+                        }
+                    } else if lanInventory.macsHidden, let record, !record.identifiers.contains(where: { $0.kind == .mac }) {
+                        Text("MAC addresses are not available on this network or iOS version.")
+                            .font(.caption).foregroundColor(.secondary)
+                    }
                 }
             }
+        }
+        .confirmationDialog("Reset \(device.shownName)? Its name, icon, notes, type and status are cleared. The device stays on your network list.", isPresented: $confirmingForget, titleVisibility: .visible) {
+            Button("Reset", role: .destructive) {
+                if let id = device.saved?.recordID { lanInventory.forget(recordID: id) }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private func saveEdit(_ device: DiscoveredDevice) {
+        switch lanInventory.save(draft, forRow: device.id) {
+        case .success: editing = false
+        case .failure(let error): editError = error.message
         }
     }
 

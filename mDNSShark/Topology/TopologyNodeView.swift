@@ -44,7 +44,7 @@ struct TopologyNodeView: View {
                     .fill(Color(.secondarySystemBackground))
                     .frame(width: 52, height: 52)
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(borderColor, lineWidth: 2))
-                Image(systemName: node.device.deviceIcon)
+                Image(systemName: node.device.shownIcon)
                     .font(.title2).foregroundColor(borderColor)
             }
             .overlay(alignment: .topTrailing) {
@@ -67,7 +67,7 @@ struct TopologyNodeView: View {
                         .offset(x: -6, y: 6)
                 }
             }
-            Text(node.device.hostname)
+            Text(node.displayName)
                 .font(.system(size: 9, weight: .medium))
                 .lineLimit(1).frame(maxWidth: 72)
             Text(node.device.ipAddress)

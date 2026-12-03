@@ -61,6 +61,8 @@ struct LANRecord: Codable, Identifiable, Equatable {
     var notes: String
     var typeOverride: String?
     var icon: String?
+    /// The phone's own Wi-Fi address as the user typed it, normalized; iOS cannot expose it. Display only, never used for matching.
+    var enteredMAC: String?
     var known: Bool?
     var firstSeen: Date
     var lastSeen: Date
@@ -71,7 +73,7 @@ struct LANRecord: Codable, Identifiable, Equatable {
     var keptSeparate: [UUID]
 
     init(id: UUID = UUID(), userName: String? = nil, notes: String = "", typeOverride: String? = nil,
-         icon: String? = nil, known: Bool? = nil, firstSeen: Date, lastSeen: Date,
+         icon: String? = nil, enteredMAC: String? = nil, known: Bool? = nil, firstSeen: Date, lastSeen: Date,
          identifiers: [LANIdentifier] = [], lastObserved: LANLastObserved = LANLastObserved(),
          linkID: UUID? = nil, keptSeparate: [UUID] = []) {
         self.id = id
@@ -79,6 +81,7 @@ struct LANRecord: Codable, Identifiable, Equatable {
         self.notes = notes
         self.typeOverride = typeOverride
         self.icon = icon
+        self.enteredMAC = enteredMAC
         self.known = known
         self.firstSeen = firstSeen
         self.lastSeen = lastSeen
@@ -98,6 +101,7 @@ struct LANRecord: Codable, Identifiable, Equatable {
         notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
         typeOverride = try c.decodeIfPresent(String.self, forKey: .typeOverride)
         icon = try c.decodeIfPresent(String.self, forKey: .icon)
+        enteredMAC = try c.decodeIfPresent(String.self, forKey: .enteredMAC)
         known = try c.decodeIfPresent(Bool.self, forKey: .known)
         identifiers = try c.decodeIfPresent([LANIdentifier].self, forKey: .identifiers) ?? []
         lastObserved = try c.decodeIfPresent(LANLastObserved.self, forKey: .lastObserved) ?? LANLastObserved()
@@ -109,7 +113,7 @@ struct LANRecord: Codable, Identifiable, Equatable {
     var isEdited: Bool {
         let named = !(userName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
         let noted = !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return named || noted || icon != nil || typeOverride != nil || known != nil || linkID != nil
+        return named || noted || icon != nil || enteredMAC != nil || typeOverride != nil || known != nil || linkID != nil
     }
 
     /// A record known only by IP address.

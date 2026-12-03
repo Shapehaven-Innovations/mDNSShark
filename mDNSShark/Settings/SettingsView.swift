@@ -30,6 +30,11 @@ struct SettingsView: View {
     @State private var activeSheet: TLSSheet?
     @AppStorage("hasSeenTLSWarning") private var hasSeenTLSWarning = false
 
+    // LAN devices
+    @AppStorage(LANViewOrder.storageKey) private var lanViewOrder = LANViewOrder.default.rawValue
+    @State private var showDeleteAllDevices = false
+    @State private var deleteAllFailed = false
+
     // Bypass list
     @State private var bypassList: [String] = SharedSettings.tlsBypassList
     @State private var newBypassDomain = ""
@@ -50,6 +55,7 @@ struct SettingsView: View {
                 dnsSection
                 captureFiltersSection
                 captureRoutingSection
+                lanDevicesSection
                 aboutSection
             }
             .listStyle(.insetGrouped)
@@ -94,6 +100,17 @@ struct SettingsView: View {
                 guard !isShowing, pendingProfileReminder else { return }
                 pendingProfileReminder = false
                 showRemoveProfileReminder = true
+            }
+            .confirmationDialog("Delete all saved LAN devices, including names and notes?", isPresented: $showDeleteAllDevices, titleVisibility: .visible) {
+                Button("Delete All", role: .destructive) { deleteAllFailed = !coordinator.deleteAllSavedDevices() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This also removes saved names written by a newer version of the app.")
+            }
+            .alert("Saved devices could not be deleted", isPresented: $deleteAllFailed) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Try again, or restart the app.")
             }
             .confirmationDialog("Remove the CA certificate?", isPresented: $showRemoveCertConfirm, titleVisibility: .visible) {
                 Button("Remove Certificate", role: .destructive) { removeCertificate() }
@@ -561,6 +578,21 @@ struct SettingsView: View {
             ))
         } footer: {
             Text("Beta. Also scans your network when capture starts. Applies next capture.")
+        }
+    }
+
+    // MARK: - LAN Devices
+
+    private var lanDevicesSection: some View {
+        Section {
+            Picker("View order", selection: $lanViewOrder) {
+                ForEach(LANViewOrder.allCases) { Text($0.label).tag($0.rawValue) }
+            }
+            Button("Delete all saved devices", role: .destructive) { showDeleteAllDevices = true }
+        } header: {
+            Text("LAN Devices")
+        } footer: {
+            Text("Saved names, icons and notes stay on this device and in your device backups. Bluetooth saved devices are not affected.")
         }
     }
 

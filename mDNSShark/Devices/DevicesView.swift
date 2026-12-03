@@ -9,6 +9,9 @@ struct DevicesView: View {
     @EnvironmentObject var bluetoothVM: BluetoothViewModel
     @EnvironmentObject var coordinator: AppCoordinator
     @State private var filter: DevicesFilter = .lan
+    @State private var editingDevice: DiscoveredDevice?
+    /// Read here so changing the Settings choice re-sorts the list at once.
+    @AppStorage(LANViewOrder.storageKey) private var lanOrderRaw = LANViewOrder.default.rawValue
 
     private var accessState: BluetoothAccessState {
         BluetoothAccessState.from(authorization: bluetoothVM.authorization, power: bluetoothVM.powerState)
@@ -20,12 +23,7 @@ struct DevicesView: View {
                 if filter == .bluetooth {
                     bluetoothList
                 } else {
-                    ScrollView {
-                        // The one tick for every row: it ages the rows and drops those that expire while nothing else publishes.
-                        TimelineView(.periodic(from: .now, by: 5)) { context in
-                            content(now: context.date)
-                        }
-                    }
+                    lanList
                 }
             }
             .overlay(alignment: .bottomTrailing) {
@@ -44,59 +42,65 @@ struct DevicesView: View {
         }
     }
 
-    @ViewBuilder private func content(now: Date) -> some View {
-        let plan = DevicesListPlan.make(filter: filter, devices: scanVM.devices, peripherals: bluetoothVM.peripherals,
-                                        saved: bluetoothVM.saved, now: now)
-        VStack(spacing: 12) {
+    // MARK: LAN list
+
+    /// The LAN filter is a List so cards can swipe right to edit. No TimelineView: LAN rows do not age.
+    @ViewBuilder private var lanList: some View {
+        let plan = DevicesListPlan.make(filter: .lan, devices: scanVM.devices, peripherals: bluetoothVM.peripherals,
+                                        saved: bluetoothVM.saved, now: Date(),
+                                        lanOrder: LANViewOrder(rawValue: lanOrderRaw) ?? .default)
+        List {
             Picker("Show", selection: $filter) {
                 ForEach(DevicesFilter.allCases) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
             .accessibilityLabel("Device filter")
+            .plainListRow()
 
             if plan.isEmpty {
-                emptyState
+                emptyState.plainListRow()
             } else {
                 ForEach(plan.sections) { section in
                     if !section.rows.isEmpty {
-                        if !section.title.isEmpty {
-                            Text(section.title).font(.headline).frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.top, 4)
-                                .accessibilityAddTraits(.isHeader)
+                        Section {
+                            ForEach(section.rows) { row in lanRow(row) }
+                        } header: {
+                            if !section.title.isEmpty {
+                                Text(section.title).font(.headline).foregroundColor(.primary).textCase(nil)
+                                    .accessibilityAddTraits(.isHeader)
+                            }
                         }
-                        ForEach(section.rows) { row in rowView(row, now: now) }
+                        .listSectionSeparator(.hidden)
                     }
                 }
             }
 
             if !scanVM.unattachedServices.isEmpty {
-                UnattachedServicesSection(services: scanVM.unattachedServices)
-                    .padding(.top, 8)
+                UnattachedServicesSection(services: scanVM.unattachedServices).padding(.top, 8).plainListRow()
             }
         }
-        .padding(.horizontal).padding(.top, 8)
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
         .animation(.default, value: plan.sections.flatMap(\.rows).map(\.id))
+        .sheet(item: $editingDevice) { device in
+            LANRecordEditSheet(device: device, isOwnPhone: device.isOwnPhone(ownKeys: scanVM.ownAddressMatchKeys))
+        }
     }
 
-    // MARK: Rows
-
-    @ViewBuilder private func rowView(_ row: DevicesListPlan.Row, now: Date) -> some View {
-        switch row {
-        case .lan(let device):
+    @ViewBuilder private func lanRow(_ row: DevicesListPlan.Row) -> some View {
+        if case .lan(let device) = row {
             let findings = securityVM.findings.filter { $0.deviceID == device.id }
             let badgeColor = SecurityStatus.of(findings: findings, settled: device.probesSettled).color
-            NavigationLink(destination: DeviceDetailView(device: device)) {
+            ZStack {
                 DeviceCardView(device: device, issueCount: findings.count, badgeColor: badgeColor,
                                isOwnPhone: device.isOwnPhone(ownKeys: scanVM.ownAddressMatchKeys))
+                NavigationLink(destination: DeviceDetailView(device: device)) { EmptyView() }.opacity(0)
             }
-            .buttonStyle(.plain)
-        case .peripheral(let p):
-            NavigationLink(destination: BLEPeripheralDetailView(peripheralID: p.id)) {
-                BLEPeripheralRowView(peripheral: p, now: now, onAdd: p.savedID == nil ? { bluetoothVM.addToDevices(p.id) } : nil)
+            .plainListRow()
+            .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                Button { editingDevice = device } label: { Label("Edit", systemImage: "pencil") }
+                    .tint(AppColors.info)
             }
-            .buttonStyle(.plain)
-        case .saved(let entry):
-            savedRow(entry)
         }
     }
 
@@ -247,7 +251,7 @@ struct DevicesView: View {
             VStack(spacing: 12) {
                 Image(systemName: "magnifyingglass").font(.system(size: 48)).foregroundColor(.secondary)
                 Text("No devices discovered yet.").foregroundColor(.secondary)
-            }.padding(scanVM.unattachedServices.isEmpty ? 40 : 20)
+            }.frame(maxWidth: .infinity).padding(scanVM.unattachedServices.isEmpty ? 40 : 20)
         case .bluetooth:
             if accessState == .ready, !bluetoothVM.isScanning {
                 Text(bluetoothVM.hasScannedThisSession ? "No Bluetooth devices nearby." : "Tap the Bluetooth button to list nearby devices.")

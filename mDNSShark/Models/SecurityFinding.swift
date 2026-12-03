@@ -43,6 +43,8 @@ struct SecurityFinding: Identifiable, Equatable {
     let deviceID: UUID
     let deviceName: String
     let deviceIcon: String
+    /// The network's own name for the device, set only when `deviceName` shows the user's saved name instead.
+    let rawName: String?
     let severity: Severity
     let title: String
     let description: String
@@ -57,6 +59,7 @@ struct SecurityFinding: Identifiable, Equatable {
         deviceID: UUID,
         deviceName: String,
         deviceIcon: String,
+        rawName: String? = nil,
         severity: Severity,
         title: String,
         description: String,
@@ -70,6 +73,7 @@ struct SecurityFinding: Identifiable, Equatable {
         self.deviceID = deviceID
         self.deviceName = deviceName
         self.deviceIcon = deviceIcon
+        self.rawName = rawName
         self.severity = severity
         self.title = title
         self.description = description
@@ -83,7 +87,7 @@ struct SecurityFinding: Identifiable, Equatable {
     /// Same finding with a different identity, so a re-assessment can keep an unchanged row's ID.
     func withID(_ id: UUID) -> SecurityFinding {
         SecurityFinding(
-            id: id, deviceID: deviceID, deviceName: deviceName, deviceIcon: deviceIcon,
+            id: id, deviceID: deviceID, deviceName: deviceName, deviceIcon: deviceIcon, rawName: rawName,
             severity: severity, title: title, description: description,
             recommendation: recommendation, source: source,
             cveID: cveID, referenceURL: referenceURL, cveTiers: cveTiers

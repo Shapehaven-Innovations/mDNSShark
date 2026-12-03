@@ -123,6 +123,8 @@ struct DiscoveredDevice: Identifiable, Equatable {
     var heardSSDP = false
     /// True when the sweep listed this address as the gateway although it did not answer.
     var isAssumedGateway = false
+    /// The user's saved name, icon and notes for this row, applied by the scan view model; `hostname` stays the raw network name.
+    var saved: LANSaved?
 
     init(id: UUID = UUID(), hostname: String, ipAddress: String,
          macAddress: String? = nil, manufacturer: String? = nil,
@@ -146,8 +148,17 @@ struct DiscoveredDevice: Identifiable, Equatable {
             && l.isOnLocalSubnet == r.isOnLocalSubnet && l.isDefaultGateway == r.isDefaultGateway && l.httpRedirectByPort == r.httpRedirectByPort
             && l.paymentVendorSkip == r.paymentVendorSkip && l.probeRefused == r.probeRefused && l.probeRequested == r.probeRequested
             && l.sweepOpenPorts == r.sweepOpenPorts && l.sweepRefusedPorts == r.sweepRefusedPorts
-            && l.heardSSDP == r.heardSSDP && l.isAssumedGateway == r.isAssumedGateway
+            && l.heardSSDP == r.heardSSDP && l.isAssumedGateway == r.isAssumedGateway && l.saved == r.saved
     }
+
+    /// The saved name (with "(by address)" for an address-only entry) or the raw name.
+    var shownName: String { saved?.displayName ?? hostname }
+    /// The type the user chose, else the detected one. Probing, camera hints, the gateway rule and deep links keep using `deviceType`.
+    var shownType: DeviceType { saved?.typeOverride.flatMap(DeviceType.init(rawValue:)) ?? deviceType }
+    /// The saved icon, else the shown type's icon (the detected icon, with its Apple model glyph, when the type is not overridden).
+    var shownIcon: String { saved?.icon ?? (shownType == deviceType ? deviceIcon : shownType.symbol) }
+    /// True when the user marked this device Unrecognized.
+    var isMarkedUnrecognized: Bool { saved?.isUnrecognized == true }
 
     /// Whether the system's default gateway is one of this device's addresses; nil when the gateway is unknown.
     var isDefaultGateway: Bool?
@@ -187,9 +198,11 @@ struct DiscoveredDevice: Identifiable, Equatable {
         !ownKeys.isDisjoint(with: ([ipAddress] + addresses).map(LocalInterfaces.addressMatchKey))
     }
 
-    /// The MAC as shown: the literal value, or why this phone's own is missing.
+    /// The MAC as shown: the literal value, the one the user entered for this phone, or why this phone's own is missing.
     func macDisplay(isOwnPhone: Bool) -> String {
-        macAddress ?? (isOwnPhone ? Self.ownMACUnreadable : "Unknown")
+        if let macAddress { return macAddress }
+        guard isOwnPhone else { return "Unknown" }
+        return saved?.enteredMAC.map { "\($0) (entered by you)" } ?? Self.ownMACUnreadable
     }
 
     /// True when the MAC is private or derived, so the vendor cannot be read from it.

@@ -1,0 +1,96 @@
+import Foundation
+
+/// What a live row shows from its saved record: the user's own fields, never the scan's.
+struct LANSaved: Equatable {
+    var recordID: UUID
+    var name: String?
+    var icon: String?
+    var notes: String
+    /// True when the record is known only by IP address, so its name is shown as "Name (by address)".
+    var byAddress: Bool
+    var enteredMAC: String?
+    /// True when the user changed something on the record, so the detail screen calls it saved by them.
+    var isEdited: Bool
+    /// The raw `DeviceType` the user chose instead of the detected one; nil follows the scan.
+    var typeOverride: String?
+    /// The user's status: nil is Not set, true Known, false Unrecognized.
+    var known: Bool?
+
+    init(record: LANRecord) {
+        recordID = record.id
+        let trimmed = record.userName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        name = (trimmed?.isEmpty ?? true) ? nil : trimmed
+        icon = record.icon
+        notes = record.notes
+        byAddress = record.isAddressEntry
+        enteredMAC = record.enteredMAC
+        isEdited = record.isEdited
+        typeOverride = record.typeOverride
+        known = record.known
+    }
+
+    var isUnrecognized: Bool { known == false }
+    /// Named, edited or Known, and not marked Unrecognized.
+    var isYours: Bool { !isUnrecognized && isEdited }
+
+    /// The name with its qualifier, nil when the user gave none.
+    var displayName: String? { name.map { byAddress ? "\($0) (by address)" : $0 } }
+}
+
+/// What the inventory says about a row's saved fields.
+enum LANOverlay: Equatable {
+    case saved(LANSaved)
+    /// The last pass decided this row has no record of its own (unmatched, held, ambiguous or forgotten).
+    case none
+    /// The inventory has not decided this row yet, so the row keeps what it showed.
+    case undecided
+}
+
+/// The fields the editor changes.
+struct LANEdit: Equatable {
+    var name: String
+    var icon: String?
+    var notes: String
+    /// The phone's own Wi-Fi address as typed; empty clears it.
+    var enteredMAC: String
+    /// The raw `DeviceType` chosen when it differs from the detected one; nil follows the scan.
+    var typeOverride: String?
+    /// nil is Not set, true Known, false Unrecognized.
+    var known: Bool?
+
+    init(name: String = "", icon: String? = nil, notes: String = "", enteredMAC: String = "",
+         typeOverride: String? = nil, known: Bool? = nil) {
+        self.name = name
+        self.icon = icon
+        self.notes = notes
+        self.enteredMAC = enteredMAC
+        self.typeOverride = typeOverride
+        self.known = known
+    }
+
+    var isEmpty: Bool {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && icon == nil
+            && notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && typeOverride == nil && known == nil
+            && enteredMAC.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+enum LANEditError: Error, Equatable {
+    case disabled(String)
+    case invalidMAC
+    case nothingToSaveAgainst
+
+    var message: String {
+        switch self {
+        case .disabled(let reason): return reason
+        case .invalidMAC: return "Enter the address as six pairs of letters and numbers, like aa:bb:cc:dd:ee:ff."
+        case .nothingToSaveAgainst: return "This device has not been heard in a finished scan yet, so it cannot be saved. Scan again and retry."
+        }
+    }
+}
+
+enum LANEditAvailability: Equatable {
+    case available
+    case disabled(String)
+}

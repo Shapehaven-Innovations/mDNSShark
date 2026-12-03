@@ -25,6 +25,8 @@ final class NetworkScanViewModel: ObservableObject {
     /// The ARP table and its entry lifetime, read when the inventory builds observations; empty unless the real table is in use.
     var arpEntries: @Sendable () -> [ARPTableEntry]
     var arpMaxAgeSeconds = ARPTableEntry.systemMaxAge()
+    /// Set by the inventory: what each row shows from its saved record. Nil leaves `DiscoveredDevice.saved` unset, so tests without an inventory stay inert.
+    var savedResolver: ((UUID) -> LANOverlay)?
     /// Lets the launch gate skip its automatic first scan if the user already started one manually.
     private(set) var hasScannedAtLeastOnce = false
     /// True once the Local Network permission resolved as denied; drives the "Open Settings" banner in ContentView.
@@ -491,10 +493,32 @@ final class NetworkScanViewModel: ObservableObject {
         lastRaw = raw
         holdingUntilFirstResult = false
         let merged = overlayingHeld(mergeScan(raw: raw), raw: raw)
-        let devicesChanged = merged.devices != devices
-        if devicesChanged { devices = merged.devices }
+        let rows = withSaved(merged.devices)
+        let devicesChanged = rows != devices
+        if devicesChanged { devices = rows }
         if merged.services != unattachedServices { unattachedServices = merged.services }
         if !devicesChanged, !scanner.isScanning { evidenceChanged.send() }
+    }
+
+    /// Sets each row's saved fields from the inventory before the rows are published; a row the inventory has not decided keeps its previous ones.
+    private func withSaved(_ rows: [DiscoveredDevice]) -> [DiscoveredDevice] {
+        guard let resolve = savedResolver else { return rows }
+        let previous = Dictionary(devices.map { ($0.id, $0.saved) }, uniquingKeysWith: { first, _ in first })
+        return rows.map { row in
+            var out = row
+            switch resolve(row.id) {
+            case .saved(let saved): out.saved = saved
+            case .none: out.saved = nil
+            case .undecided: out.saved = previous[row.id] ?? nil
+            }
+            return out
+        }
+    }
+
+    /// Re-reads the saved fields after the inventory changed, without a new merge or an evidence signal.
+    func refreshSavedOverlay() {
+        let rows = withSaved(devices)
+        if rows != devices { devices = rows }
     }
 
     /// Adds last scan's rows and services that this scan has not re-resolved yet. A service whose resolve settled this scan is final

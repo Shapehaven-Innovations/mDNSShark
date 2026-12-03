@@ -67,7 +67,7 @@ struct TopologyView: View {
     private func matchingIDs(_ nodes: [TopologyNode]) -> Set<UUID> {
         Set(nodes.filter { node in
             TopologyNode.matchesFilters(node.securityStatus, securityFilters)
-                && (typeFilters.isEmpty || typeFilters.contains(node.device.deviceType))
+                && (typeFilters.isEmpty || typeFilters.contains(node.device.shownType))
         }.map(\.id))
     }
 
@@ -276,7 +276,7 @@ struct TopologyView: View {
 
     /// Chips for the types present among the devices or currently filtered on, in declaration order.
     static func visibleTypeChips(devices: [DiscoveredDevice], active: Set<DeviceType>) -> [DeviceType] {
-        let present = Set(devices.map(\.deviceType))
+        let present = Set(devices.map(\.shownType))
         return DeviceType.allCases.filter { present.contains($0) || active.contains($0) }
     }
 
@@ -308,7 +308,7 @@ struct TopologyView: View {
             let worst = findings.filter { $0.deviceID == d.id }.worstDeviceSeverity
             if worst == .critical { return 1 }
             if worst == .warning  { return 2 }
-            switch d.deviceType {
+            switch d.shownType {
             case .apple:    return 3
             case .tv:       return 4
             case .printer:  return 5

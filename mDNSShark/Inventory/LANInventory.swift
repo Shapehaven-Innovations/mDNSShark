@@ -10,18 +10,23 @@ final class LANInventory: ObservableObject {
     /// What matched a row to its record, for the detail screen.
     enum MatchKind: Equatable { case mac, host, ip }
 
-    @Published private(set) var records: [LANRecord] = []
+    @Published private(set) var records: [LANRecord] = [] { didSet { if records != oldValue { changes.send() } } }
     /// Row id to what reconcile decided for it in the last pass.
-    @Published private(set) var bindings: [UUID: LANBinding] = [:]
+    @Published private(set) var bindings: [UUID: LANBinding] = [:] { didSet { if bindings != oldValue { changes.send() } } }
     @Published private(set) var matchedBy: [UUID: MatchKind] = [:]
     @Published private(set) var suggestions: [LANSuggestion] = []
     /// True when the last pass could not read MACs from the ARP table.
     @Published private(set) var macsHidden = false
 
+    /// Fires after records or bindings change, so the scan view model can refresh the saved fields on its rows.
+    let changes = PassthroughSubject<Void, Never>()
     let store: LANInventoryStore
     var isWritable: Bool { store.isWritable }
     private let debounce: Duration
     private var lateTask: Task<Void, Never>?
+    private weak var scanVM: NetworkScanViewModel?
+    /// Rows forgotten or deleted since the last scan started; their evidence is left out of commits so the record is not recreated.
+    private var suppressedRows = Set<UUID>()
     private var cancellables = Set<AnyCancellable>()
     private let logger = Logger(subsystem: "com.mDNSShark", category: "LANInventory")
 
@@ -38,8 +43,129 @@ final class LANInventory: ObservableObject {
         return records.first { $0.id == recordID }
     }
 
+    /// What a row shows from its record: the saved fields, nothing, or "keep what you had" before any pass decided it.
+    func overlay(forRow id: UUID) -> LANOverlay {
+        guard let binding = bindings[id] else { return .undecided }
+        guard case .record(let recordID) = binding, let record = records.first(where: { $0.id == recordID }) else { return .none }
+        return .saved(LANSaved(record: record))
+    }
+
+    // MARK: editing
+
+    /// Why a row cannot be edited, or `.available`. Cheap enough for a view body.
+    func editAvailability(forRow id: UUID) -> LANEditAvailability {
+        switch store.unavailable {
+        case .unreadable: return .disabled("Saved devices cannot be changed because the saved file could not be read.")
+        case .newerSchema: return .disabled("Saved devices were written by a newer version of mDNSShark, so they cannot be changed.")
+        case nil: break
+        }
+        switch bindings[id] {
+        case .ambiguous: return .disabled("More than one saved device matches this one, so it cannot be edited.")
+        case .held: return .disabled("This address belongs to a saved device that is known by name or MAC address, so it cannot be edited here.")
+        default: return .available
+        }
+    }
+
+    /// Saves the user's fields for a row, creating its record once from the current scan if it has none.
+    /// `input` defaults to the connected scan's current evidence.
+    @discardableResult
+    func save(_ edit: LANEdit, forRow rowID: UUID, input: LANScanInput? = nil) -> Result<Void, LANEditError> {
+        if case .disabled(let reason) = editAvailability(forRow: rowID) { return .failure(.disabled(reason)) }
+        var entered: String?
+        let typed = edit.enteredMAC.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !typed.isEmpty {
+            guard let normalized = LANMatcher.normalizeMAC(typed) else { return .failure(.invalidMAC) }
+            entered = normalized
+        }
+        var recs = store.records
+        var recordID: UUID?
+        var createdFrom: LANObservation?
+        if case .record(let id)? = bindings[rowID], recs.contains(where: { $0.id == id }) { recordID = id }
+        if recordID == nil {
+            // Nothing to change and nothing to create.
+            if edit.isEmpty { return .success(()) }
+            guard let input = input ?? scanVM?.lanScanInput(), var observation = input.observations.first(where: { $0.rowID == rowID }),
+                  let network = input.network else { return .failure(.nothingToSaveAgainst) }
+            // The user chose this device, so it is saved even if this scan has not settled it.
+            observation.settled = true
+            observation.answered = true
+            // A MAC two rows share proves nothing, so it must not bind this edit to another device's record.
+            let dropped = LANMatcher.droppedMACs(for: observation, among: input.observations, network: network)
+            observation.macs = observation.macs.filter { LANMatcher.normalizeMAC($0).map { !dropped.contains($0) } ?? true }
+            let result = LANMatcher.reconcile([observation], records: recs, network: network)
+            switch result.bindings[rowID] {
+            case .record(let id)?: recordID = id
+            case .ambiguous?: return .failure(.disabled("More than one saved device matches this one, so it cannot be edited."))
+            case .held?: return .failure(.disabled("This address belongs to a saved device that is known by name or MAC address, so it cannot be edited here."))
+            default: return .failure(.nothingToSaveAgainst)
+            }
+            recs = result.records
+            createdFrom = observation
+        }
+        guard let id = recordID, let index = recs.firstIndex(where: { $0.id == id }) else { return .failure(.nothingToSaveAgainst) }
+        let name = edit.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        recs[index].userName = name.isEmpty ? nil : name
+        recs[index].icon = edit.icon
+        recs[index].notes = edit.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        recs[index].enteredMAC = entered
+        recs[index].typeOverride = edit.typeOverride
+        recs[index].known = edit.known
+        do { try store.replace(with: recs) } catch {
+            logger.error("Saved devices write failed: \(error.localizedDescription, privacy: .public)")
+            return .failure(.disabled("The change could not be saved."))
+        }
+        records = store.records
+        suppressedRows.remove(rowID)
+        bindings[rowID] = .record(id)
+        if let createdFrom { matchedBy[rowID] = Self.matchKinds([createdFrom], bindings: [rowID: .record(id)], records: records)[rowID] }
+        return .success(())
+    }
+
+    /// Removes one record. Its rows fall back to the scan's own names and it is not saved again until the next scan starts.
+    @discardableResult
+    func forget(recordID: UUID) -> Bool {
+        guard store.isWritable else { return false }
+        do { try store.remove(id: recordID) } catch { return false }
+        suppressedRows.formUnion(bindings.filter { $0.value == .record(recordID) || $0.value == .held(recordID) }.keys)
+        records = store.records
+        bindings = bindings.mapValues { binding in
+            switch binding {
+            case .record(let id), .held(let id): return id == recordID ? .unmatched : binding
+            default: return binding
+            }
+        }
+        matchedBy = matchedBy.filter { bindings[$0.key] != .unmatched }
+        suggestions = suggestions.filter { $0.a != recordID && $0.b != recordID }
+        return true
+    }
+
+    /// Removes the saved file and its aside copies. The widget snapshot is last-scan data and is left alone.
+    @discardableResult
+    func deleteAll() -> Bool {
+        do { try store.deleteAll() } catch {
+            logger.error("Delete all failed: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+        suppressedRows.formUnion(bindings.keys)
+        suppressedRows.formUnion((scanVM?.devices ?? []).map(\.id))
+        records = []
+        bindings = bindings.mapValues { _ in .unmatched }
+        matchedBy = [:]
+        suggestions = []
+        return true
+    }
+
+    /// A new scan may save again, including a device that was forgotten.
+    func noteScanStarted() { suppressedRows.removeAll() }
+
     /// Wires the scan's end and its late evidence to the inventory. `requiresGrant` is true when the app is not active.
     func connect(to vm: NetworkScanViewModel, requiresGrant: @escaping () -> Bool) {
+        scanVM = vm
+        vm.savedResolver = { [weak self] id in self?.overlay(forRow: id) ?? .undecided }
+        changes.sink { [weak vm] in MainActor.assumeIsolated { vm?.refreshSavedOverlay() } }.store(in: &cancellables)
+        vm.$isScanning.removeDuplicates().filter { $0 }
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.noteScanStarted() } }
+            .store(in: &cancellables)
         func input() -> LANScanInput? {
             // Same permission rule as the widget snapshot: a denied or unconfirmed Local Network scan writes nothing.
             guard WidgetSnapshotGuard.verdict(deviceCount: vm.devices.count, permission: vm.scanPermissionDecision,
@@ -81,7 +207,8 @@ final class LANInventory: ObservableObject {
 
     private func commit(_ input: LANScanInput) {
         guard store.isWritable, !input.observations.isEmpty else { return }
-        let result = LANMatcher.reconcile(input.observations, records: store.records, network: input.network)
+        let live = input.observations.filter { !suppressedRows.contains($0.rowID) }
+        let result = LANMatcher.reconcile(live, records: store.records, network: input.network)
         if result.records != store.records {
             do { try store.replace(with: result.records) } catch {
                 logger.error("Saved devices write failed: \(error.localizedDescription, privacy: .public)")
@@ -89,10 +216,16 @@ final class LANInventory: ObservableObject {
             }
         }
         records = store.records
-        bindings = result.bindings
+        // A row that is not settled and matched nothing keeps what it was bound to, so it does not lose its name while the scan runs.
+        var next = result.bindings
+        for o in live where !(o.settled && o.answered) && next[o.rowID] == .unmatched {
+            if let previous = bindings[o.rowID] { next[o.rowID] = previous }
+        }
+        for row in suppressedRows { next[row] = .unmatched }
+        bindings = next
         suggestions = result.suggestions
         macsHidden = input.macsHidden
-        matchedBy = Self.matchKinds(input.observations, bindings: result.bindings, records: records)
+        matchedBy = Self.matchKinds(live, bindings: next, records: records)
     }
 
     /// MAC when a saved MAC is among the row's, else host name when a saved host is, else the address.

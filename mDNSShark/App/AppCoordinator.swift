@@ -120,6 +120,10 @@ final class AppCoordinator: ObservableObject {
             sceneActive: UIApplication.shared.applicationState == .active)
     }
 
+    /// Settings, "Delete all saved devices": removes the saved LAN file; the widget snapshot is last-scan data and is left alone.
+    @discardableResult
+    func deleteAllSavedDevices() -> Bool { lanInventory.deleteAll() }
+
     private func wire() {
         // The only writer of saved LAN devices: a finished scan, and late evidence while idle. A widget run needs a confirmed grant.
         lanInventory.connect(to: networkScanViewModel, requiresGrant: { UIApplication.shared.applicationState != .active })
