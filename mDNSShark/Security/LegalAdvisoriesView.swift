@@ -9,7 +9,7 @@ struct LegalAdvisoriesView: View {
         List {
             Section("Your data stays on this device") {
                 Label {
-                    Text("Security checks run entirely on this device. Refreshing downloads CISA's public catalog; your devices and scan results are never uploaded.")
+                    Text("Security checks run entirely on this device. Refreshing downloads CISA's public catalog; your devices and scan results are never uploaded. Saved device names and notes stay on this device and can be deleted in Settings.")
                 } icon: {
                     Image(systemName: "lock.shield.fill").foregroundColor(AppColors.secure)
                 }
