@@ -95,7 +95,7 @@ enum LANMatcher {
             let chars = Array(hex)
             octets = stride(from: 0, to: 12, by: 2).map { String(chars[$0...$0 + 1]) }
         }
-        guard octets.allSatisfy({ $0.allSatisfy(\.isHexDigit) }) else { return nil }
+        guard octets.allSatisfy({ $0.allSatisfy { $0.isASCII && $0.isHexDigit } }) else { return nil }
         return octets
     }
 
