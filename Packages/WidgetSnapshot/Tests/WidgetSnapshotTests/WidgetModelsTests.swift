@@ -131,7 +131,7 @@ struct WidgetModelsTests {
             let counts = types(n)
             let b = TypeBreakdown.make(counts)
             #expect(b.rows.count == 12 && b.density == .compact)
-            #expect(b.rows.last?.isOther == true && b.rows.last?.label == "Other")
+            #expect(b.rows.last?.isOther == true && b.rows.last?.label == "More")
             #expect(b.rows.last?.count == counts.values.sorted(by: >).dropFirst(11).reduce(0, +))
             #expect(b.rows.dropLast().map(\.label) == (0..<11).map { "Type \(String(format: "%02d", $0))" })
             #expect(b.rows.map(\.count).reduce(0, +) == counts.values.reduce(0, +))
@@ -164,7 +164,9 @@ struct WidgetModelsTests {
         #expect(TypeSymbol.symbol(for: "Router") == "wifi.router")
         #expect(TypeSymbol.symbol(for: "Unknown") == "questionmark.circle")
         #expect(TypeSymbol.symbol(for: "Hovercraft") == "questionmark")
-        #expect(TypeSymbol.symbol(for: "Other") == "ellipsis.circle")
+        #expect(TypeSymbol.symbol(for: "More") == "ellipsis.circle")
+        #expect(TypeSymbol.symbol(for: "Other") == "laptopcomputer.and.iphone")
+        #expect(TypeSymbol.symbol(for: "Phone") == "iphone")
     }
 
     @Test("display names pluralize only the countable types and only when the count is not one")

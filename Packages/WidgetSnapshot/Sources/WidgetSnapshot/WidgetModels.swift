@@ -90,9 +90,11 @@ public enum TypeSymbol {
     public static let fallback = "questionmark"
 
     static let table: [String: String] = [
-        "Router": "wifi.router", "Other Apple": "laptopcomputer.and.iphone", "Computer": "laptopcomputer",
+        "Router": "wifi.router", "Phone": "iphone", "Other": "laptopcomputer.and.iphone",
+        // Kept for snapshots written before "Other Apple" became "Other".
+        "Other Apple": "laptopcomputer.and.iphone", "Computer": "laptopcomputer",
         "Printer": "printer", "TV": "tv", "Camera": "video", "Audio": "hifispeaker", "Smart Home": "lightbulb",
-        "NAS": "externaldrive.connected.to.line.below", "Unknown": "questionmark.circle", "Other": other,
+        "NAS": "externaldrive.connected.to.line.below", "Unknown": "questionmark.circle", TypeBreakdown.otherLabel: other,
     ]
 
     public static func symbol(for label: String) -> String { table[label] ?? fallback }
@@ -129,7 +131,8 @@ public enum TypeDensity: Equatable, Sendable { case normal, compact }
 public struct TypeBreakdown: Equatable, Sendable {
     public static let normalLimit = 6
     public static let maxRows = 12
-    public static let otherLabel = "Other"
+    /// The overflow row; not "Other", which is a device type label.
+    public static let otherLabel = "More"
 
     public var rows: [TypeRow]
     public var density: TypeDensity
