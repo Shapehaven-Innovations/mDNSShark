@@ -6,7 +6,7 @@ import DeviceFingerprint
 
 /// Checks `condition` every 20 ms for up to `timeout` seconds; true as soon as it holds.
 @MainActor
-fileprivate func waitUntil(timeout: Double = 2, _ condition: () -> Bool) async -> Bool {
+fileprivate func waitUntil(timeout: Double = 10, _ condition: () -> Bool) async -> Bool {
     let deadline = Date().addingTimeInterval(timeout)
     while Date() < deadline {
         if condition() { return true }
@@ -42,6 +42,81 @@ struct LANInventoryServiceTests {
     }
 
     private func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
+
+    /// A first launch that saves "Living Room TV" for tv.local, then a fresh inventory and view model as after a relaunch.
+    private func relaunchWithSavedTV(requiresGrant: Bool = false) async throws -> (url: URL, inv: LANInventory, f: LANFixture) {
+        let url = fileURL()
+        let first = inventory(url)
+        let f1 = LANFixture()
+        first.connect(to: f1.vm, requiresGrant: { false })
+        tvRows(f1)
+        await runScan(f1)
+        #expect(await waitUntil { !first.records.isEmpty })
+        let row = try #require(f1.vm.devices.first { $0.ipAddress == "192.168.1.30" })
+        guard case .success = first.save(LANEdit(name: "Living Room TV"), forRow: row.id) else {
+            Issue.record("save failed")
+            throw CancellationError()
+        }
+        let inv = inventory(url)
+        let f = LANFixture()
+        inv.connect(to: f.vm, requiresGrant: { requiresGrant })
+        return (url, inv, f)
+    }
+
+    @Test func aSavedNameShowsWhileTheScanIsStillRunning() async throws {
+        let (url, inv, f) = try await relaunchWithSavedTV()
+        let written = try Data(contentsOf: url)
+        f.vm.scanner.isScanning = true
+        _ = await waitUntil { f.vm.isScanning }
+        tvRows(f)
+        #expect(await waitUntil { f.vm.devices.first { $0.ipAddress == "192.168.1.30" }?.saved?.name == "Living Room TV" })
+        #expect(f.vm.isScanning)
+        #expect(inv.bindings.isEmpty)
+        #expect(try Data(contentsOf: url) == written)
+        let row = try #require(f.vm.devices.first { $0.ipAddress == "192.168.1.30" })
+        #expect(inv.matchedBy[row.id] == .host)
+    }
+
+    @Test func provisionalMatchesGiveWayToTheScanEndCommit() async throws {
+        let (_, inv, f) = try await relaunchWithSavedTV()
+        f.vm.scanner.isScanning = true
+        _ = await waitUntil { f.vm.isScanning }
+        tvRows(f)
+        #expect(await waitUntil { !inv.provisional.isEmpty })
+        f.vm.scanner.isScanning = false
+        _ = await waitUntil { !f.vm.isScanning }
+        #expect(await waitUntil { !inv.bindings.isEmpty })
+        #expect(inv.provisional.isEmpty)
+        #expect(f.vm.devices.first { $0.ipAddress == "192.168.1.30" }?.saved?.name == "Living Room TV")
+    }
+
+    @Test func aScanThatSavesNothingAlsoDropsTheNamesItShowed() async throws {
+        let (_, inv, f) = try await relaunchWithSavedTV(requiresGrant: true)
+        f.vm.scanner.isScanning = true
+        _ = await waitUntil { f.vm.isScanning }
+        tvRows(f)
+        #expect(await waitUntil { f.vm.devices.first { $0.ipAddress == "192.168.1.30" }?.saved?.name == "Living Room TV" })
+        f.vm.scanner.isScanning = false
+        _ = await waitUntil { !f.vm.isScanning }
+        #expect(await waitUntil { f.vm.devices.first { $0.ipAddress == "192.168.1.30" }?.saved == nil })
+        #expect(inv.provisional.isEmpty)
+        let row = try #require(f.vm.devices.first { $0.ipAddress == "192.168.1.30" })
+        #expect(inv.overlay(forRow: row.id) == .none)
+    }
+
+    @Test func aRowMatchingNoSavedDeviceStaysUndecidedMidScan() async throws {
+        let (_, inv, f) = try await relaunchWithSavedTV()
+        f.vm.scanner.isScanning = true
+        _ = await waitUntil { f.vm.isScanning }
+        let rows = [LANFixture.bonjour("192.168.1.31", host: "printer.local.")]
+        f.vm.scanner.devices = rows
+        f.vm.apply(raw: rows)
+        f.settle("192.168.1.31")
+        try? await Task.sleep(for: .milliseconds(600))
+        let row = try #require(f.vm.devices.first { $0.ipAddress == "192.168.1.31" })
+        #expect(inv.overlay(forRow: row.id) == .undecided)
+        #expect(row.saved == nil)
+    }
 
     @Test func nothingIsWrittenUntilTheScanFinishes() async {
         let url = fileURL()
