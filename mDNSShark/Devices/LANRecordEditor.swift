@@ -69,6 +69,9 @@ struct LANRecordEditor: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .accessibilityLabel("Status")
+            // The segmented control is its own capsule; a row card around it reads as a second one.
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
         } header: {
             Text("Status")
         } footer: {
