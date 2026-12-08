@@ -91,7 +91,7 @@ final class LANInventory: ObservableObject {
         var entered: String?
         let typed = edit.enteredMAC.trimmingCharacters(in: .whitespacesAndNewlines)
         if !typed.isEmpty {
-            guard let normalized = LANMatcher.normalizeMAC(typed) else { return .failure(.invalidMAC) }
+            guard let normalized = LANMatcher.normalizeMAC(typed) else { return .failure(LANEditError.forMAC(typed)) }
             entered = normalized
         }
         var recs = store.records
@@ -149,7 +149,7 @@ final class LANInventory: ObservableObject {
         var entered: String?
         let typed = edit.enteredMAC.trimmingCharacters(in: .whitespacesAndNewlines)
         if !typed.isEmpty {
-            guard let normalized = LANMatcher.normalizeMAC(typed) else { return .failure(.invalidMAC) }
+            guard let normalized = LANMatcher.normalizeMAC(typed) else { return .failure(LANEditError.forMAC(typed)) }
             entered = normalized
         }
         var recs = store.records
