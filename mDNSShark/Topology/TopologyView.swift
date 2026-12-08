@@ -309,7 +309,7 @@ struct TopologyView: View {
             if worst == .critical { return 1 }
             if worst == .warning  { return 2 }
             switch d.shownType {
-            case .apple:    return 3
+            case .phone, .apple: return 3
             case .tv:       return 4
             case .printer:  return 5
             case .camera:   return 6

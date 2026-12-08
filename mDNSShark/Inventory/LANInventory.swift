@@ -23,6 +23,10 @@ final class LANInventory: ObservableObject {
     @Published private(set) var currentNetwork: LANNetwork?
     /// False until a pass has decided bindings, so no row is called offline before then.
     @Published private(set) var hasDecidedBindings = false
+    /// Row id to the record a read-only match found while a scan runs, for rows no pass has decided yet. Never written to disk.
+    @Published private(set) var provisional: [UUID: UUID] = [:] { didSet { if provisional != oldValue { changes.send() } } }
+    /// Rows that showed a read-only match which is gone, so they show no saved fields instead of keeping the old ones.
+    private var droppedProvisional = Set<UUID>()
 
     /// Fires after records or bindings change, so the scan view model can refresh the saved fields on its rows.
     let changes = PassthroughSubject<Void, Never>()
@@ -30,15 +34,18 @@ final class LANInventory: ObservableObject {
     var isWritable: Bool { store.isWritable }
     private let debounce: Duration
     private var lateTask: Task<Void, Never>?
+    private var provisionalTask: Task<Void, Never>?
+    private let provisionalDelay: Duration
     private weak var scanVM: NetworkScanViewModel?
     /// Rows forgotten or deleted since the last scan started; their evidence is left out of commits so the record is not recreated.
     private var suppressedRows = Set<UUID>()
     private var cancellables = Set<AnyCancellable>()
     private let logger = Logger(subsystem: "com.mDNSShark", category: "LANInventory")
 
-    init(store: LANInventoryStore, debounce: Duration = .seconds(2)) {
+    init(store: LANInventoryStore, debounce: Duration = .seconds(2), provisionalDelay: Duration = .milliseconds(300)) {
         self.store = store
         self.debounce = debounce
+        self.provisionalDelay = provisionalDelay
         store.load()
         records = store.records
     }
@@ -51,7 +58,11 @@ final class LANInventory: ObservableObject {
 
     /// What a row shows from its record: the saved fields, nothing, or "keep what you had" before any pass decided it.
     func overlay(forRow id: UUID) -> LANOverlay {
-        guard let binding = bindings[id] else { return .undecided }
+        guard let binding = bindings[id] else {
+            // Mid-scan, a read-only match shows the saved fields until the scan's end decides the row.
+            if let recordID = provisional[id], let record = records.first(where: { $0.id == recordID }) { return .saved(LANSaved(record: record)) }
+            return droppedProvisional.contains(id) ? .none : .undecided
+        }
         guard case .record(let recordID) = binding, let record = records.first(where: { $0.id == recordID }) else { return .none }
         return .saved(LANSaved(record: record))
     }
@@ -80,7 +91,7 @@ final class LANInventory: ObservableObject {
         var entered: String?
         let typed = edit.enteredMAC.trimmingCharacters(in: .whitespacesAndNewlines)
         if !typed.isEmpty {
-            guard let normalized = LANMatcher.normalizeMAC(typed) else { return .failure(.invalidMAC) }
+            guard let normalized = LANMatcher.normalizeMAC(typed) else { return .failure(LANEditError.forMAC(typed)) }
             entered = normalized
         }
         var recs = store.records
@@ -138,7 +149,7 @@ final class LANInventory: ObservableObject {
         var entered: String?
         let typed = edit.enteredMAC.trimmingCharacters(in: .whitespacesAndNewlines)
         if !typed.isEmpty {
-            guard let normalized = LANMatcher.normalizeMAC(typed) else { return .failure(.invalidMAC) }
+            guard let normalized = LANMatcher.normalizeMAC(typed) else { return .failure(LANEditError.forMAC(typed)) }
             entered = normalized
         }
         var recs = store.records
@@ -185,13 +196,16 @@ final class LANInventory: ObservableObject {
         guard store.isWritable else { return false }
         do { try store.remove(id: recordID) } catch { return false }
         suppressedRows.formUnion(bindings.filter { $0.value == .record(recordID) || $0.value == .held(recordID) }.keys)
+        let provisionalRows = provisional.filter { $0.value == recordID }.keys
+        suppressedRows.formUnion(provisionalRows)
         records = store.records
         bindings = bindings.mapValues { binding in
             switch binding {
             case .record(let id), .held(let id): return id == recordID ? .unmatched : binding
             default: return binding
             }
-        }
+        }.merging(provisionalRows.map { ($0, LANBinding.unmatched) }, uniquingKeysWith: { _, new in new })
+        provisional = provisional.filter { $0.value != recordID }
         matchedBy = matchedBy.filter { bindings[$0.key] != .unmatched }
         suggestions = suggestions.filter { $0.a != recordID && $0.b != recordID }
         ambiguousCandidates = ambiguousCandidates.mapValues { $0.filter { $0 != recordID } }.filter { !$0.value.isEmpty }
@@ -209,6 +223,10 @@ final class LANInventory: ObservableObject {
         suppressedRows.formUnion((scanVM?.devices ?? []).map(\.id))
         records = []
         bindings = bindings.mapValues { _ in .unmatched }
+            .merging(provisional.keys.map { ($0, LANBinding.unmatched) }, uniquingKeysWith: { _, new in new })
+        provisional = [:]
+        provisionalTask?.cancel()
+        provisionalTask = nil
         matchedBy = [:]
         suggestions = []
         ambiguousCandidates = [:]
@@ -216,7 +234,44 @@ final class LANInventory: ObservableObject {
     }
 
     /// A new scan may save again, including a device that was forgotten.
-    func noteScanStarted() { suppressedRows.removeAll() }
+    func noteScanStarted() {
+        suppressedRows.removeAll()
+        clearProvisional(showNothing: false)
+        // Rows already on screen when the start edge arrives are matched again instead of waiting for new evidence.
+        scheduleProvisionalRefresh()
+    }
+
+    /// Matches undecided rows against the saved records while a scan runs, so saved names show before it ends. Writes nothing.
+    func refreshProvisional() {
+        guard let vm = scanVM, vm.isScanning || vm.scanner.isScanning,
+              let input = vm.lanScanInput(), let network = input.network, !network.subnet.isEmpty else { return }
+        let live = input.observations.filter { bindings[$0.rowID] == nil && !suppressedRows.contains($0.rowID) }
+        var next: [UUID: UUID] = [:]
+        for o in live {
+            let dropped = LANMatcher.droppedMACs(for: o, among: input.observations, network: network)
+            if case .match(let id) = LANMatcher.resolve(o, in: records, network: network, droppedMACs: dropped) { next[o.rowID] = id }
+        }
+        for row in provisional.keys where next[row] == nil && bindings[row] == nil {
+            matchedBy[row] = nil
+            droppedProvisional.insert(row)
+        }
+        droppedProvisional.subtract(next.keys)
+        let kinds = Self.matchKinds(live, bindings: next.mapValues { .record($0) }, records: records)
+        for (row, kind) in kinds { matchedBy[row] = kind }
+        provisional = next
+    }
+
+    /// Coalesces mid-scan evidence into one `refreshProvisional` after a short delay.
+    func scheduleProvisionalRefresh() {
+        guard provisionalTask == nil else { return }
+        let delay = provisionalDelay
+        provisionalTask = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard let self, !Task.isCancelled else { return }
+            self.provisionalTask = nil
+            self.refreshProvisional()
+        }
+    }
 
     /// Wires the scan's end and its late evidence to the inventory. `requiresGrant` is true when the app is not active.
     func connect(to vm: NetworkScanViewModel, requiresGrant: @escaping () -> Bool) {
@@ -239,6 +294,7 @@ final class LANInventory: ObservableObject {
         Publishers.Merge(vm.$devices.dropFirst().map { _ in () }, vm.evidenceChanged)
             .sink { [weak self, weak vm] _ in
                 MainActor.assumeIsolated {
+                    if let vm, vm.isScanning || vm.scanner.isScanning { self?.scheduleProvisionalRefresh() }
                     self?.scheduleLateCommit {
                         guard let vm, !vm.isScanning, !vm.scanner.isScanning else { return nil }
                         return input()
@@ -251,7 +307,18 @@ final class LANInventory: ObservableObject {
     func scanDidFinish(_ input: LANScanInput?) {
         lateTask?.cancel()
         lateTask = nil
-        if let input { commit(input) }
+        if let input { commit(input) } else { clearProvisional() }
+    }
+
+    /// Drops the read-only matches and the match kinds they added. With `showNothing` the rows they named show no saved fields;
+    /// without it they keep what they show until a pass or a new match decides them.
+    private func clearProvisional(showNothing: Bool = true) {
+        provisionalTask?.cancel()
+        provisionalTask = nil
+        let unbound = provisional.keys.filter { bindings[$0] == nil }
+        for row in unbound { matchedBy[row] = nil }
+        if showNothing { droppedProvisional.formUnion(unbound) } else { droppedProvisional.removeAll() }
+        provisional = [:]
     }
 
     /// Runs `input` after the debounce and saves what it returns; a newer call replaces a pending one.
@@ -266,6 +333,7 @@ final class LANInventory: ObservableObject {
     }
 
     private func commit(_ input: LANScanInput) {
+        clearProvisional()
         currentNetwork = input.network
         hasDecidedBindings = true
         guard store.isWritable, !input.observations.isEmpty else { return }

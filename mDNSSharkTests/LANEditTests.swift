@@ -300,6 +300,25 @@ struct LANEditTests {
         #expect(inv.records.isEmpty)
     }
 
+    @Test func wellFormedAddressNoDeviceOwnsIsRejectedAsNotOwn() {
+        let inv = inventory(dir())
+        let o = obs("192.168.1.20", own: true)
+        for mac in ["01:00:5e:00:00:01", "00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff", "00:00:5e:00:01:07"] {
+            let result = inv.save(LANEdit(name: "Me", enteredMAC: mac), forRow: o.rowID, input: input(o))
+            #expect(failure(result) == .notOwnMAC, "\(mac)")
+            #expect(LANEditError.forMAC(mac) == .notOwnMAC, "\(mac)")
+        }
+        #expect(inv.records.isEmpty)
+        #expect(LANEditError.forMAC("not a mac") == .invalidMAC)
+        #expect(LANEditError.forMAC("aa:bb:cc:dd:ee") == .invalidMAC)
+        // A fullwidth digit is a hex digit to Character but not to UInt8, so it is a format error, not "not own".
+        #expect(LANEditError.forMAC("\u{FF41}a:bb:cc:dd:ee:ff") == .invalidMAC)
+        #expect(LANMatcher.normalizeMAC("\u{FF41}a:bb:cc:dd:ee:ff") == nil)
+        #expect(LANMatcher.macOctets("\u{FF41}a:bb:cc:dd:ee:ff") == nil)
+        #expect(LANEditError.notOwnMAC.message != LANEditError.invalidMAC.message)
+        #expect(LANMatcher.normalizeMAC("a:b:c:d:e:f") == "0a:0b:0c:0d:0e:0f")
+    }
+
     @Test func clearingEnteredMACRemovesIt() {
         let inv = inventory(dir())
         let o = obs("192.168.1.20", own: true)

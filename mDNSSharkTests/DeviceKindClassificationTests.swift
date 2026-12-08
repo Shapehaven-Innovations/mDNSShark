@@ -190,4 +190,25 @@ struct DeviceKindClassificationTests {
         #expect(device(services: [service("_sideplay._tcp", "t", ["mdl": "Ecobee3"])]).deviceType == .smartHome)
         #expect(device(services: [service("_sideplay._tcp", "t", ["mdl": "Other"])]).deviceType != .smartHome)
     }
+
+    @Test("an iPhone model or host name makes a Phone, and other Apple devices are labelled Other")
+    func phoneType() {
+        let companion = service("_companion-link._tcp", "c", ["model": "iPhone15,2"])
+        let byModel = device(manufacturer: "Apple", services: [service("_rdlink._tcp"), companion])
+        #expect(byModel.deviceType == .phone)
+        #expect(byModel.deviceIcon == "iphone")
+        var byHost = device(manufacturer: "Apple", services: [service("_rdlink._tcp")])
+        byHost.hostname = "Alexs-iPhone.local"
+        #expect(byHost.deviceType == .phone)
+        var android = device(services: [])
+        android.hostname = "android-1a2b3c4d"
+        #expect(android.deviceType == .phone)
+        let macAirPlay = service("_airplay._tcp", "M", ["model": "Mac14,2"])
+        var macNamedPhone = device(manufacturer: "Apple", services: [macAirPlay])
+        macNamedPhone.hostname = "iphone-backup-mac.local"
+        #expect(macNamedPhone.deviceType == .computer)
+        #expect(DeviceType.apple.label == "Other")
+        #expect(DeviceType(rawValue: "apple") == .apple)
+        #expect(DeviceType.phone.label == "Phone")
+    }
 }

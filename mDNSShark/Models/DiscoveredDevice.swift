@@ -3,7 +3,8 @@ import Foundation
 import DeviceFingerprint
 
 enum DeviceType: String, Hashable, CaseIterable {
-    case router, apple, computer, printer, tv, camera, audio, smartHome, nas, unknown
+    /// `apple` is shown as "Other": an Apple device that is not a phone, computer, TV or speaker. The raw value stays "apple" so saved type choices still decode.
+    case router, phone, apple, computer, printer, tv, camera, audio, smartHome, nas, unknown
 
     /// The chip for a catalog kind; `network` has no chip yet, so it returns nil.
     init?(kind: DeviceKind) {
@@ -23,7 +24,8 @@ enum DeviceType: String, Hashable, CaseIterable {
     var label: String {
         switch self {
         case .router:   return "Router"
-        case .apple:    return "Other Apple"
+        case .phone:    return "Phone"
+        case .apple:    return "Other"
         case .computer: return "Computer"
         case .printer:  return "Printer"
         case .tv:       return "TV"
@@ -262,6 +264,16 @@ struct DiscoveredDevice: Identifiable, Equatable {
     }
 
     var deviceType: DeviceType {
+        let detected = detectedType
+        guard detected == .apple || detected == .unknown else { return detected }
+        if advertisedModels.contains(where: { $0.hasPrefix("iPhone") }) { return .phone }
+        // A host name the owner or the phone itself set; only consulted when nothing stronger named the type.
+        let host = hostname.lowercased()
+        if host.contains("iphone") || host.hasPrefix("android") { return .phone }
+        return detected
+    }
+
+    private var detectedType: DeviceType {
         if isGateway { return .router }
         let types = bonjourServices.map { $0.serviceType }
         let models = advertisedModels
@@ -317,6 +329,7 @@ extension DeviceType {
         case .smartHome: return "lightbulb"
         case .nas:      return "externaldrive.connected.to.line.below"
         case .printer:  return "printer"
+        case .phone:    return "iphone"
         case .apple:    return "laptopcomputer.and.iphone"
         case .computer: return "laptopcomputer"
         case .unknown:  return "questionmark.circle"

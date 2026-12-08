@@ -101,14 +101,24 @@ struct LANEdit: Equatable {
 enum LANEditError: Error, Equatable {
     case disabled(String)
     case invalidMAC
+    /// Well formed, but no single device owns it: all zeros, all ones, multicast or a VRRP virtual router address.
+    case notOwnMAC
     case nothingToSaveAgainst
 
     var message: String {
         switch self {
         case .disabled(let reason): return reason
         case .invalidMAC: return "Enter the address as six pairs of letters and numbers, like aa:bb:cc:dd:ee:ff."
+        case .notOwnMAC:
+            return "Not a device's own address: all zeros, all ones, a multicast address "
+                + "or a shared virtual router address."
         case .nothingToSaveAgainst: return "This device has not been heard in a finished scan yet, so it cannot be saved. Scan again and retry."
         }
+    }
+
+    /// Why `LANMatcher.normalizeMAC` refused a typed address: its shape, or that no single device owns it.
+    static func forMAC(_ typed: String) -> LANEditError {
+        LANMatcher.macOctets(typed) == nil ? .invalidMAC : .notOwnMAC
     }
 }
 

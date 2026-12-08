@@ -76,6 +76,13 @@ enum LANMatcher {
 
     /// Lowercase colon form, or nil for anything that cannot be a device's own address.
     static func normalizeMAC(_ raw: String) -> String? {
+        guard let octets = macOctets(raw), isOwnMAC(octets) else { return nil }
+        return octets.joined(separator: ":")
+    }
+
+    /// The six two-digit lowercase hex octets of a well-formed address, nil when the text is not shaped like one.
+    /// Accepts colon, dash and dot forms and pads single-digit octets.
+    static func macOctets(_ raw: String) -> [String]? {
         let s = raw.trimmingCharacters(in: .whitespaces).lowercased()
         var octets: [String]
         if s.contains(":") || s.contains("-") {
@@ -88,13 +95,18 @@ enum LANMatcher {
             let chars = Array(hex)
             octets = stride(from: 0, to: 12, by: 2).map { String(chars[$0...$0 + 1]) }
         }
-        guard octets.allSatisfy({ $0.allSatisfy(\.isHexDigit) }) else { return nil }
+        guard octets.allSatisfy({ $0.allSatisfy { $0.isASCII && $0.isHexDigit } }) else { return nil }
+        return octets
+    }
+
+    /// False for addresses no single device owns: all zeros, all ones, multicast and the VRRP virtual router range.
+    static func isOwnMAC(_ octets: [String]) -> Bool {
         let b = octets.compactMap { UInt8($0, radix: 16) }
-        guard b.count == 6 else { return nil }
-        if b.allSatisfy({ $0 == 0 }) || b.allSatisfy({ $0 == 0xff }) { return nil }
-        if b[0] & 1 == 1 { return nil }
-        if b[0] == 0 && b[1] == 0 && b[2] == 0x5e && b[3] == 0 && b[4] == 1 { return nil }
-        return octets.joined(separator: ":")
+        guard b.count == 6 else { return false }
+        if b.allSatisfy({ $0 == 0 }) || b.allSatisfy({ $0 == 0xff }) { return false }
+        if b[0] & 1 == 1 { return false }
+        if b[0] == 0 && b[1] == 0 && b[2] == 0x5e && b[3] == 0 && b[4] == 1 { return false }
+        return true
     }
 
     static func isLocallyAdministered(_ mac: String) -> Bool {

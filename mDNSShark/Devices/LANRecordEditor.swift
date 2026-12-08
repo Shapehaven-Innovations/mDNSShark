@@ -8,8 +8,8 @@ enum LANIconChoices {
                           "lock", "house", "car", "bed.double", "figure.child", "star"]
 }
 
-/// The one field set for describing a LAN device: name, optional icon, notes, type, status, and for this phone its Wi-Fi address.
-/// Shown in a sheet from the card swipe and inline in the detail Saved card.
+/// The one field set for describing a LAN device: name, type, optional icon, notes, status, and for this phone
+/// its Wi-Fi address. Renders as `Form` sections; `LANRecordEditSheet` is the only place that shows it.
 struct LANRecordEditor: View {
     @Binding var draft: LANEdit
     /// The raw network name, shown as the name field's placeholder.
@@ -17,65 +17,167 @@ struct LANRecordEditor: View {
     let isOwnPhone: Bool
     /// The type the scan detects; the Type picker starts here and an override is stored only when another type is chosen.
     var detectedType: DeviceType = .unknown
+    /// Shown above the first group, normally the host and address.
+    var header: String?
+
+    static let macHelp = "iOS does not let apps read it. Copy it from Settings, Wi-Fi, (i), then paste. "
+        + "Shown as \"entered by you\"."
+
+    private var chosenType: DeviceType { Self.chosenType(override: draft.typeOverride, detected: detectedType) }
+    private var followsScan: Bool { draft.typeOverride == nil }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            field("Name") {
+        Section {
+            LabeledContent("Name") {
                 TextField(rawName, text: $draft.name)
-                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.trailing)
                     .autocorrectionDisabled()
                     .accessibilityLabel("Name")
             }
-            field("Icon (optional)") {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 8)], alignment: .leading, spacing: 8) {
-                    ForEach(LANIconChoices.symbols, id: \.self) { symbol in
-                        Button { draft.icon = draft.icon == symbol ? nil : symbol } label: { Image(systemName: symbol).frame(minWidth: 28, minHeight: 36) }
-                            .buttonStyle(.bordered)
-                            .tint(draft.icon == symbol ? AppColors.info : .secondary)
-                            .accessibilityLabel(symbol)
-                            .accessibilityAddTraits(draft.icon == symbol ? .isSelected : [])
-                            .accessibilityHint(draft.icon == symbol ? "Tap again to use the detected icon" : "")
-                    }
-                }
-                Text("Tap the chosen icon again to go back to the detected one.").font(.caption).foregroundColor(.secondary)
+            LabeledContent("Type") { typeMenu }
+        } header: {
+            if let header { Text(verbatim: header).textCase(nil) }
+        } footer: {
+            Text(followsScan ? "Follows what the scan detects unless you pick another type."
+                             : "Set by you. Choose \(detectedType.label) to follow the scan again.")
+        }
+
+        Section {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 8)], alignment: .leading, spacing: 8) {
+                ForEach(LANIconChoices.symbols, id: \.self) { symbol in iconButton(symbol) }
             }
-            field("Notes") {
-                TextField("Notes", text: $draft.notes, axis: .vertical)
-                    .lineLimit(3...8)
-                    .textFieldStyle(.roundedBorder)
+            .padding(.vertical, 4)
+        } header: {
+            Text("Icon")
+        } footer: {
+            Text(draft.icon == nil ? "Optional. Without a choice the detected type's icon is used."
+                                   : "Tap the chosen icon again to go back to the detected one.")
+        }
+
+        Section("Notes") {
+            TextField("Where it is, who owns it, anything worth remembering", text: $draft.notes, axis: .vertical)
+                .lineLimit(3...8)
+                .accessibilityLabel("Notes")
+        }
+
+        Section {
+            Picker("Status", selection: $draft.known) {
+                Text("Not set").tag(Bool?.none)
+                Text("Known").tag(Bool?.some(true))
+                Text("Unrecognized").tag(Bool?.some(false))
             }
-            field("Type") {
-                Picker("Type", selection: Binding(
-                    get: { Self.chosenType(override: draft.typeOverride, detected: detectedType) },
-                    set: { draft.typeOverride = Self.typeOverride(choosing: $0, detected: detectedType) })) {
-                    ForEach(Self.typeChoices(detected: detectedType, override: draft.typeOverride), id: \.self) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .accessibilityLabel("Type")
-                Text("Follows what the scan detects unless you pick another type").font(.caption).foregroundColor(.secondary)
-            }
-            if isOwnPhone {
-                field("Wi-Fi address of this phone (optional)") {
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .accessibilityLabel("Status")
+            // The segmented control is its own capsule; a row card around it reads as a second one.
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
+        } header: {
+            Text("Status")
+        } footer: {
+            statusFooter
+        }
+
+        if isOwnPhone {
+            Section {
+                HStack(spacing: 12) {
                     TextField("aa:bb:cc:dd:ee:ff", text: $draft.enteredMAC)
-                        .textFieldStyle(.roundedBorder)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .keyboardType(.asciiCapable)
                         .font(.body.monospaced())
-                    Text("iOS does not let apps read it. Copy it from Settings, Wi-Fi, (i), then paste. Shown as \"entered by you\".")
-                        .font(.caption).foregroundColor(.secondary)
+                        .accessibilityLabel("Wi-Fi address")
+                    PasteButton(payloadType: String.self) { strings in
+                        guard let pasted = strings.first else { return }
+                        draft.enteredMAC = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
+                    }
+                    .buttonBorderShape(.capsule)
+                    .labelStyle(.titleAndIcon)
+                    .tint(AppColors.info)
+                }
+            } header: {
+                Text("Wi-Fi address of this phone")
+            } footer: {
+                macFooter
+            }
+        }
+    }
+
+    /// The Type row: a grey Detected capsule while the record follows the scan, then the symbol, the value and
+    /// the menu chevrons.
+    private var typeMenu: some View {
+        Menu {
+            Picker("Type", selection: Binding(
+                get: { chosenType },
+                set: { draft.typeOverride = Self.typeOverride(choosing: $0, detected: detectedType) })) {
+                ForEach(Self.typeChoices(detected: detectedType, override: draft.typeOverride), id: \.self) { type in
+                    let title = type == detectedType ? "\(type.label) (detected)" : type.label
+                    Label(title, systemImage: type.symbol).tag(type)
                 }
             }
-            field("Status") {
-                Picker("Status", selection: $draft.known) {
-                    Text("Not set").tag(Bool?.none)
-                    Text("Known").tag(Bool?.some(true))
-                    Text("Unrecognized").tag(Bool?.some(false))
-                }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .accessibilityLabel("Status")
+            .pickerStyle(.inline)
+        } label: {
+            HStack(spacing: 6) {
+                if followsScan { AppBadge(text: "Detected", color: AppColors.pending) }
+                Image(systemName: chosenType.symbol).foregroundStyle(.secondary)
+                Text(chosenType.label).foregroundStyle(.primary)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
             }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Type")
+        .accessibilityValue(followsScan ? "\(chosenType.label), detected" : chosenType.label)
+    }
+
+    private func iconButton(_ symbol: String) -> some View {
+        let selected = draft.icon == symbol
+        return Button { draft.icon = selected ? nil : symbol } label: {
+            Image(systemName: symbol)
+                .font(.body)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(RoundedRectangle(cornerRadius: 8)
+                    .fill(selected ? AppColors.info.opacity(0.18) : Color(.tertiarySystemFill)))
+                .foregroundStyle(selected ? AppColors.info : .secondary)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(symbol)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityHint(selected ? "Tap again to use the detected icon" : "")
+    }
+
+    @ViewBuilder private var statusFooter: some View {
+        switch draft.known {
+        case nil: Text("Optional. Nothing is shown on the device until you mark it.")
+        case true?: statusLine(AppColors.secure, "Known: a device you recognize.")
+        case false?: statusLine(AppColors.critical, "Unrecognized: the device shows a red Unrecognized badge.")
+        }
+    }
+
+    private func statusLine(_ color: Color, _ text: String) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 8, height: 8)
+            Text(text)
+        }
+    }
+
+    /// Checks the typed address as the user types, with the same rules Save applies.
+    @ViewBuilder private var macFooter: some View {
+        let typed = draft.enteredMAC.trimmingCharacters(in: .whitespacesAndNewlines)
+        VStack(alignment: .leading, spacing: 4) {
+            if !typed.isEmpty {
+                if let normalized = LANMatcher.normalizeMAC(typed) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "checkmark").font(.caption.weight(.semibold))
+                        Text("Saved as ") + Text(normalized).monospaced() + Text(".")
+                    }
+                    .foregroundStyle(AppColors.secure)
+                } else {
+                    Text(LANEditError.forMAC(typed).message).foregroundStyle(AppColors.critical)
+                }
+            }
+            Text(Self.macHelp)
         }
     }
 
@@ -95,13 +197,6 @@ struct LANRecordEditor: View {
         return DeviceType.allCases.filter { $0 != .unknown || detected == .unknown || current == .unknown }
     }
 
-    private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.caption).foregroundColor(.secondary)
-            content()
-        }
-    }
-
     /// The draft a device starts with: what is saved, or empty.
     static func draft(for device: DiscoveredDevice) -> LANEdit {
         LANEdit(name: device.saved?.name ?? "", icon: device.saved?.icon, notes: device.saved?.notes ?? "",
@@ -109,35 +204,101 @@ struct LANRecordEditor: View {
                 typeOverride: device.saved?.typeOverride.flatMap { $0 == device.deviceType.rawValue ? nil : $0 },
                 known: device.saved?.known)
     }
+
+    /// The draft for a saved record with no live row.
+    static func draft(for record: LANRecord) -> LANEdit {
+        LANEdit(name: record.userName ?? "", icon: record.icon, notes: record.notes,
+                enteredMAC: record.enteredMAC ?? "",
+                typeOverride: record.typeOverride.flatMap { $0 == record.lastObserved.type ? nil : $0 },
+                known: record.known)
+    }
 }
 
-/// The swipe's sheet: Cancel, Save, and the editor. Shows why saving failed, or why editing is off.
+/// The Edit Device sheet: Cancel, Save, and the editor in a grouped form. Shows why editing is off at the top,
+/// or why saving failed at the bottom. Presented from the card swipe, the detail Saved card and the offline
+/// Saved detail.
 struct LANRecordEditSheet: View {
+    /// What the sheet edits: a live row, or a saved record with no live row.
+    private enum Target {
+        case row(DiscoveredDevice, isOwnPhone: Bool)
+        case record(LANRecord)
+    }
+
     @EnvironmentObject var lanInventory: LANInventory
     @Environment(\.dismiss) private var dismiss
-    let device: DiscoveredDevice
-    let isOwnPhone: Bool
+    private let target: Target
+    /// A row id no binding holds, so `editAvailability` reports only store-wide reasons for a record.
+    private let unboundRow = UUID()
     @State private var draft: LANEdit
     @State private var errorMessage: String?
 
     init(device: DiscoveredDevice, isOwnPhone: Bool) {
-        self.device = device
-        self.isOwnPhone = isOwnPhone
+        target = .row(device, isOwnPhone: isOwnPhone)
         _draft = State(initialValue: LANRecordEditor.draft(for: device))
     }
 
+    init(record: LANRecord) {
+        target = .record(record)
+        _draft = State(initialValue: LANRecordEditor.draft(for: record))
+    }
+
+    private var availability: LANEditAvailability {
+        switch target {
+        case .row(let device, _): return lanInventory.editAvailability(forRow: device.id)
+        case .record: return lanInventory.editAvailability(forRow: unboundRow)
+        }
+    }
+
+    private var subtitle: String {
+        switch target {
+        case .row(let device, _): return "\(device.hostname) · \(device.ipAddress)"
+        case .record(let record):
+            return [record.lastObserved.name, record.lastObserved.ip].compactMap { $0 }.joined(separator: " · ")
+        }
+    }
+
+    private var rawName: String {
+        switch target {
+        case .row(let device, _): return device.hostname
+        case .record(let record): return record.lastObserved.name ?? record.lastObserved.ip ?? ""
+        }
+    }
+
+    private var isOwnPhone: Bool {
+        if case .row(_, let own) = target { return own }
+        return false
+    }
+
+    private var detectedType: DeviceType {
+        switch target {
+        case .row(let device, _): return device.deviceType
+        case .record(let record): return record.lastObserved.type.flatMap(DeviceType.init(rawValue:)) ?? .unknown
+        }
+    }
+
     var body: some View {
+        let availability = self.availability
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(verbatim: "\(device.hostname) · \(device.ipAddress)").font(.caption).foregroundColor(.secondary)
-                    if case .disabled(let reason) = lanInventory.editAvailability(forRow: device.id) {
-                        Text(reason).font(.subheadline).foregroundColor(.secondary)
+            Form {
+                if case .disabled(let reason) = availability {
+                    Section {
+                        Label { Text(reason) } icon: { Image(systemName: "lock") }
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    } header: {
+                        Text(verbatim: subtitle).textCase(nil)
                     }
-                    LANRecordEditor(draft: $draft, rawName: device.hostname, isOwnPhone: isOwnPhone, detectedType: device.deviceType)
-                    if let errorMessage { Text(errorMessage).font(.caption).foregroundColor(AppColors.critical) }
                 }
-                .padding()
+                LANRecordEditor(draft: $draft, rawName: rawName, isOwnPhone: isOwnPhone, detectedType: detectedType,
+                                header: availability == .available ? subtitle : nil)
+                    .disabled(availability != .available)
+                if let errorMessage {
+                    Section {
+                    } footer: {
+                        Label { Text(errorMessage) } icon: { Image(systemName: "exclamationmark.circle") }
+                            .foregroundStyle(AppColors.critical)
+                    }
+                }
             }
             .navigationTitle("Edit Device")
             .navigationBarTitleDisplayMode(.inline)
@@ -145,16 +306,23 @@ struct LANRecordEditSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        switch lanInventory.save(draft, forRow: device.id) {
+                        switch save() {
                         case .success: dismiss()
                         case .failure(let error): errorMessage = error.message
                         }
                     }
                     .bold()
-                    .disabled(lanInventory.editAvailability(forRow: device.id) != .available)
+                    .disabled(availability != .available)
                 }
             }
         }
         .presentationDetents([.large])
+    }
+
+    private func save() -> Result<Void, LANEditError> {
+        switch target {
+        case .row(let device, _): return lanInventory.save(draft, forRow: device.id)
+        case .record(let record): return lanInventory.save(draft, forRecord: record.id)
+        }
     }
 }
