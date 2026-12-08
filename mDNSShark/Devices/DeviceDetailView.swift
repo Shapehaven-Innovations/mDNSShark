@@ -12,8 +12,6 @@ struct DeviceDetailView: View {
     private let snapshot: DiscoveredDevice
     @State private var confirmingProbe = false
     @State private var editing = false
-    @State private var draft = LANEdit()
-    @State private var editError: String?
     @State private var confirmingForget = false
 
     /// Set for a saved device that is not in the scan: the screen then shows only its saved record.
@@ -87,17 +85,15 @@ struct DeviceDetailView: View {
                                 }
                                 Spacer()
                             }
-                            if !editing {
-                                HStack(spacing: 16) {
-                                    AppBadge(text: "Saved", color: AppColors.info)
-                                    Spacer()
-                                    Button("Edit") { beginEditing(record) }.disabled(savedOnlyAvailability != .available)
-                                    Button("Reset", role: .destructive) { confirmingForget = true }.disabled(!lanInventory.isWritable)
-                                }
-                                .font(.subheadline)
-                                if case .disabled(let reason) = savedOnlyAvailability {
-                                    Text(reason).font(.caption).foregroundColor(.secondary)
-                                }
+                            HStack(spacing: 16) {
+                                AppBadge(text: "Saved", color: AppColors.info)
+                                Spacer()
+                                Button("Edit") { editing = true }.disabled(savedOnlyAvailability != .available)
+                                Button("Reset", role: .destructive) { confirmingForget = true }.disabled(!lanInventory.isWritable)
+                            }
+                            .font(.subheadline)
+                            if case .disabled(let reason) = savedOnlyAvailability {
+                                Text(reason).font(.caption).foregroundColor(.secondary)
                             }
                         }
                     }
@@ -105,33 +101,21 @@ struct DeviceDetailView: View {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Saved").font(.headline)
                             Divider()
-                            if editing {
-                                LANRecordEditor(draft: $draft, rawName: record.lastObserved.name ?? record.lastObserved.ip ?? "",
-                                                isOwnPhone: false,
-                                                detectedType: record.lastObserved.type.flatMap(DeviceType.init(rawValue:)) ?? .unknown)
-                                if let editError { Text(editError).font(.caption).foregroundColor(AppColors.critical) }
-                                HStack {
-                                    Button("Cancel") { editing = false }
-                                    Spacer()
-                                    Button("Save") { saveEdit(record) }.bold()
+                            let name = record.userName?.trimmingCharacters(in: .whitespacesAndNewlines)
+                            DetailRow(label: "Name", value: (name?.isEmpty ?? true) ? "Not set" : (name ?? ""))
+                            if let known = record.known { DetailRow(label: "Status", value: known ? "Known" : "Unrecognized") }
+                            if record.typeOverride != nil { DetailRow(label: "Type", value: record.offlineType.label) }
+                            if !record.notes.isEmpty {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Notes").foregroundColor(.secondary).font(.subheadline)
+                                    Text(record.notes).font(.subheadline).textSelection(.enabled)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
                                 }
-                            } else {
-                                let name = record.userName?.trimmingCharacters(in: .whitespacesAndNewlines)
-                                DetailRow(label: "Name", value: (name?.isEmpty ?? true) ? "Not set" : (name ?? ""))
-                                if let known = record.known { DetailRow(label: "Status", value: known ? "Known" : "Unrecognized") }
-                                if record.typeOverride != nil { DetailRow(label: "Type", value: record.offlineType.label) }
-                                if !record.notes.isEmpty {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("Notes").foregroundColor(.secondary).font(.subheadline)
-                                        Text(record.notes).font(.subheadline).textSelection(.enabled)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                    }
-                                }
-                                DetailRow(label: "First seen", value: when(record.firstSeen))
-                                DetailRow(label: "Last seen", value: when(record.lastSeen))
-                                ForEach(Array(record.identifiers.enumerated()), id: \.offset) { _, id in
-                                    DetailRow(label: titles[id.kind] ?? "", value: id.raw ?? id.value, selectable: true)
-                                }
+                            }
+                            DetailRow(label: "First seen", value: when(record.firstSeen))
+                            DetailRow(label: "Last seen", value: when(record.lastSeen))
+                            ForEach(Array(record.identifiers.enumerated()), id: \.offset) { _, id in
+                                DetailRow(label: titles[id.kind] ?? "", value: id.raw ?? id.value, selectable: true)
                             }
                         }
                     }
@@ -151,6 +135,7 @@ struct DeviceDetailView: View {
             .padding(.horizontal).padding(.vertical, 8)
         }
         .toolbar(.hidden, for: .navigationBar)
+        .sheet(isPresented: $editing) { if let record { LANRecordEditSheet(record: record) } }
         .confirmationDialog("Reset \(record?.offlineTitle ?? "this device")? It is removed from your saved devices, with its name, notes and type.",
                             isPresented: $confirmingForget, titleVisibility: .visible) {
             Button("Reset", role: .destructive) { if let record { lanInventory.forget(recordID: record.id) } }
@@ -161,20 +146,6 @@ struct DeviceDetailView: View {
     }
 
     private var savedOnlyAvailability: LANEditAvailability { lanInventory.editAvailability(forRow: UUID()) }
-
-    private func beginEditing(_ record: LANRecord) {
-        draft = LANEdit(name: record.userName ?? "", icon: record.icon, notes: record.notes, enteredMAC: record.enteredMAC ?? "",
-                        typeOverride: record.typeOverride.flatMap { $0 == record.lastObserved.type ? nil : $0 }, known: record.known)
-        editError = nil
-        editing = true
-    }
-
-    private func saveEdit(_ record: LANRecord) {
-        switch lanInventory.save(draft, forRecord: record.id) {
-        case .success: editing = false
-        case .failure(let error): editError = error.message
-        }
-    }
 
     @ViewBuilder private var liveBody: some View {
         let device = self.device
@@ -293,30 +264,23 @@ struct DeviceDetailView: View {
         .toolbar(.hidden, for: .navigationBar)
     }
 
-    /// The Saved badge with Edit and Reset, laid out like the Bluetooth saved controls. Edit says why when it is off.
+    /// The Saved badge with Edit and Reset, laid out like the Bluetooth saved controls. Edit opens the sheet,
+    /// and says why when it is off.
     @ViewBuilder private func savedControls(_ device: DiscoveredDevice) -> some View {
-        if !editing {
-            let availability = lanInventory.editAvailability(forRow: device.id)
-            HStack(spacing: 16) {
-                if device.saved?.isEdited == true { AppBadge(text: "Saved", color: AppColors.info) }
-                Spacer()
-                Button("Edit") { beginEditing(device) }.disabled(availability != .available)
-                if device.saved != nil {
-                    Button("Reset", role: .destructive) { confirmingForget = true }
-                        .disabled(!lanInventory.isWritable)
-                }
-            }
-            .font(.subheadline)
-            if case .disabled(let reason) = availability {
-                Text(reason).font(.caption).foregroundColor(.secondary)
+        let availability = lanInventory.editAvailability(forRow: device.id)
+        HStack(spacing: 16) {
+            if device.saved?.isEdited == true { AppBadge(text: "Saved", color: AppColors.info) }
+            Spacer()
+            Button("Edit") { editing = true }.disabled(availability != .available)
+            if device.saved != nil {
+                Button("Reset", role: .destructive) { confirmingForget = true }
+                    .disabled(!lanInventory.isWritable)
             }
         }
-    }
-
-    private func beginEditing(_ device: DiscoveredDevice) {
-        draft = LANRecordEditor.draft(for: device)
-        editError = nil
-        editing = true
+        .font(.subheadline)
+        if case .disabled(let reason) = availability {
+            Text(reason).font(.caption).foregroundColor(.secondary)
+        }
     }
 
     /// What the saved inventory holds for this device, or the form to name it.
@@ -333,65 +297,49 @@ struct DeviceDetailView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Saved").font(.headline)
                 Divider()
-                if editing {
-                    LANRecordEditor(draft: $draft, rawName: device.hostname, isOwnPhone: isOwnPhone, detectedType: device.deviceType)
-                    if let editError { Text(editError).font(.caption).foregroundColor(AppColors.critical) }
-                    HStack {
-                        Button("Cancel") { editing = false }
-                        Spacer()
-                        Button("Save") { saveEdit(device) }.bold()
+                DetailRow(label: "Name", value: device.saved?.displayName ?? "Not set")
+                if let known = device.saved?.known { DetailRow(label: "Status", value: known ? "Known" : "Unrecognized") }
+                if device.shownType != device.deviceType { DetailRow(label: "Type", value: device.shownType.label) }
+                if let notes = device.saved?.notes, !notes.isEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Notes").foregroundColor(.secondary).font(.subheadline)
+                        Text(notes).font(.subheadline).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                } else {
-                    DetailRow(label: "Name", value: device.saved?.displayName ?? "Not set")
-                    if let known = device.saved?.known { DetailRow(label: "Status", value: known ? "Known" : "Unrecognized") }
-                    if device.shownType != device.deviceType { DetailRow(label: "Type", value: device.shownType.label) }
-                    if let notes = device.saved?.notes, !notes.isEmpty {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Notes").foregroundColor(.secondary).font(.subheadline)
-                            Text(notes).font(.subheadline).textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
+                }
+                if let record {
+                    DetailRow(label: "First seen", value: when(record.firstSeen))
+                    DetailRow(label: "Last seen", value: when(record.lastSeen))
+                    Text("Last seen is the last scan that heard this device.").font(.caption).foregroundColor(.secondary)
+                    DetailRow(label: "Matched by", value: matched)
+                    ForEach(Array(record.identifiers.enumerated()), id: \.offset) { _, id in
+                        DetailRow(label: titles[id.kind] ?? "", value: id.raw ?? id.value, selectable: true)
                     }
-                    if let record {
-                        DetailRow(label: "First seen", value: when(record.firstSeen))
-                        DetailRow(label: "Last seen", value: when(record.lastSeen))
-                        Text("Last seen is the last scan that heard this device.").font(.caption).foregroundColor(.secondary)
-                        DetailRow(label: "Matched by", value: matched)
-                        ForEach(Array(record.identifiers.enumerated()), id: \.offset) { _, id in
-                            DetailRow(label: titles[id.kind] ?? "", value: id.raw ?? id.value, selectable: true)
-                        }
-                        if device.saved?.byAddress == true {
-                            Text("This device reported no MAC address or host name. If your router gives \(device.ipAddress) to another device, this name follows the address.")
-                                .font(.caption).foregroundColor(.secondary)
-                        }
-                    } else {
-                        Text("Not saved yet. Naming this device saves it.").font(.caption).foregroundColor(.secondary)
-                    }
-                    if isOwnPhone, device.macAddress == nil {
-                        if let entered = device.saved?.enteredMAC {
-                            DetailRow(label: "Wi-Fi address", value: "\(entered) (entered by you)", selectable: true)
-                        } else {
-                            Text(DiscoveredDevice.ownMACPointer).font(.caption).foregroundColor(.secondary)
-                        }
-                    } else if lanInventory.macsHidden, let record, !record.identifiers.contains(where: { $0.kind == .mac }) {
-                        Text("MAC addresses are not available on this network or iOS version.")
+                    if device.saved?.byAddress == true {
+                        Text("This device reported no MAC address or host name. If your router gives \(device.ipAddress) to another device, this name follows the address.")
                             .font(.caption).foregroundColor(.secondary)
                     }
+                } else {
+                    Text("Not saved yet. Naming this device saves it.").font(.caption).foregroundColor(.secondary)
+                }
+                if isOwnPhone, device.macAddress == nil {
+                    if let entered = device.saved?.enteredMAC {
+                        DetailRow(label: "Wi-Fi address", value: "\(entered) (entered by you)", selectable: true)
+                    } else {
+                        Text(DiscoveredDevice.ownMACPointer).font(.caption).foregroundColor(.secondary)
+                    }
+                } else if lanInventory.macsHidden, let record, !record.identifiers.contains(where: { $0.kind == .mac }) {
+                    Text("MAC addresses are not available on this network or iOS version.")
+                        .font(.caption).foregroundColor(.secondary)
                 }
             }
         }
+        .sheet(isPresented: $editing) { LANRecordEditSheet(device: device, isOwnPhone: isOwnPhone) }
         .confirmationDialog("Reset \(device.shownName)? Its name, icon, notes, type and status are cleared. The device stays on your network list.", isPresented: $confirmingForget, titleVisibility: .visible) {
             Button("Reset", role: .destructive) {
                 if let id = device.saved?.recordID { lanInventory.forget(recordID: id) }
             }
             Button("Cancel", role: .cancel) {}
-        }
-    }
-
-    private func saveEdit(_ device: DiscoveredDevice) {
-        switch lanInventory.save(draft, forRow: device.id) {
-        case .success: editing = false
-        case .failure(let error): editError = error.message
         }
     }
 
