@@ -77,7 +77,7 @@ final class PCAPWriter {
             "reconstructedPackets": result.reconstructed,
             "decryptedRequests": decryptedRequests,
             "clampedTimestamps": result.clampedTimestamps,
-            "disclaimer": "Inbound TCP packets are stream-proxied. Payload bytes are accurate. TCP sequence numbers and window sizes are approximate."
+            "disclaimer": "Inbound TCP packets are stream-proxied. Payload bytes are accurate. TCP sequence numbers and window sizes are approximate, so the Wireshark filter !tcp.analysis.flags can hide false warnings. This phone appears as the tunnelIP address, not its Wi-Fi IP."
         ]
     }
 
