@@ -215,7 +215,7 @@ CA and leaf material is stored in the iOS Keychain under the shared access group
 ## System Requirements
 
 1. **Device**: iPhone only.
-2. **iOS**: 18.2 or later, for the app and the `PacketTunnel` extension.
+2. **iOS**: 17.0 or later, for the app and the `PacketTunnel` extension.
 3. **Network**: Wi-Fi is recommended for full scanning.
 4. **Development (optional)**: a recent **Xcode** (verified with 26.5). TLS Inspection can't be tested in the Simulator; the extension and the CA trust flow need a real device.
 
