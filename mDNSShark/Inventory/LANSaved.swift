@@ -37,6 +37,8 @@ struct LANSaved: Equatable {
     var typeOverride: String?
     /// The user's status: nil is Not set, true Known, false Unrecognized.
     var known: Bool?
+    var fccID: String?
+    var fccIsModule: Bool
 
     init(record: LANRecord) {
         recordID = record.id
@@ -49,6 +51,8 @@ struct LANSaved: Equatable {
         isEdited = record.isEdited
         typeOverride = record.typeOverride
         known = record.known
+        fccID = record.fccID
+        fccIsModule = record.fccIsModule ?? false
     }
 
     var isUnrecognized: Bool { known == false }

@@ -97,6 +97,10 @@ struct DeviceDetailView: View {
                             }
                         }
                     }
+                    FCCCardView(fccID: record.fccID, isModule: record.fccIsModule ?? false,
+                                disabledReason: savedOnlyDisabledReason) { id, isModule in
+                        lanInventory.setFCCID(id, isModule: isModule, forRecord: record.id)
+                    }
                     CardView {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Saved").font(.headline)
@@ -136,7 +140,7 @@ struct DeviceDetailView: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $editing) { if let record { LANRecordEditSheet(record: record) } }
-        .confirmationDialog("Reset \(record?.offlineTitle ?? "this device")? It is removed from your saved devices, with its name, notes and type.",
+        .confirmationDialog("Reset \(record?.offlineTitle ?? "this device")? It is removed from your saved devices, with its name, notes, type and FCC ID.",
                             isPresented: $confirmingForget, titleVisibility: .visible) {
             Button("Reset", role: .destructive) { if let record { lanInventory.forget(recordID: record.id) } }
             Button("Cancel", role: .cancel) {}
@@ -146,6 +150,20 @@ struct DeviceDetailView: View {
     }
 
     private var savedOnlyAvailability: LANEditAvailability { lanInventory.editAvailability(forRow: UUID()) }
+
+    private var savedOnlyDisabledReason: String? {
+        if case .disabled(let reason) = savedOnlyAvailability { return reason }
+        return nil
+    }
+
+    private func fccCard(_ device: DiscoveredDevice) -> some View {
+        var reason: String?
+        if case .disabled(let why) = lanInventory.editAvailability(forRow: device.id) { reason = why }
+        return FCCCardView(fccID: device.saved?.fccID, isModule: device.saved?.fccIsModule ?? false,
+                           disabledReason: reason) { id, isModule in
+            lanInventory.setFCCID(id, isModule: isModule, forRow: device.id)
+        }
+    }
 
     @ViewBuilder private var liveBody: some View {
         let device = self.device
@@ -203,6 +221,8 @@ struct DeviceDetailView: View {
                         }
                     }
                 }
+
+                fccCard(device)
 
                 savedCard(device, record: lanInventory.record(forRow: device.id), isOwnPhone: device.isOwnPhone(ownKeys: scanVM.ownAddressMatchKeys))
 
@@ -335,7 +355,7 @@ struct DeviceDetailView: View {
             }
         }
         .sheet(isPresented: $editing) { LANRecordEditSheet(device: device, isOwnPhone: isOwnPhone) }
-        .confirmationDialog("Reset \(device.shownName)? Its name, icon, notes, type and status are cleared. The device stays on your network list.", isPresented: $confirmingForget, titleVisibility: .visible) {
+        .confirmationDialog("Reset \(device.shownName)? Its name, icon, notes, type, status and FCC ID are cleared. The device stays on your network list.", isPresented: $confirmingForget, titleVisibility: .visible) {
             Button("Reset", role: .destructive) {
                 if let id = device.saved?.recordID { lanInventory.forget(recordID: id) }
             }
