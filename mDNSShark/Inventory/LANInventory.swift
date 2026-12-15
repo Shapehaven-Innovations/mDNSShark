@@ -94,13 +94,45 @@ final class LANInventory: ObservableObject {
             guard let normalized = LANMatcher.normalizeMAC(typed) else { return .failure(LANEditError.forMAC(typed)) }
             entered = normalized
         }
+        // Nothing to change and nothing to create.
+        if record(forRow: rowID) == nil, edit.isEmpty { return .success(()) }
+        return update(rowID: rowID, input: input) { Self.apply(edit, entered: entered, to: &$0) }
+    }
+
+    /// Sets or clears (nil) a row's FCC ID, creating its record from the current scan if it has none.
+    @discardableResult
+    func setFCCID(_ fccID: String?, isModule: Bool, forRow rowID: UUID, input: LANScanInput? = nil) -> Result<Void, LANEditError> {
+        if case .disabled(let reason) = editAvailability(forRow: rowID) { return .failure(.disabled(reason)) }
+        if record(forRow: rowID) == nil, fccID == nil { return .success(()) }
+        return update(rowID: rowID, input: input) { Self.apply(fccID: fccID, isModule: isModule, to: &$0) }
+    }
+
+    /// The same for a record with no live row.
+    @discardableResult
+    func setFCCID(_ fccID: String?, isModule: Bool, forRecord id: UUID) -> Result<Void, LANEditError> {
+        if case .disabled(let reason) = editAvailability(forRow: UUID()) { return .failure(.disabled(reason)) }
+        var recs = store.records
+        guard let index = recs.firstIndex(where: { $0.id == id }) else { return .failure(.nothingToSaveAgainst) }
+        Self.apply(fccID: fccID, isModule: isModule, to: &recs[index])
+        do { try store.replace(with: recs) } catch {
+            logger.error("Saved devices write failed: \(error.localizedDescription, privacy: .public)")
+            return .failure(.disabled("The change could not be saved."))
+        }
+        records = store.records
+        return .success(())
+    }
+
+    private static func apply(fccID: String?, isModule: Bool, to record: inout LANRecord) {
+        record.fccID = fccID
+        record.fccIsModule = fccID != nil && isModule ? true : nil
+    }
+
+    private func update(rowID: UUID, input: LANScanInput?, change: (inout LANRecord) -> Void) -> Result<Void, LANEditError> {
         var recs = store.records
         var recordID: UUID?
         var createdFrom: LANObservation?
         if case .record(let id)? = bindings[rowID], recs.contains(where: { $0.id == id }) { recordID = id }
         if recordID == nil {
-            // Nothing to change and nothing to create.
-            if edit.isEmpty { return .success(()) }
             guard let input = input ?? scanVM?.lanScanInput(), var observation = input.observations.first(where: { $0.rowID == rowID }),
                   let network = input.network else { return .failure(.nothingToSaveAgainst) }
             // The user chose this device, so it is saved even if this scan has not settled it.
@@ -120,7 +152,7 @@ final class LANInventory: ObservableObject {
             createdFrom = observation
         }
         guard let id = recordID, let index = recs.firstIndex(where: { $0.id == id }) else { return .failure(.nothingToSaveAgainst) }
-        Self.apply(edit, entered: entered, to: &recs[index])
+        change(&recs[index])
         do { try store.replace(with: recs) } catch {
             logger.error("Saved devices write failed: \(error.localizedDescription, privacy: .public)")
             return .failure(.disabled("The change could not be saved."))

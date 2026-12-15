@@ -73,6 +73,10 @@ struct LANRecord: Codable, Identifiable, Equatable {
     var keptSeparate: [UUID]
     /// Set once a scan found this record on the phone itself, so the offline Saved list can skip it on another network. Absent in older files.
     var ownPhone: Bool?
+    /// The FCC ID the user typed or scanned from the label.
+    var fccID: String?
+    /// True when the label said "Contains FCC ID".
+    var fccIsModule: Bool?
 
     init(id: UUID = UUID(), userName: String? = nil, notes: String = "", typeOverride: String? = nil,
          icon: String? = nil, enteredMAC: String? = nil, known: Bool? = nil, firstSeen: Date, lastSeen: Date,
@@ -111,13 +115,15 @@ struct LANRecord: Codable, Identifiable, Equatable {
         linkID = try c.decodeIfPresent(UUID.self, forKey: .linkID)
         keptSeparate = try c.decodeIfPresent([UUID].self, forKey: .keptSeparate) ?? []
         ownPhone = try c.decodeIfPresent(Bool.self, forKey: .ownPhone)
+        fccID = try c.decodeIfPresent(String.self, forKey: .fccID)
+        fccIsModule = try c.decodeIfPresent(Bool.self, forKey: .fccIsModule)
     }
 
     /// The user changed something: a name, icon, notes, type, status or link. Edited records are never pruned.
     var isEdited: Bool {
         let named = !(userName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
         let noted = !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return named || noted || icon != nil || enteredMAC != nil || typeOverride != nil || known != nil || linkID != nil
+        return named || noted || icon != nil || enteredMAC != nil || typeOverride != nil || known != nil || linkID != nil || fccID != nil
     }
 
     /// A record known only by IP address.
