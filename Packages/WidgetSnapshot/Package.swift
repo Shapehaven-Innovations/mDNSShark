@@ -6,7 +6,7 @@ import PackageDescription
 
 let package = Package(
     name: "WidgetSnapshot",
-    platforms: [.iOS(.v18), .macOS(.v13)],
+    platforms: [.iOS(.v17), .macOS(.v13)],
     products: [
         .library(name: "WidgetSnapshot", targets: ["WidgetSnapshot"])
     ],

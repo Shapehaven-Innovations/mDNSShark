@@ -83,7 +83,7 @@ struct FCCCardView: View {
     @ViewBuilder private func saved(_ id: String) -> some View {
         Divider()
         DetailRow(label: isModule ? "Module ID" : "ID", value: id, selectable: true)
-        DetailRow(label: "Registered to", value: FCCGranteeDatabase.shared.name(forFCCID: id) ?? "Not found")
+        DetailRow(label: "Registered to", value: FCCGranteeDatabase.shared.name(forFCCID: id) ?? "Not in our list (ends March 2021)")
         caption("The company that filed, which may differ from the brand. Our offline list stops at March 2021.")
         if isModule {
             caption("\"Contains FCC ID\" identifies the radio module inside, not the whole product.")

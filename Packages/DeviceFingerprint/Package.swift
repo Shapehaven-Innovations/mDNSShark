@@ -10,7 +10,7 @@ import PackageDescription
 
 let package = Package(
     name: "DeviceFingerprint",
-    platforms: [.iOS(.v18), .macOS(.v13)],
+    platforms: [.iOS(.v17), .macOS(.v13)],
     products: [
         .library(name: "DeviceFingerprint", targets: ["DeviceFingerprint"])
     ],
