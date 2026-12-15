@@ -1,0 +1,24 @@
+# Gate: new violations fail CI. Existing ones are recorded in .swiftlint.baseline.json
+# (regenerate with `swiftlint lint --write-baseline .swiftlint.baseline.json`).
+included:
+  - mDNSShark
+  - PacketTunnel
+  - mDNSSharkWidgets
+  - mDNSSharkTests
+  - Packages
+excluded:
+  - Packages/*/.build
+  - "**/.build"
+  - "**/Resources"
+disabled_rules:
+  - line_length
+  - identifier_name
+  - type_name
+  - function_body_length
+  - type_body_length
+  - file_length
+  - cyclomatic_complexity
+  - function_parameter_count
+  - large_tuple
+  - nesting
+  - todo

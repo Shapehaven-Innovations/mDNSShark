@@ -1,0 +1,16 @@
+name: Lint
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  swiftlint:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/realm/swiftlint:0.65.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: SwiftLint (new violations fail; existing ones are in the baseline)
+        run: swiftlint lint --strict --baseline .swiftlint.baseline.json
