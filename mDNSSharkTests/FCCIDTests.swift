@@ -102,3 +102,34 @@ struct FCCSavedRecordTests {
         #expect(inventory.records.first?.fccID == "BCG-E3085A")
     }
 }
+
+@Suite("FCC ID survives scans and pruning")
+struct FCCRetentionTests {
+    private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    private let net = LANNetwork(subnet: "192.168.1.0/24", gatewayMAC: "3c:aa:00:00:00:01")
+
+    @Test("A rescan that matches the record keeps its FCC ID and module flag")
+    func rescanKeepsID() {
+        let mac = "3c:22:fb:00:00:01"
+        var record = LANRecord(firstSeen: t0, lastSeen: t0,
+                               identifiers: [LANIdentifier(kind: .mac, value: mac, network: net)])
+        record.fccID = "2ABCD-CAM100"
+        record.fccIsModule = true
+        let seen = LANObservation(ip: "192.168.1.20", ipv4s: ["192.168.1.20"], macs: [mac], settled: true,
+                                  answered: true, seenAt: t0 + 60)
+        let result = LANMatcher.reconcile([seen], records: [record], network: net)
+        let kept = result.records.first { $0.id == record.id }
+        #expect(kept?.fccID == "2ABCD-CAM100")
+        #expect(kept?.fccIsModule == true)
+    }
+
+    @Test("Pruning never drops a record that holds only an FCC ID")
+    func pruneKeepsID() {
+        var fcc = LANRecord(firstSeen: t0, lastSeen: t0)
+        fcc.fccID = "BCG-E3085A"
+        let filler = (0..<5).map { LANRecord(firstSeen: t0, lastSeen: t0 + Double($0 + 1)) }
+        let out = LANMatcher.prune([fcc] + filler, keeping: [], limit: 2)
+        #expect(out.contains { $0.id == fcc.id })
+        #expect(out.count == 3)
+    }
+}
