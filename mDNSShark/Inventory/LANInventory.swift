@@ -94,8 +94,8 @@ final class LANInventory: ObservableObject {
             guard let normalized = LANMatcher.normalizeMAC(typed) else { return .failure(LANEditError.forMAC(typed)) }
             entered = normalized
         }
-        // Nothing to change and nothing to create.
-        if record(forRow: rowID) == nil, edit.isEmpty { return .success(()) }
+        // Nothing to change and nothing to create. A row showing a read-only match mid-scan still has a record to clear.
+        if record(forRow: rowID) == nil, provisional[rowID] == nil, edit.isEmpty { return .success(()) }
         return update(rowID: rowID, input: input) { Self.apply(edit, entered: entered, to: &$0) }
     }
 
@@ -103,7 +103,7 @@ final class LANInventory: ObservableObject {
     @discardableResult
     func setFCCID(_ fccID: String?, isModule: Bool, forRow rowID: UUID, input: LANScanInput? = nil) -> Result<Void, LANEditError> {
         if case .disabled(let reason) = editAvailability(forRow: rowID) { return .failure(.disabled(reason)) }
-        if record(forRow: rowID) == nil, fccID == nil { return .success(()) }
+        if record(forRow: rowID) == nil, provisional[rowID] == nil, fccID == nil { return .success(()) }
         return update(rowID: rowID, input: input) { Self.apply(fccID: fccID, isModule: isModule, to: &$0) }
     }
 
