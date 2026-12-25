@@ -358,6 +358,11 @@ final class PacketForwarder {
                     if tcpSeq == session.clientSeq {
                         session.clientSeq = session.clientSeq &+ consumed
                     }
+                    // One synthetic ack per covered device sequence range; a
+                    // retransmit of a FIN we already acked would only duplicate
+                    // both the packet to the device and the pcap record (#36:
+                    // 7,930 ACK|FIN records and 7,927 peer ACKs in 0.365s).
+                    guard session.teardownAcks.shouldAck(seq: tcpSeq, consumed: consumed) else { return }
                     self.sendControlPacket(session: session, key: key, srcIP: srcIP, srcPort: srcPort, flags: 0x10)
                     return
                 }
@@ -1010,6 +1015,9 @@ final class ActiveSession {
     // once for the device's own FIN and again for the relay connection's own
     // natural EOF arriving right after.
     var torndown = false
+    // Decides which post-teardown device FIN/data retransmits still get an ACK,
+    // so one retransmit storm produces one record instead of thousands.
+    var teardownAcks = TeardownAckGate()
     // Set only when closeTCPSession's final packet was a FIN, not an RST.
     // forwardTCP's torndown-session branch uses this to decide whether a
     // packet arriving after teardown still needs a real ack (the device's
