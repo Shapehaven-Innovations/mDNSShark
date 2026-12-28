@@ -37,14 +37,14 @@ final class LANInventoryStore {
             return
         }
         func quarantine() {
-            guard let aside = corruptCopyURL(),
+            guard let aside = LANJSON.corruptCopyURL(for: fileURL),
                   (try? FileManager.default.moveItem(at: fileURL, to: aside)) != nil else {
                 unavailable = .unreadable
                 return
             }
         }
         // The schema alone decides first, so a newer file is never judged by this version's envelope keys.
-        guard let head = try? JSONDecoder().decode(SchemaOnly.self, from: data) else { return quarantine() }
+        guard let head = try? JSONDecoder().decode(LANJSON.SchemaOnly.self, from: data) else { return quarantine() }
         if head.schema > Self.schemaVersion {
             unavailable = .newerSchema
             return
@@ -66,58 +66,20 @@ final class LANInventoryStore {
 
     /// Removes the file and every `devices.corrupt-*` copy beside it, then starts empty and writable. Throws if a file cannot be removed.
     func deleteAll() throws {
-        let dir = fileURL.deletingLastPathComponent()
-        let prefix = "\(fileURL.deletingPathExtension().lastPathComponent).corrupt-"
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
-        var doomed = names.filter { $0.hasPrefix(prefix) }.map { dir.appendingPathComponent($0) }
-        doomed.append(fileURL)
-        for url in doomed where FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+        try LANJSON.removeWithCorruptCopies(fileURL)
         records = []
         unavailable = nil
         partialOriginal = nil
         lastWritten = nil
     }
 
-    /// `devices.corrupt-<ISO 8601 basic>.json` beside the file, with a counter if that name is taken.
-    private func corruptCopyURL() -> URL? {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withYear, .withMonth, .withDay, .withTime, .withTimeZone]
-        let stem = "\(fileURL.deletingPathExtension().lastPathComponent).corrupt-\(formatter.string(from: Date()))"
-        let dir = fileURL.deletingLastPathComponent()
-        for n in 0..<100 {
-            let candidate = dir.appendingPathComponent(n == 0 ? "\(stem).json" : "\(stem)-\(n).json")
-            if !FileManager.default.fileExists(atPath: candidate.path) { return candidate }
-        }
-        return nil
-    }
-
-    private struct SchemaOnly: Decodable { var schema: Int }
-
     private struct Envelope: Encodable {
         var schema: Int
         var devices: [LANRecord]
     }
 
-    /// Shared formatters: ISO8601DateFormatter is documented as thread safe and is never mutated after creation.
-    nonisolated(unsafe) private static let fractionalFormatter: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
-    }()
-    nonisolated(unsafe) private static let wholeSecondFormatter: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime]
-        return f
-    }()
-
     nonisolated static func encode(_ records: [LANRecord]) throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
-        encoder.dateEncodingStrategy = .custom { date, encoder in
-            var c = encoder.singleValueContainer()
-            try c.encode(fractionalFormatter.string(from: date))
-        }
-        return try encoder.encode(Envelope(schema: schemaVersion, devices: records))
+        try LANJSON.encoder(formatting: [.sortedKeys, .prettyPrinted]).encode(Envelope(schema: schemaVersion, devices: records))
     }
 
     private struct LenientEnvelope: Decodable {
@@ -132,13 +94,7 @@ final class LANInventoryStore {
 
     /// One bad entry is skipped instead of failing the file; throws only when the envelope itself is unreadable.
     nonisolated static func decodeLenient(_ data: Data) throws -> (records: [LANRecord], skipped: Int, schema: Int) {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .custom { decoder in
-            let text = try decoder.singleValueContainer().decode(String.self)
-            if let date = fractionalFormatter.date(from: text) ?? wholeSecondFormatter.date(from: text) { return date }
-            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Bad date \(text)"))
-        }
-        let envelope = try decoder.decode(LenientEnvelope.self, from: data)
+        let envelope = try LANJSON.decoder().decode(LenientEnvelope.self, from: data)
         let records = envelope.devices.compactMap(\.record)
         return (records, envelope.devices.count - records.count, envelope.schema)
     }
@@ -149,7 +105,7 @@ final class LANInventoryStore {
         let data = try Self.encode(next)
         if data != lastWritten || !FileManager.default.fileExists(atPath: fileURL.path) {
             try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if let original = partialOriginal, let aside = corruptCopyURL() {
+            if let original = partialOriginal, let aside = LANJSON.corruptCopyURL(for: fileURL) {
                 try original.write(to: aside, options: .atomic)
                 partialOriginal = nil
             }
@@ -157,5 +113,65 @@ final class LANInventoryStore {
             lastWritten = data
         }
         records = next
+    }
+}
+
+/// Dates and set-aside copies, shared by the files in the LAN folder.
+enum LANJSON {
+    struct SchemaOnly: Decodable { var schema: Int }
+
+    /// Shared formatters: ISO8601DateFormatter is documented as thread safe and is never mutated after creation.
+    nonisolated(unsafe) private static let fractionalFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    nonisolated(unsafe) private static let wholeSecondFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+
+    static func encoder(formatting: JSONEncoder.OutputFormatting) -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = formatting
+        encoder.dateEncodingStrategy = .custom { date, encoder in
+            var c = encoder.singleValueContainer()
+            try c.encode(fractionalFormatter.string(from: date))
+        }
+        return encoder
+    }
+
+    static func decoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let text = try decoder.singleValueContainer().decode(String.self)
+            if let date = fractionalFormatter.date(from: text) ?? wholeSecondFormatter.date(from: text) { return date }
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Bad date \(text)"))
+        }
+        return decoder
+    }
+
+    private static func corruptStem(_ fileURL: URL) -> String { "\(fileURL.deletingPathExtension().lastPathComponent).corrupt-" }
+
+    /// `<name>.corrupt-<ISO 8601 basic>.json` beside the file, with a counter if that name is taken.
+    static func corruptCopyURL(for fileURL: URL) -> URL? {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withYear, .withMonth, .withDay, .withTime, .withTimeZone]
+        let stem = corruptStem(fileURL) + formatter.string(from: Date())
+        let dir = fileURL.deletingLastPathComponent()
+        for n in 0..<100 {
+            let candidate = dir.appendingPathComponent(n == 0 ? "\(stem).json" : "\(stem)-\(n).json")
+            if !FileManager.default.fileExists(atPath: candidate.path) { return candidate }
+        }
+        return nil
+    }
+
+    /// Removes the file and its set-aside copies; throws when one cannot be removed.
+    static func removeWithCorruptCopies(_ fileURL: URL) throws {
+        let dir = fileURL.deletingLastPathComponent()
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        let doomed = names.filter { $0.hasPrefix(corruptStem(fileURL)) }.map { dir.appendingPathComponent($0) } + [fileURL]
+        for url in doomed where FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
     }
 }
