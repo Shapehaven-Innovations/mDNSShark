@@ -35,7 +35,8 @@ import PDFKit
         #expect(pages.count > 1)
         let all = pages.joined(separator: " ")
         for n in 0..<40 { #expect(all.contains("device-\(n).local · 192.168.1.\(n + 2)")) }
-        #expect(all.components(separatedBy: "Turn it off if it is unused.").count == 41)
+        // PDFKit guesses columns from these repeated lines and can split one, so count a word that only ends a recommendation.
+        #expect(all.components(separatedBy: "unused.").count == 41)
     }
 
     @Test func pageFooterNumbersPages() throws {

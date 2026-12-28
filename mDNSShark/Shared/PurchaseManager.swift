@@ -120,6 +120,33 @@ final class PurchaseManager: ObservableObject {
 
     deinit { updateListenerTask?.cancel() }
 
+    /// Returns after `limit` even when the store never answers. The fetch keeps running, and a late answer still fills the prices.
+    func loadProducts(reportErrors: Bool, waitingAtMost limit: Duration) async {
+        await Self.wait(atMost: limit) { [weak self] in await self?.loadProducts(reportErrors: reportErrors) }
+    }
+
+    /// False when `limit` passed first. A task group would wait for the operation, which may ignore cancellation.
+    @discardableResult
+    static func wait(atMost limit: Duration, for operation: @escaping @MainActor () async -> Void) async -> Bool {
+        await withCheckedContinuation { continuation in
+            var waiting = true
+            func finish(_ completed: Bool) {
+                guard waiting else { return }
+                waiting = false
+                continuation.resume(returning: completed)
+            }
+            let timer = Task { @MainActor in
+                try? await Task.sleep(for: limit)
+                finish(false)
+            }
+            Task { @MainActor in
+                await operation()
+                finish(true)
+                timer.cancel()
+            }
+        }
+    }
+
     func loadProducts(reportErrors: Bool = true) async {
         // Fetch only what is still missing rather than skipping when the cache is non-empty.
         let missing = (TLSInspectionProduct.all + [ProToolsProduct.id]).filter { products[$0] == nil }

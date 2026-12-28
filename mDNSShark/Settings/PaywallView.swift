@@ -499,7 +499,7 @@ struct PaywallView: View {
         guard !loading else { return }
         if !purchase.productsLoaded || (context == .proTools && card == .unavailable) {
             loading = true
-            await purchase.loadProducts(reportErrors: reportErrors)
+            await purchase.loadProducts(reportErrors: reportErrors, waitingAtMost: .seconds(15))
             loading = false
         }
         loadFinished = true
