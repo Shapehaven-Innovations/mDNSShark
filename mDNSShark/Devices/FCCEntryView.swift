@@ -75,7 +75,7 @@ struct FCCEntryView: View {
                 .padding(14)
                 .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
                 .onSubmit(save)
-            if let errorMessage { Text(errorMessage).font(.caption).foregroundStyle(AppColors.critical) }
+            if let errorMessage { Text(errorMessage).font(.caption).foregroundStyle(AppColors.criticalText) }
         }
     }
 

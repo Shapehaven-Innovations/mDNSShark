@@ -9,9 +9,9 @@ struct PacketDetailView: View {
             VStack(spacing: 16) {
                 CardView {
                     VStack(alignment: .leading, spacing: 10) {
-                        HStack {
+                        AdaptiveRow {
                             Text("Packet Summary").font(.headline)
-                            Spacer()
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             AppBadge(text: packet.protocolName,
                                      color: AppColors.PacketProtocol.color(for: packet.protocolName))
                         }
@@ -33,14 +33,14 @@ struct PacketDetailView: View {
                                 if packet.captureSource == .mdnsListener {
                                     Label("Headers Reconstructed", systemImage: "info.circle")
                                         .font(.caption.weight(.semibold))
-                                        .foregroundColor(.orange)
+                                        .foregroundColor(AppColors.warningText)
                                     Text("Received by the mDNS listener in the capture extension. " + MDNSListenerMeta.disclaimerSentence)
                                         .font(.caption)
                                         .foregroundColor(.secondary)
                                 } else {
                                     Label("Reconstructed Inbound", systemImage: "info.circle")
                                         .font(.caption.weight(.semibold))
-                                        .foregroundColor(.orange)
+                                        .foregroundColor(AppColors.warningText)
                                     Text("Inbound TCP payload is accurate. Sequence numbers and window size are approximate (stream-proxied, not wire-captured).")
                                         .font(.caption)
                                         .foregroundColor(.secondary)
@@ -53,10 +53,8 @@ struct PacketDetailView: View {
                     }
                 }
                 if let text = packet.payloadText, !text.isEmpty {
-                    CardView {
+                    TitledCard(title: "Payload (Plaintext)") {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("Payload (Plaintext)").font(.headline)
-                            Divider()
                             Text(text)
                                 .font(.system(.caption, design: .monospaced))
                                 .fixedSize(horizontal: false, vertical: true)
@@ -66,16 +64,14 @@ struct PacketDetailView: View {
                     }
                 }
 
-                CardView {
+                TitledCard(title: "Hex Dump") {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Hex Dump").font(.headline)
-                        Divider()
                         if packet.protocolName == "HTTPS" {
                             VStack(alignment: .leading, spacing: 4) {
                                 if packet.isDecryptedRequest {
                                     Label("Decrypted by TLS Inspection - hex shows plaintext.", systemImage: "lock.open.fill")
                                         .font(.caption.weight(.semibold))
-                                        .foregroundColor(.green)
+                                        .foregroundColor(AppColors.secureText)
                                 } else {
                                     Label("TLS payload is encrypted - hex shows ciphertext.", systemImage: "lock.fill")
                                         .font(.caption.weight(.semibold))
@@ -86,7 +82,7 @@ struct PacketDetailView: View {
                                 }
                             }
                             .padding(8)
-                            .background(Color(.secondarySystemBackground))
+                            .background(Color(.tertiarySystemGroupedBackground))
                             .cornerRadius(8)
                             .padding(.bottom, 2)
                         }
@@ -100,8 +96,7 @@ struct PacketDetailView: View {
             }
             .padding(.horizontal).padding(.top, 8)
         }
-        .navigationTitle(packet.isDecryptedRequest ? "Decrypted \(packet.frameLabel)" : "Frame \(packet.frameNumber)")
-        .navigationBarTitleDisplayMode(.inline)
+        .detailScreen(packet.isDecryptedRequest ? "Decrypted \(packet.frameLabel)" : "Frame \(packet.frameNumber)")
     }
 
     private func formattedHexDump(_ raw: String) -> String {
@@ -129,10 +124,6 @@ struct PacketDetailView: View {
     }
 
     private func row(_ label: String, _ value: String) -> some View {
-        HStack {
-            Text(label).foregroundColor(.secondary).font(.subheadline)
-            Spacer()
-            Text(value).font(.subheadline.weight(.medium)).multilineTextAlignment(.trailing)
-        }
+        DetailRow(label: label, value: value)
     }
 }

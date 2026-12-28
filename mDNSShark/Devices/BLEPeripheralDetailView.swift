@@ -5,7 +5,6 @@ import DeviceFingerprint
 /// Detail for one Bluetooth peripheral, re-read from `BluetoothViewModel` on every body pass so it stays live.
 struct BLEPeripheralDetailView: View {
     @EnvironmentObject var bluetoothVM: BluetoothViewModel
-    @Environment(\.dismiss) private var dismiss
     let peripheralID: UUID
     /// The last live row seen, used only once the row has left the live list.
     @State private var lastKnown: BLEPeripheral?
@@ -21,11 +20,6 @@ struct BLEPeripheralDetailView: View {
         let peripheral = live ?? lastKnown
         ScrollView {
             VStack(spacing: 16) {
-                // Drawn in content like DeviceDetailView, because the roots hide the navigation bar.
-                HStack {
-                    Button { dismiss() } label: { Label("Back", systemImage: "chevron.left") }
-                    Spacer()
-                }
                 if let p = peripheral {
                     header(p, isLive: live != nil)
                     BluetoothCardView(peripheral: p, onReadInfo: live != nil ? { confirmingRead = true } : nil)
@@ -42,15 +36,15 @@ struct BLEPeripheralDetailView: View {
             }
             .padding(.horizontal).padding(.vertical, 8)
         }
-        .toolbar(.hidden, for: .navigationBar)
+        .detailScreen("Bluetooth device")
         .onChange(of: live, initial: true) { _, row in if let row { lastKnown = row } }
     }
 
     @ViewBuilder private func header(_ p: BLEPeripheral, isLive: Bool) -> some View {
         CardView {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 16) {
-                    Image(systemName: p.icon).font(.system(size: 40)).foregroundColor(AppColors.info)
+                AdaptiveRow {
+                    Image(systemName: p.icon).font(.largeTitle).foregroundColor(AppColors.info)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(p.displayName).font(.title2.bold())
@@ -70,24 +64,27 @@ struct BLEPeripheralDetailView: View {
                     savedControls(savedID, isLive: isLive)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     @ViewBuilder private func savedControls(_ savedID: UUID, isLive: Bool) -> some View {
         let others = bluetoothVM.saved.filter { $0.id != savedID }
-        HStack(spacing: 12) {
-            AppBadge(text: "Saved", color: AppColors.info)
+        AdaptiveRow(spacing: 12) {
+            AppBadge(text: "Saved", color: AppColors.Badge.info)
                 .accessibilityLabel("Saved in Devices")
             Spacer()
             if isLive, !others.isEmpty {
-                Menu("Merge into\u{2026}") {
+                Menu {
                     ForEach(others) { entry in
                         Button(entry.displayName) { bluetoothVM.mergeSaved(savedID, into: entry.id) }
                     }
+                } label: {
+                    Text("Merge into\u{2026}").tapTarget()
                 }
                 .accessibilityHint("Combines this saved entry with another saved Bluetooth device")
             }
-            Button("Forget", role: .destructive) { confirmingForget = true }
+            Button(role: .destructive) { confirmingForget = true } label: { Text("Forget").tapTarget() }
                 .accessibilityHint("Removes this Bluetooth device from Devices")
         }
         .font(.subheadline)

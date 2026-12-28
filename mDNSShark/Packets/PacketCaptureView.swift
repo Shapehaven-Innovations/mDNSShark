@@ -18,115 +18,30 @@ struct PacketCaptureView: View {
     }
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             VStack(spacing: 0) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(protocols, id: \.self) { p in
-                            Button(p) {
-                                selectedProtocol = p
-                                if p != "TCP" { decryptedOnly = false }
+                // Fixed above the list, so Stop stays in reach while packets arrive.
+                captureBar
+                chips
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        TabBannerCards(tab: .packets)
+                        if selectedProtocol == "TCP" {
+                            Picker("TCP entries", selection: $decryptedOnly) {
+                                Text("All TCP").tag(false)
+                                Text("Decrypted").tag(true)
                             }
-                                .buttonStyle(.bordered)
-                                .tint(selectedProtocol == p ? AppColors.info : .secondary)
-                                .font(.caption.weight(selectedProtocol == p ? .semibold : .regular))
+                            .pickerStyle(.segmented)
+                            .padding(.horizontal, 16)
                         }
-                        // Opens the separate advertisement log; it is not a protocol filter.
-                        Button { showingBluetoothLog = true } label: {
-                            Label("Bluetooth", systemImage: BluetoothSymbol.name)
-                        }
-                            .buttonStyle(.bordered)
-                            .tint(.secondary)
-                            .font(.caption)
+                        if !purchase.hasAccess && !purchase.paywallCardDismissed { paywallCard }
+                        if filtered.isEmpty { emptyState } else { packetList }
                     }
-                    .padding(.horizontal, 16).padding(.vertical, 8)
-                }
-                if selectedProtocol == "TCP" {
-                    Picker("TCP entries", selection: $decryptedOnly) {
-                        Text("All TCP").tag(false)
-                        Text("Decrypted").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .font(.caption)
-                    .padding(.horizontal, 16).padding(.bottom, 8)
-                }
-                if !purchase.hasAccess && !purchase.paywallCardDismissed {
-                    paywallCard
-                }
-                Divider()
-                if filtered.isEmpty {
-                    Spacer()
-                    VStack(spacing: 12) {
-                        Image(systemName: "waveform").font(.system(size: 48)).foregroundColor(.secondary)
-                        Text(captureManager.isCapturing
-                             ? "Waiting for packets…"
-                             : "Tap Start to begin capturing.")
-                        .foregroundColor(.secondary)
-                        if selectedProtocol == "mDNS" {
-                            Text(MDNSEmptyState.text(isCapturing: captureManager.isCapturing,
-                                                     filterOn: SharedSettings.captureFilterProtocols.contains("mDNS"),
-                                                     listenerStatus: SharedSettings.mdnsListenerStatus))
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 32)
-                        } else if decryptedOnly {
-                            Text("Decrypted HTTPS requests appear here only while TLS Inspection is enabled in Settings and the mDNSShark CA certificate is installed and trusted on this device. Domains on the Bypass List are relayed without decryption.")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 32)
-                        }
-                    }
-                    Spacer()
-                } else {
-                    ScrollView {
-                        LazyVStack(spacing: 0) {
-                            ForEach(filtered) { packet in
-                                NavigationLink(destination: PacketDetailView(packet: packet)) {
-                                    PacketRowView(packet: packet)
-                                }
-                                .buttonStyle(.plain)
-                                Divider().padding(.leading, 56)
-                            }
-                        }
-                    }
+                    .padding(.vertical, 8)
                 }
             }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    if captureManager.hasCapture &&
-                       !captureManager.isCapturing {
-                        HStack(spacing: 12) {
-                            Button { exportPCAP() } label: {
-                                Label("Export", systemImage: "square.and.arrow.up")
-                            }
-                            Button(role: .destructive) { showDeleteConfirm = true } label: {
-                                Label("Delete Capture", systemImage: "trash")
-                            }
-                            .foregroundColor(AppColors.critical)
-                            // Wait for .disconnected so the extension can't rewrite capture-meta.json after deletion.
-                            .disabled(!captureManager.isTunnelDisconnected)
-                        }
-                    }
-                }
-                ToolbarItem(placement: .principal) {
-                    Text("Packet Capture").font(.headline)
-                }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button(captureManager.isCapturing ? "Stop" : "Start") {
-                        if captureManager.isCapturing {
-                            captureManager.stopCapture()
-                        } else {
-                            showWarning = true
-                        }
-                    }
-                    .foregroundColor(captureManager.isCapturing
-                                     ? AppColors.critical : AppColors.info)
-                    .font(.subheadline.weight(.semibold))
-                }
-            }
+            .background(Color(.systemGroupedBackground))
+            .titleRow(.packets)
             .sheet(isPresented: $showWarning) {
                 CaptureWarningSheet(
                     onConfirm: { captureManager.startCapture() },
@@ -151,52 +66,147 @@ struct PacketCaptureView: View {
                 Text("This permanently removes the captured packets, pcap file, and capture metadata from this device.")
             }
         }
-        // On the stable NavigationView, not the card: the card disappears once access is
+        // On the stable NavigationStack, not the card: the card disappears once access is
         // granted, which would tear the sheet down mid-presentation. Kept off the VStack
         // that hosts the other sheets so each presentation has its own host view.
+        .onLinkArrival {
+            showWarning = false
+            showingBluetoothLog = false
+            showPaywall = false
+        }
         .sheet(isPresented: $showPaywall) {
             PaywallView(purchase: purchase)
         }
     }
 
-    /// Compact TLS Inspection offer above the packet list; one short row so packets stay visible.
-    private var paywallCard: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "lock.open.fill")
-                .font(.title3)
-                .foregroundColor(AppColors.info)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("See what's inside HTTPS")
+    // MARK: - Fixed controls
+
+    private var captureBar: some View {
+        HStack(spacing: 8) {
+            Button {
+                if captureManager.isCapturing { captureManager.stopCapture() } else { showWarning = true }
+            } label: {
+                Label(captureManager.isCapturing ? "Stop capture" : "Start capture",
+                      systemImage: captureManager.isCapturing ? "stop.fill" : "record.circle")
                     .font(.subheadline.weight(.semibold))
-                Text("Decrypt and inspect HTTPS on this device.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+                    .frame(minHeight: 30)
             }
-            Spacer(minLength: 4)
-            Button("See plans") { showPaywall = true }
-                .buttonStyle(.borderedProminent)
-                .tint(AppColors.info)
-                .font(.caption.weight(.semibold))
-            // Hidden for good, including after relaunches.
-            Button { purchase.paywallCardDismissed = true } label: {
-                Image(systemName: "xmark")
-                    .font(.caption.weight(.semibold))
-                    .foregroundColor(.secondary)
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .tint(captureManager.isCapturing ? AppColors.Badge.critical : AppColors.Badge.info)
+            Spacer(minLength: 0)
+            if captureManager.hasCapture && !captureManager.isCapturing {
+                Button { exportPCAP() } label: { Image(systemName: "square.and.arrow.up").font(.title3).tapTarget() }
+                    .accessibilityLabel("Export")
+                Button { showDeleteConfirm = true } label: { Image(systemName: "trash").font(.title3).tapTarget() }
+                    .foregroundStyle(captureManager.isTunnelDisconnected ? AppColors.criticalText : .secondary)
+                    .accessibilityLabel("Delete Capture")
+                    // Wait for .disconnected so the extension can't rewrite capture-meta.json after deletion.
+                    .disabled(!captureManager.isTunnelDisconnected)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Hide")
         }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(AppColors.info.opacity(0.10))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(AppColors.info.opacity(0.35), lineWidth: 1)
-        )
+        // The bar never scrolls, so it is capped to leave room for packets.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .padding(.horizontal, 16).padding(.top, 8)
+    }
+
+    private var chips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(protocols, id: \.self) { name in
+                    let active = selectedProtocol == name
+                    chip(active: active) { Text(name) } action: {
+                        selectedProtocol = name
+                        if name != "TCP" { decryptedOnly = false }
+                    }
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                }
+                // Opens the separate advertisement log; it is not a protocol filter.
+                chip(active: false) { Label("Bluetooth", systemImage: BluetoothSymbol.name) } action: { showingBluetoothLog = true }
+            }
+            .padding(.horizontal, 16)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+
+    private func chip(active: Bool, @ViewBuilder label: () -> some View, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            label()
+                .font(.footnote.weight(active ? .semibold : .regular))
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(active ? AppColors.Badge.info : Color(.tertiarySystemFill), in: Capsule())
+                .foregroundStyle(active ? Color.white : .primary)
+                .tapTarget()
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Packets
+
+    private var packetList: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(verbatim: "\(captureManager.isCapturing ? "Capturing" : "Capture stopped") · \(filtered.count) \(filtered.count == 1 ? "packet" : "packets")")
+                .font(.footnote).foregroundStyle(.secondary)
+                .padding(.horizontal, 32)
+            // Lazy, because a capture can hold thousands of packets.
+            LazyVStack(spacing: 0) {
+                ForEach(filtered) { packet in
+                    NavigationLink(destination: PacketDetailView(packet: packet)) { PacketRowView(packet: packet) }
+                        .buttonStyle(.plain)
+                    Divider().padding(.leading, 16)
+                }
+            }
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+            .padding(.horizontal, 16)
+        }
+    }
+
+    private var emptyState: some View {
+        ContentUnavailableView {
+            Label(captureManager.isCapturing ? "Waiting for packets…" : "No packets", systemImage: "waveform")
+        } description: {
+            if let emptyText { Text(emptyText) }
+        } actions: {
+            if decryptedOnly && !purchase.hasAccess {
+                Button("See plans") { showPaywall = true }.buttonStyle(.borderedProminent).controlSize(.large)
+            } else if !captureManager.isCapturing {
+                Button("Start capture") { showWarning = true }.buttonStyle(.borderedProminent).controlSize(.large)
+            }
+        }
+    }
+
+    private var emptyText: String? {
+        if selectedProtocol == "mDNS" {
+            return MDNSEmptyState.text(isCapturing: captureManager.isCapturing,
+                                       filterOn: SharedSettings.captureFilterProtocols.contains("mDNS"),
+                                       listenerStatus: SharedSettings.mdnsListenerStatus)
+        }
+        if decryptedOnly {
+            return "Decrypted HTTPS requests appear here only while TLS Inspection is enabled in Settings and the mDNSShark CA certificate is installed and trusted on this device. Domains on the Bypass List are relayed without decryption."
+        }
+        return captureManager.isCapturing ? nil : "Start a capture to see this iPhone's traffic."
+    }
+
+    /// The TLS Inspection offer above the packets. Hidden for good once closed, including after relaunches.
+    private var paywallCard: some View {
+        CardView(padding: 12) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("See what's inside HTTPS").font(.subheadline.weight(.semibold))
+                        Text("Decrypt and inspect HTTPS on this device.").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Button { purchase.paywallCardDismissed = true } label: {
+                        Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).tapTarget()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Hide")
+                }
+                Button { showPaywall = true } label: { Text("See plans").font(.subheadline.weight(.semibold)).tapTarget() }
+            }
+        }
         .padding(.horizontal, 16)
-        .padding(.bottom, 8)
     }
 
     private func exportPCAP() {
@@ -222,11 +232,7 @@ struct PacketCaptureView: View {
             }
         }
 
-        let ac = UIActivityViewController(activityItems: items, applicationActivities: nil)
-        if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-           let root = scene.windows.first?.rootViewController {
-            root.present(ac, animated: true)
-        }
+        SharePresenter.share(items)
     }
 
     // Names exports by capture start (meta captureStart, else first packet) so pcap and meta pair up.

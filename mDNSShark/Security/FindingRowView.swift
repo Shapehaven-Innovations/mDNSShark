@@ -4,69 +4,60 @@ import SwiftUI
 struct FindingRowView: View {
     let finding: SecurityFinding
     var showDeviceName: Bool = true
+    /// False only where the section title already names the severity.
+    var showSeverity: Bool = true
     @State private var expanded = false
     @State private var expandedTierID: String?
     @State private var showAllInExpandedTier = false
 
-    private var color: Color { Self.severityColor(for: finding.severity) }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { withAnimation(.easeInOut(duration: 0.15)) { expanded.toggle() } } label: {
+                HStack(spacing: 12) {
+                    AdaptiveRow(spacing: 12) {
+                        Image(systemName: finding.deviceIcon).foregroundStyle(finding.severity.color)
+                            .frame(minWidth: 28).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(finding.title).font(.body).foregroundStyle(.primary)
+                            if showSeverity {
+                                Text(finding.severity.label).font(.footnote.weight(.semibold)).foregroundStyle(finding.severity.textColor)
+                            }
+                            if showDeviceName {
+                                Text(verbatim: finding.deviceName).font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+                }
+                .tapTarget()
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
 
-    private static func severityColor(for severity: Severity) -> Color {
-        switch severity {
-        case .critical:      return AppColors.critical
-        case .warning:       return AppColors.warning
-        case .informational: return AppColors.info
+            if expanded { details }
         }
     }
 
-    var body: some View {
+    private var details: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button { expanded.toggle() } label: {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(finding.title)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundColor(color)
-                        if showDeviceName {
-                            Label(finding.deviceName, systemImage: finding.deviceIcon)
-                                .font(.caption2)
-                                .foregroundColor(.secondary)
-                        }
-                        Text(finding.description)
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                            .lineLimit(expanded ? nil : 2)
-                    }
-                    Spacer()
-                    AppBadge(text: finding.source.rawValue, color: Color(.systemGray))
+            Text(finding.description).font(.subheadline)
+            if !finding.cveTiers.isEmpty { tierCapsules }
+            Text("Recommendation").font(.subheadline.weight(.semibold))
+            Text(finding.recommendation).font(.subheadline)
+            Text("Source: \(finding.source.rawValue)").font(.footnote).foregroundStyle(.secondary)
+            if let url = finding.referenceURL {
+                Link(destination: url) {
+                    Text("View \(finding.cveID ?? "reference") →").font(.subheadline.weight(.medium)).tapTarget()
                 }
-            }
-            .buttonStyle(.plain)
-
-            if expanded {
-                VStack(alignment: .leading, spacing: 6) {
-                    if !finding.cveTiers.isEmpty {
-                        tierCapsules
-                    }
-                    Text("Recommendation")
-                        .font(.caption.weight(.semibold))
-                        .foregroundColor(.secondary)
-                    Text(finding.recommendation)
-                        .font(.caption)
-                    if let url = finding.referenceURL {
-                        Link(
-                            "View \(finding.cveID ?? "reference") →",
-                            destination: url
-                        )
-                        .font(.caption.weight(.medium))
-                        .foregroundColor(color)
-                    }
-                }
-                .padding(8)
-                .background(color.opacity(0.08))
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .foregroundStyle(AppColors.infoText)
             }
         }
-        .padding(.vertical, 4)
+        .buttonStyle(.borderless)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, 4)
     }
 
     /// Tappable, light-tinted severity capsules (never the raw CVE ID list
@@ -77,7 +68,7 @@ struct FindingRowView: View {
         VStack(alignment: .leading, spacing: 6) {
             FlowLayout(spacing: 6) {
                 ForEach(finding.cveTiers) { tier in
-                    let tierColor = Self.severityColor(for: tier.severity)
+                    let tierColor = tier.severity.textColor
                     Button {
                         withAnimation(.easeInOut(duration: 0.15)) {
                             expandedTierID = (expandedTierID == tier.id) ? nil : tier.id
@@ -85,7 +76,7 @@ struct FindingRowView: View {
                         }
                     } label: {
                         Text(tier.label)
-                            .font(.caption2.weight(.semibold))
+                            .font(.footnote.weight(.semibold))
                             .foregroundColor(tierColor)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
@@ -94,8 +85,9 @@ struct FindingRowView: View {
                                 Capsule().strokeBorder(tierColor.opacity(expandedTierID == tier.id ? 0.6 : 0), lineWidth: 1)
                             )
                             .clipShape(Capsule())
+                            .tapTarget()
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.borderless)
                 }
             }
 
@@ -109,22 +101,25 @@ struct FindingRowView: View {
                         let nvdURL = URL(string: "https://nvd.nist.gov/vuln/detail/\(entry.cveID)")
                         if let nvdURL {
                             Link(destination: nvdURL) {
-                                HStack(alignment: .top, spacing: 6) {
+                                VStack(alignment: .leading, spacing: 2) {
                                     Text(entry.cveID)
-                                        .font(.caption2.monospaced().weight(.semibold))
+                                        .font(.footnote.monospaced().weight(.semibold))
+                                        .wholeValue()
                                     Text(entry.title)
-                                        .font(.caption2)
+                                        .font(.footnote)
                                         .foregroundColor(.secondary)
-                                        .lineLimit(1)
                                 }
+                                .multilineTextAlignment(.leading)
+                                .tapTarget()
                             }
                         }
                     }
                     if remaining > 0 {
-                        Button("Show \(remaining) more →") {
+                        Button {
                             withAnimation(.easeInOut(duration: 0.15)) { showAllInExpandedTier = true }
+                        } label: {
+                            Text("Show \(remaining) more →").font(.footnote.weight(.medium)).tapTarget()
                         }
-                        .font(.caption2.weight(.medium))
                     }
                 }
             }

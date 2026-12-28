@@ -8,6 +8,8 @@ struct DeviceTarget: Equatable {
 
 enum DeepLink: Equatable {
     case tab(AppTab)
+    /// Settings is a sheet, not a tab; `tab/settings` still opens it.
+    case settings
     case device(DeviceTarget)
 }
 
@@ -21,6 +23,7 @@ final class DeepLinkRouter: ObservableObject {
         switch url.host?.lowercased() {
         case "tab":
             let name = url.pathComponents.dropFirst().first?.lowercased() ?? ""
+            if name == "settings" { return .settings }
             return AppTab.allCases.first { $0.rawValue.lowercased() == name }.map(DeepLink.tab)
         case "device":
             let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
@@ -44,11 +47,14 @@ final class DeepLinkRouter: ObservableObject {
         return nil
     }
 
-    func open(_ url: URL, devices: [DiscoveredDevice], isScanning: Bool) -> AppTab? {
+    func open(_ url: URL, devices: [DiscoveredDevice], isScanning: Bool) -> AppDestination? {
         guard let link = Self.parse(url) else { return nil }
         switch link {
         case .tab(let tab):
-            return tab
+            if tab == .devices { deviceLinkID = nil }
+            return .tab(tab)
+        case .settings:
+            return .settings
         case .device(let target):
             pendingTarget = nil
             if let hit = Self.match(target, in: devices) {
@@ -56,7 +62,7 @@ final class DeepLinkRouter: ObservableObject {
             } else if isScanning || devices.isEmpty {
                 pendingTarget = target
             }
-            return .devices
+            return .tab(.devices)
         }
     }
 
@@ -64,6 +70,12 @@ final class DeepLinkRouter: ObservableObject {
         guard let target = pendingTarget, let hit = Self.match(target, in: devices) else { return }
         pendingTarget = nil
         deviceLinkID = hit.id
+    }
+
+    /// Leaving Devices drops a link that has not opened yet, so it cannot open on a later visit.
+    func cancelLink() {
+        pendingTarget = nil
+        if deviceLinkID != nil { deviceLinkID = nil }
     }
 
     func scanFinished() {

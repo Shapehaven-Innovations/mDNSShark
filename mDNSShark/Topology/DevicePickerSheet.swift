@@ -56,7 +56,7 @@ struct DevicePickerSheet: View {
     }
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             VStack(spacing: 0) {
                 HStack {
                     Image(systemName: "magnifyingglass").foregroundColor(.secondary)
@@ -73,9 +73,8 @@ struct DevicePickerSheet: View {
                 if !pinnedIPsRaw.isEmpty {
                     HStack {
                         Spacer()
-                        Button("Clear All") { pinnedIPsRaw = "" }
-                            .foregroundColor(.red)
-                            .font(.subheadline)
+                        Button { pinnedIPsRaw = "" } label: { Text("Clear All").font(.subheadline).tapTarget() }
+                            .foregroundColor(AppColors.criticalText)
                     }
                     .padding(.horizontal)
                     .padding(.bottom, 6)
@@ -85,13 +84,15 @@ struct DevicePickerSheet: View {
                     Button { toggle(device.ipAddress) } label: {
                         HStack(spacing: 12) {
                             Image(systemName: device.shownIcon)
-                                .frame(width: 24)
+                                .font(.body)
+                                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                                .frame(width: 30)
                                 .foregroundColor(SecurityStatus.of(findings: findings.filter { $0.deviceID == device.id }, settled: device.probesSettled).color)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(device.shownName)
                                     .font(.subheadline.weight(.medium))
                                     .foregroundColor(.primary)
-                                Text("\(device.ipAddress) · \(device.shownType.label)")
+                                Text(device.shownName == device.ipAddress ? device.shownType.label : "\(device.ipAddress) · \(device.shownType.label)")
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                             }
@@ -99,8 +100,11 @@ struct DevicePickerSheet: View {
                             if pinnedIPs.contains(device.ipAddress) {
                                 Image(systemName: "checkmark.circle.fill")
                                     .foregroundColor(AppColors.secure)
+                                    .accessibilityLabel("Pinned")
                             }
                         }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }

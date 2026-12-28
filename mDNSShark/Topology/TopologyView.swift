@@ -92,32 +92,38 @@ struct TopologyView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
+                    TabBannerCards(tab: .topology)
                     if scanVM.devices.isEmpty && services.isEmpty {
-                        emptyState
+                        ScanEmptyState(symbol: "point.3.connected.trianglepath.dotted", title: "No devices yet",
+                                       text: "Scan to discover your network.")
+                            .padding(.top, 40)
                     } else {
                         CardView {
                             VStack(alignment: .leading, spacing: 0) {
                                 // Title - never covered by nodes
-                                HStack {
+                                AdaptiveRow(spacing: 8) {
                                     Label { Text("Network Topology") } icon: { WifiGlyph().frame(width: 20, height: 20) }
                                         .font(.headline)
-                                    Spacer()
-                                    Button { showingNetworks = true } label: {
-                                        Image(systemName: "info.circle")
-                                            .font(.title3)
-                                            .foregroundColor(AppColors.info)
+                                    Spacer(minLength: 0)
+                                    HStack(spacing: 8) {
+                                        Button { showingNetworks = true } label: {
+                                            Image(systemName: "info.circle")
+                                                .font(.title3)
+                                                .foregroundColor(AppColors.info)
+                                                .tapTarget()
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityLabel("Networks")
+                                        .accessibilityHint("Shows this phone's networks and the devices outside them")
+                                        Button { showingPicker = true } label: {
+                                            Image(systemName: "pin.circle")
+                                                .font(.title3)
+                                                .foregroundColor(AppColors.info)
+                                                .tapTarget()
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityLabel("Pin devices")
                                     }
-                                    .buttonStyle(.plain)
-                                    .frame(minWidth: 44, minHeight: 44)
-                                    .accessibilityLabel("Networks")
-                                    .accessibilityHint("Shows this phone's networks and the devices outside them")
-                                    Button { showingPicker = true } label: {
-                                        Image(systemName: "pin.circle")
-                                            .font(.title3)
-                                            .foregroundColor(AppColors.info)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel("Pin Devices")
                                 }
                                 .padding(.bottom, 10)
 
@@ -157,6 +163,9 @@ struct TopologyView: View {
                                         ForEach(nodes) { node in
                                             TopologyNodeView(node: node)
                                                 .transition(.opacity)
+                                                // Grown before scaling, so the drawn target is still 44 points.
+                                                .frame(minWidth: 44 / scale, minHeight: 44 / scale)
+                                                .contentShape(Rectangle())
                                                 .scaleEffect(scale)
                                                 .position(pixelPos(node.position))
                                                 .opacity(shown.contains(node.id) ? 1 : 0)
@@ -172,6 +181,8 @@ struct TopologyView: View {
 
                                         if let servicesPos {
                                             ServicesGroupNodeView(count: services.count)
+                                                .frame(minWidth: 44 / scale, minHeight: 44 / scale)
+                                                .contentShape(Rectangle())
                                                 .scaleEffect(scale)
                                                 .position(pixelPos(servicesPos))
                                                 .onTapGesture { showingServices = true }
@@ -188,10 +199,12 @@ struct TopologyView: View {
                                     // Nodes glide to their new slots when devices join or leave, instead of jumping.
                                     .animation(.snappy(duration: 0.3), value: nodes.map(\.id))
                                 }
-                                .frame(height: 280)
+                                .frame(height: 320)
+                                // The map is a fixed drawing; larger text would cover other nodes. Devices has the same facts at full size.
+                                .dynamicTypeSize(...DynamicTypeSize.xLarge)
 
                                 // Legend - never covered by nodes
-                                HStack(spacing: 14) {
+                                FlowLayout(spacing: 14) {
                                     ForEach(SecurityStatus.allCases, id: \.self) { legendDot($0.color, $0.label) }
                                 }
                                 .font(.caption)
@@ -210,14 +223,22 @@ struct TopologyView: View {
                 }
                 .padding(.top, 8)
             }
-            .navigationBarHidden(true)
+            .background(Color(.systemGroupedBackground))
+            .titleRow(.topology)
+            .onLinkArrival {
+                showingPicker = false
+                showingNetworks = false
+                showingServices = false
+            }
             .sheet(isPresented: $showingNetworks) {
                 NetworksSheet()
             }
             .sheet(isPresented: $showingServices) {
-                ScrollView {
-                    UnattachedServicesSection(services: scanVM.unattachedServices)
-                        .padding()
+                NavigationStack {
+                    List { UnattachedServicesSection(services: scanVM.unattachedServices) }
+                        .navigationTitle("Services")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showingServices = false } } }
                 }
             }
             // Keeps the pushed screen's fallback at the last live row, not the tap-time one, if a rescan has not re-found the device.
@@ -235,7 +256,7 @@ struct TopologyView: View {
     // MARK: - Filter chips
 
     private var filterChipBar: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     secChip(nil,             "All")
@@ -255,7 +276,7 @@ struct TopologyView: View {
 
     private func secChip(_ status: SecurityStatus?, _ label: String) -> some View {
         let active: Bool = status == nil ? securityFilters.isEmpty : securityFilters.contains(status!)
-        let color: Color = status?.color ?? AppColors.info
+        let color: Color = status?.badgeColor ?? AppColors.Badge.info
         return Button {
             if let s = status {
                 if securityFilters.contains(s) { securityFilters.remove(s) }
@@ -265,13 +286,15 @@ struct TopologyView: View {
             }
         } label: {
             Text(label)
-                .font(.caption.weight(.medium))
-                .padding(.horizontal, 10).padding(.vertical, 4)
-                .background(active ? color : Color(.secondarySystemBackground))
-                .foregroundColor(active ? .white : .secondary)
+                .font(.footnote.weight(.medium))
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(active ? color : Color(.tertiarySystemFill))
+                .foregroundColor(active ? .white : .primary)
                 .clipShape(Capsule())
+                .tapTarget()
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     /// Chips for the types present among the devices or currently filtered on, in declaration order.
@@ -291,13 +314,15 @@ struct TopologyView: View {
             }
         } label: {
             Text(label)
-                .font(.caption.weight(.medium))
-                .padding(.horizontal, 10).padding(.vertical, 4)
-                .background(active ? AppColors.info : Color(.secondarySystemBackground))
-                .foregroundColor(active ? .white : .secondary)
+                .font(.footnote.weight(.medium))
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(active ? AppColors.Badge.info : Color(.tertiarySystemFill))
+                .foregroundColor(active ? .white : .primary)
                 .clipShape(Capsule())
+                .tapTarget()
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     // MARK: - Helpers
@@ -327,15 +352,6 @@ struct TopologyView: View {
         var copy = d
         copy.securityFindings = findings.filter { $0.deviceID == d.id }
         return copy
-    }
-
-    private var emptyState: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "point.3.connected.trianglepath.dotted")
-                .font(.system(size: 48)).foregroundColor(.secondary)
-            Text("No devices yet. Tap Scan to discover your network.")
-                .foregroundColor(.secondary).multilineTextAlignment(.center)
-        }.padding(40)
     }
 
     private func legendDot(_ color: Color, _ label: String) -> some View {

@@ -53,7 +53,9 @@ enum OSAdvisoryRule {
     /// Everything the Security row and its Details sheet show.
     struct Advisory: Equatable {
         let title: String
-        let subtitle: String
+        /// What the row asks for: "Update in Settings" or "Tap to read more".
+        let action: String
+        var subtitle: String { "\(OSAdvisoryRule.cveID) · \(action)" }
         /// Nil when there is no update to install.
         let path: String?
         let details: String
@@ -76,7 +78,7 @@ enum OSAdvisoryRule {
         } else {
             title = "Update \(system)"
         }
-        let subtitle = "\(cveID) · " + (hasNoFix ? "Tap to read more" : "Update in Settings")
+        let action = hasNoFix ? "Tap to read more" : "Update in Settings"
         let fixedIn = isPad
             ? "iPadOS 17.7.12, 18.7.13, 26.7.5 and 27.3.1, depending on the model."
             : "iOS 18.7.13 (iPhone XS, XS Max and XR) and iOS 27.3.1 (iPhone 11 and later)."
@@ -98,6 +100,6 @@ enum OSAdvisoryRule {
             cveID: cveID,
             referenceURL: referenceURL
         )
-        return Advisory(title: title, subtitle: subtitle, path: hasNoFix ? nil : updatePath, details: details, finding: finding)
+        return Advisory(title: title, action: action, path: hasNoFix ? nil : updatePath, details: details, finding: finding)
     }
 }

@@ -1,0 +1,86 @@
+import Testing
+import Foundation
+@testable import mDNSShark
+
+@Suite("Device row")
+struct DeviceRowModelTests {
+    private func model(_ device: DiscoveredDevice, findings: Int = 0, own: Bool = false) -> DeviceRowModel {
+        let list = (0..<findings).map { n in
+            SecurityFinding(deviceID: device.id, deviceName: "x", deviceIcon: "x", severity: .warning, title: "\(n)",
+                            description: "", recommendation: "", source: .portRule)
+        }
+        return DeviceRowModel(device: device, findings: list, isOwnPhone: own)
+    }
+
+    private var nas: DiscoveredDevice {
+        DiscoveredDevice(hostname: "nas.local", ipAddress: "192.168.1.30", macAddress: "00:11:32:5c:9a:04", manufacturer: "Synology",
+                         bonjourServices: [BonjourService(serviceType: "_ipp._tcp", serviceName: "x", port: 631)], probesSettled: true)
+    }
+
+    @Test("title is the saved name, then the host name, then the address") func title() {
+        var record = LANSaved(record: LANRecord(userName: "Office", firstSeen: Date(), lastSeen: Date()))
+        record.byAddress = false
+        var device = nas
+        #expect(model(device).title == "nas.local")
+        device.saved = record
+        #expect(model(device).title == "Office")
+        #expect(model(DiscoveredDevice(hostname: "192.168.1.9", ipAddress: "192.168.1.9")).title == "192.168.1.9")
+    }
+
+    @Test("second line is address, maker and type") func detail() {
+        #expect(model(nas).detail == "192.168.1.30 · Synology printer")
+        var plain = DiscoveredDevice(hostname: "a", ipAddress: "192.168.1.9")
+        #expect(model(plain).detail == "192.168.1.9")
+        plain.hostname = "192.168.1.9"
+        #expect(model(plain).detail == nil)
+    }
+
+    @Test("the MAC line is the literal address, or says why there is none") func mac() {
+        #expect(model(nas).mac == "00:11:32:5c:9a:04")
+        let bare = DiscoveredDevice(hostname: "a", ipAddress: "192.168.1.9")
+        #expect(model(bare).mac == "MAC unknown")
+        #expect(model(bare, own: true).mac == "MAC not readable by iOS")
+    }
+
+    @Test("the badge counts findings and never calls an unchecked device clean") func badge() {
+        #expect(model(nas).badge == "No findings")
+        #expect(model(nas, findings: 1).badge == "1 finding")
+        #expect(model(nas, findings: 2).badge == "2 findings")
+        #expect(model(nas, findings: 2).status == .warning)
+        var pending = nas
+        pending.probesSettled = false
+        #expect(model(pending).badge == "Pending")
+    }
+
+    @Test("marks that change how a row is read stay on it") func marks() {
+        var device = nas
+        #expect(model(device).marks.isEmpty)
+        device.isOnLocalSubnet = false
+        device.paymentVendorSkip = PaymentVendorSkip(vendor: "Verifone", inferred: false, sentARPTrigger: false)
+        #expect(model(device).marks.map(\.text) == ["Other network", "Payment terminal"])
+    }
+}
+
+@Suite("Network line")
+struct NetworkLineTests {
+    @Test("network, device count and status counts") func full() {
+        let line = NetworkLine(cidr: "192.168.1.0/24", total: 14, counts: [.secure: 11, .warning: 3], isScanning: false)
+        #expect(line.network == "192.168.1.0/24 · 14 devices")
+        #expect(line.statuses.map(\.text) == ["11 secure", "3 warning"])
+        #expect(line.activity == nil)
+        #expect(line.accessibilityLabel == "192.168.1.0/24 · 14 devices, 11 secure, 3 warning")
+    }
+    @Test("a running scan replaces the counts") func scanning() {
+        let line = NetworkLine(cidr: "192.168.1.0/24", total: 1, counts: [.secure: 1], isScanning: true)
+        #expect(line.network == "192.168.1.0/24 · 1 device")
+        #expect(line.statuses.isEmpty)
+        #expect(line.activity == "Scanning…")
+    }
+    @Test("an unknown subnet is left out") func unknownSubnet() {
+        #expect(NetworkLine(cidr: "Unknown", total: 0, counts: [:], isScanning: false).network == "0 devices")
+    }
+    @Test("devices still being checked are counted as pending") func pending() {
+        let line = NetworkLine(cidr: "10.0.0.0/24", total: 3, counts: [.pending: 2, .secure: 1], isScanning: false)
+        #expect(line.statuses.map(\.text) == ["1 secure", "2 pending"])
+    }
+}

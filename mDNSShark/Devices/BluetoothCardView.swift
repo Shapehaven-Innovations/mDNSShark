@@ -109,7 +109,7 @@ struct BluetoothCardView: View {
                     Text("Read device info")
                 }
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.bordered).controlSize(.large)
             .disabled(p.readState == .reading)
             .accessibilityHint("Asks before connecting once to read Device Information, Battery and one heart rate measurement")
             if case .failed(let error) = p.readState {

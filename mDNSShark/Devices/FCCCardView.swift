@@ -26,10 +26,14 @@ struct FCCCardView: View {
                 header
                 if let fccID { saved(fccID) } else { empty }
                 if let disabledReason { caption(disabledReason) }
-                if let errorMessage { Text(errorMessage).font(.caption).foregroundStyle(AppColors.critical) }
+                if let errorMessage { Text(errorMessage).font(.caption).foregroundStyle(AppColors.criticalText) }
             }
         }
         .contextMenu { if fccID != nil, disabledReason == nil { editButtons } }
+        .onLinkArrival {
+            sheet = nil
+            filing = nil
+        }
         .sheet(item: $sheet) { which in
             switch which {
             case .edit: FCCEntryView(current: fccID ?? "", currentIsModule: isModule, onSave: onSave)

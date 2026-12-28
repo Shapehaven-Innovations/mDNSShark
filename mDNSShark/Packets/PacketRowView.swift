@@ -5,49 +5,33 @@ struct PacketRowView: View {
     let packet: PacketModel
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            // Verbatim avoids locale grouping ("#17,202") that wrapped in the narrow column.
-            Text(verbatim: packet.frameLabel)
-                .font(.caption.monospacedDigit()).foregroundColor(.secondary)
-                .lineLimit(1).minimumScaleFactor(0.8)
-                .frame(width: 52, alignment: .trailing)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("\(packet.sourceIP) → \(packet.destinationIP)")
-                        .font(.subheadline.weight(.semibold)).lineLimit(1)
-                    Spacer()
-                    HStack(spacing: 4) {
-                        AppBadge(text: packet.protocolName,
-                                 color: AppColors.PacketProtocol.color(for: packet.protocolName))
-                        if packet.isDecryptedRequest {
-                            Text("decrypted")
-                                .font(.caption2)
-                                .padding(.horizontal, 4).padding(.vertical, 2)
-                                .background(Color.green.opacity(0.12))
-                                .foregroundColor(.green)
-                                .cornerRadius(4)
-                        }
-                        if packet.isReconstructed && !packet.isDecryptedRequest {
-                            Text("reconstructed")
-                                .font(.caption2)
-                                .padding(.horizontal, 4).padding(.vertical, 2)
-                                .background(Color.orange.opacity(0.12))
-                                .foregroundColor(.orange)
-                                .cornerRadius(4)
-                        }
-                    }
-                }
-                HStack {
-                    Text(packet.formattedTimestamp)
-                        .font(.caption.monospacedDigit()).foregroundColor(.secondary)
-                    Spacer()
-                    Text("\(packet.length) bytes").font(.caption).foregroundColor(.secondary)
-                }
-                if !packet.info.isEmpty {
-                    Text(packet.info).font(.caption).foregroundColor(.secondary).lineLimit(1)
+        VStack(alignment: .leading, spacing: 4) {
+            FlowLayout(spacing: 6) {
+                // Verbatim avoids locale grouping ("#17,202").
+                Text(verbatim: packet.frameLabel).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                AppBadge(text: packet.protocolName, color: AppColors.PacketProtocol.color(for: packet.protocolName))
+                if packet.isDecryptedRequest {
+                    tag("decrypted", AppColors.secureText)
+                } else if packet.isReconstructed {
+                    tag("reconstructed", AppColors.warningText)
                 }
             }
+            Text(verbatim: "\(packet.sourceIP) → \(packet.destinationIP)").font(.subheadline.weight(.semibold))
+            Text(verbatim: "\(packet.formattedTimestamp) · \(packet.length) bytes")
+                .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+            if !packet.info.isEmpty {
+                Text(verbatim: packet.info).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+            }
         }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16).padding(.vertical, 10)
+        .contentShape(Rectangle())
+    }
+
+    private func tag(_ text: String, _ color: Color) -> some View {
+        Text(text).font(.caption2.weight(.semibold)).foregroundStyle(color)
+            .padding(.horizontal, 6).padding(.vertical, 4)
+            .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
     }
 }

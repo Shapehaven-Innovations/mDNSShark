@@ -10,7 +10,6 @@ enum AppTab: String, CaseIterable {
     case security = "Security"
     case packets  = "Packets"
     case analysis = "Analysis"
-    case settings = "Settings"
 
     var icon: String {
         switch self {
@@ -19,16 +18,56 @@ enum AppTab: String, CaseIterable {
         case .security: return "shield"
         case .packets:  return "waveform"
         case .analysis: return "chart.bar"
-        case .settings: return "gearshape.fill"
+        }
+    }
+}
+
+/// Where a link lands: a tab, or the Settings sheet.
+enum AppDestination: Equatable {
+    case tab(AppTab)
+    case settings
+}
+
+/// The selected tab, the Settings sheet, and a link count for each tab.
+struct TabNavigation: Equatable {
+    var selected: AppTab = .topology
+    var showSettings = false
+    private var linkCounts: [AppTab: Int] = [:]
+
+    init(selected: AppTab = .topology, showSettings: Bool = false) {
+        self.selected = selected
+        self.showSettings = showSettings
+    }
+
+    /// A new value tells the tab to close its open sheets and pushed screens.
+    func linkCount(_ tab: AppTab) -> Int { linkCounts[tab, default: 0] }
+
+    /// Follows a link. The tab it leaves and the one it opens are both cleared, so nothing covers the target.
+    /// Taps on the tab bar set `selected` directly and reset nothing.
+    mutating func go(to destination: AppDestination) {
+        switch destination {
+        case .settings:
+            guard !showSettings else { return }
+            linkCounts[selected, default: 0] += 1
+            showSettings = true
+        case .tab(let tab):
+            showSettings = false
+            if tab != selected { linkCounts[selected, default: 0] += 1 }
+            linkCounts[tab, default: 0] += 1
+            selected = tab
         }
     }
 }
 
 @MainActor
 final class AppCoordinator: ObservableObject {
-    @Published var selectedTab: AppTab = .topology
-    /// Set by `showDevices(filter:)`; the Devices tab consumes it.
-    @Published var devicesFilterRequest: DevicesFilter?
+    @Published var navigation = TabNavigation() {
+        didSet { if navigation.selected != .devices { deepLinkRouter.cancelLink() } }
+    }
+    /// The first-launch note, shown on Devices until it is closed.
+    @Published var showsOnboarding = false
+    /// Why the last TLS session dropped, in plain words; empty when there is nothing to show.
+    @Published var tlsError = ""
 
     let networkScanViewModel: NetworkScanViewModel
     let securityViewModel: SecurityViewModel
@@ -74,21 +113,14 @@ final class AppCoordinator: ObservableObject {
             bluetooth: bluetoothViewModel.widgetUpdate())
     }
 
-    func showDevices(filter: DevicesFilter) {
-        devicesFilterRequest = filter
-        selectedTab = .devices
-    }
-
     /// The header Scan is the LAN scan only; Bluetooth scans only from its own button in Devices.
     func startHeaderScan() {
         networkScanViewModel.startScan()
     }
 
-    var isAnyScanRunning: Bool { networkScanViewModel.isScanning || bluetoothViewModel.isScanning }
-
     func open(_ url: URL) {
-        if let tab = deepLinkRouter.open(url, devices: networkScanViewModel.devices, isScanning: networkScanViewModel.isScanning) {
-            selectedTab = tab
+        if let destination = deepLinkRouter.open(url, devices: networkScanViewModel.devices, isScanning: networkScanViewModel.isScanning) {
+            navigation.go(to: destination)
         }
     }
 

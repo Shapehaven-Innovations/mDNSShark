@@ -7,8 +7,9 @@ import StoreKit
 struct SettingsView: View {
     @EnvironmentObject var securityVM: SecurityViewModel
     @EnvironmentObject var bluetoothVM: BluetoothViewModel
-    // The coordinator publishes only the tab and the Devices filter request, so reading scan and capture state through it adds no scan or packet re-renders.
+    // The coordinator publishes only navigation and banner state, so reading scan and capture state through it adds no scan or packet re-renders.
     @EnvironmentObject private var coordinator: AppCoordinator
+    @Environment(\.dismiss) private var dismiss
     @StateObject private var purchase = PurchaseManager.shared
     @State private var showManageSubscriptions = false
 
@@ -26,6 +27,7 @@ struct SettingsView: View {
     // on the same view: that pattern flashes and auto-dismisses the first presentation
     // on iOS (SwiftUI only reliably tracks one presentation per view identity).
     @State private var activeSheet: TLSSheet?
+    @State private var pendingCertExport: URL?
     @AppStorage("hasSeenTLSWarning") private var hasSeenTLSWarning = false
 
     // LAN devices
@@ -46,7 +48,7 @@ struct SettingsView: View {
     @State private var includeAllNetworks: Bool = SharedSettings.includeAllNetworksInCapture
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             List {
                 tlsSection
                 bypassListSection
@@ -58,7 +60,10 @@ struct SettingsView: View {
             }
             .listStyle(.insetGrouped)
             .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
             // Presentation modifiers (.sheet/.alert) must live on the List, not on a
             // Section inside it: List's row machinery (_VariadicView) enumerates a
             // Section's children and reapplies ambient modifiers to each one, so a
@@ -66,7 +71,7 @@ struct SettingsView: View {
             // row simultaneously. Only the first succeeds; the rest fail with "already
             // presenting" and SwiftUI's recovery resets the bound item back to nil,
             // which reads as the sheet flashing up then immediately back down.
-            .sheet(item: $activeSheet) { sheet in
+            .sheet(item: $activeSheet, onDismiss: shareGeneratedCert) { sheet in
                 switch sheet {
                 case .importPicker: importPickerSheet
                 case .pastePEM:     pastePEMSheet
@@ -204,12 +209,14 @@ struct SettingsView: View {
     private var seePlansRow: some View {
         Button { activeSheet = .paywall } label: {
             HStack {
-                Text("See plans")
-                Spacer()
-                if let billed = purchase.cheapestPlanBilledText {
-                    Text("from \(billed)")
-                        .font(.footnote)
-                        .foregroundColor(.secondary)
+                AdaptiveRow(spacing: 8) {
+                    Text("See plans")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let billed = purchase.cheapestPlanBilledText {
+                        Text("from \(billed)")
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                    }
                 }
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
@@ -238,7 +245,7 @@ struct SettingsView: View {
             if let status = accessStatusText {
                 Text(status)
                     .font(.caption)
-                    .foregroundColor(purchase.subscriptionState == .billingRetry ? AppColors.warning : .secondary)
+                    .foregroundColor(purchase.subscriptionState == .billingRetry ? AppColors.warningText : .secondary)
             }
             if purchase.subscriptionState != .none {
                 Button("Manage Subscription") { showManageSubscriptions = true }
@@ -336,6 +343,13 @@ struct SettingsView: View {
         }
     }
 
+    /// Runs once the Generate CA sheet has closed, because a share sheet cannot open on one that is closing.
+    private func shareGeneratedCert() {
+        guard let url = pendingCertExport else { return }
+        pendingCertExport = nil
+        SharePresenter.share([url])
+    }
+
     // MARK: - Import logic
 
     private func handleImport(data: Data, ext: String, password: String = "") throws {
@@ -429,12 +443,7 @@ struct SettingsView: View {
         hasSeenTLSWarning = false
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("mDNSShark-CA.cer")
         try certDER.write(to: url)
-        DispatchQueue.main.async {
-            guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-                  let root = scene.windows.first?.rootViewController else { return }
-            let ac = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-            root.present(ac, animated: true)
-        }
+        pendingCertExport = url
     }
 
     // MARK: - TLS Bypass List
@@ -449,7 +458,10 @@ struct SettingsView: View {
                 Button { addBypassDomain() } label: {
                     Image(systemName: "plus.circle.fill")
                         .foregroundColor(AppColors.info)
+                        .tapTarget()
                 }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Add domain")
                 .disabled(newBypassDomain.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             ForEach(bypassList, id: \.self) { domain in
@@ -479,18 +491,16 @@ struct SettingsView: View {
 
     private var dnsSection: some View {
         Section {
-            HStack {
-                Text("Primary")
-                Spacer()
+            AdaptiveRow {
+                Text("Primary").fixedSize()
                 TextField("8.8.8.8", text: $dnsPrimary)
                     .keyboardType(.numbersAndPunctuation)
                     .multilineTextAlignment(.trailing)
                     .onChange(of: dnsPrimary) { _, newValue in SharedSettings.dnsPrimary = newValue }
             }
             dnsChips(for: $dnsPrimary) { SharedSettings.dnsPrimary = $0 }
-            HStack {
-                Text("Secondary")
-                Spacer()
+            AdaptiveRow {
+                Text("Secondary").fixedSize()
                 TextField("8.8.4.4", text: $dnsSecondary)
                     .keyboardType(.numbersAndPunctuation)
                     .multilineTextAlignment(.trailing)
@@ -512,10 +522,11 @@ struct SettingsView: View {
                 ForEach(dnsSuggestions, id: \.label) { s in
                     Button { field.wrappedValue = s.value; save(s.value) } label: {
                         Text(s.label)
-                            .font(.caption)
-                            .padding(.horizontal, 10).padding(.vertical, 5)
-                            .background(Color(.tertiarySystemBackground))
+                            .font(.footnote)
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(Color(.tertiarySystemFill))
                             .clipShape(Capsule())
+                            .tapTarget()
                     }
                     .buttonStyle(.borderless)
                 }
@@ -533,7 +544,7 @@ struct SettingsView: View {
 
     private var captureFiltersSection: some View {
         Section("Capture") {
-            FlowLayout(spacing: 8) {
+            FlowLayout(spacing: 4) {
                 ForEach(SharedSettings.allProtocols.sorted(), id: \.self) { proto in
                     let on = activeFilters.contains(proto)
                     Button {
@@ -543,9 +554,10 @@ struct SettingsView: View {
                         Text(proto)
                             .font(.subheadline)
                             .padding(.horizontal, 14).padding(.vertical, 7)
-                            .background(on ? AppColors.info : Color(.tertiarySystemFill))
+                            .background(on ? AppColors.Badge.info : Color(.tertiarySystemFill))
                             .foregroundColor(on ? .white : .primary)
                             .clipShape(Capsule())
+                            .tapTarget()
                     }
                     .buttonStyle(.borderless)
                     .accessibilityAddTraits(on ? .isSelected : [])
@@ -665,7 +677,7 @@ private struct PastePEMSheet: View {
     @State private var password = ""
     let onDone: (String, String) -> Void
     var body: some View {
-        NavigationView {
+        NavigationStack {
             Form {
                 Section("PEM / P12 Data") {
                     TextEditor(text: $text)
@@ -693,21 +705,23 @@ private struct PastePEMSheet: View {
 private struct GenerateCASheet: View {
     let onDone: (Bool) -> Void
     var body: some View {
-        NavigationView {
-            VStack(spacing: 20) {
-                Image(systemName: "key.fill")
-                    .font(.largeTitle)
-                    .foregroundColor(AppColors.info)
-                Text("Generate CA Certificate").font(.headline)
-                Text("This creates a new Certificate Authority key pair and exports the public certificate for you to install as a trusted root.\n\nSee the README for installation steps.")
-                    .font(.body)
-                    .multilineTextAlignment(.center)
-                    .padding()
-                Button("Generate & Export") { onDone(true) }
-                    .buttonStyle(.borderedProminent)
-                Button("Cancel", role: .cancel) { onDone(false) }
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 20) {
+                    Image(systemName: "key.fill")
+                        .font(.largeTitle)
+                        .foregroundColor(AppColors.info)
+                    Text("Generate CA Certificate").font(.headline)
+                    Text("This creates a new Certificate Authority key pair and exports the public certificate for you to install as a trusted root.\n\nSee the README for installation steps.")
+                        .font(.body)
+                        .multilineTextAlignment(.center)
+                        .padding()
+                    Button("Generate & Export") { onDone(true) }
+                        .buttonStyle(.borderedProminent).controlSize(.large)
+                    Button("Cancel", role: .cancel) { onDone(false) }.controlSize(.large)
+                }
+                .padding()
             }
-            .padding()
             .navigationTitle("Generate CA")
             .navigationBarTitleDisplayMode(.inline)
         }
