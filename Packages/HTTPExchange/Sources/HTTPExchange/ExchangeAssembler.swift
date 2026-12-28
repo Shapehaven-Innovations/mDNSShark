@@ -219,16 +219,19 @@ public final class ExchangeAssembler {
     }
 
     private func endResponse(at time: Date, closedCleanly: Bool, note: ProtocolNote?) {
-        let partial = responseParser.finish(closedCleanly: closedCleanly)
-        let isFinal = partial?.status.map { $0 >= 200 || $0 == 101 } ?? false
-        guard isFinal || note != nil else { return }
+        // An unfinished interim response adds nothing, so only a final one is kept.
+        var final: HTTPMessageRecord?
+        if let partial = responseParser.finish(closedCleanly: closedCleanly), let status = partial.status, status >= 200 {
+            final = partial
+        }
+        guard final != nil || note != nil else { return }
         if open.isEmpty {
             openExchange(at: time)
             open[0].record.protocolNote = .notHTTP1
         }
-        if isFinal, let partial {
-            open[0].record.response = partial
-            if partial.complete { open[0].record.timing.responseEndAt = time }
+        if let final {
+            open[0].record.response = final
+            if final.complete { open[0].record.timing.responseEndAt = time }
         }
         if let note { open[0].record.protocolNote = note }
     }

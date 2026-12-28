@@ -6,6 +6,22 @@ public enum StartLine: Codable, Sendable, Equatable {
     /// `version` is the literal text, for example "HTTP/1.1".
     case request(method: String, target: String, version: String)
     case response(status: Int, reason: String, version: String)
+
+    // Never inlined: the Swift 6.3.3 optimizer crashes ("Found ownership error") when these are inlined into optional chains.
+    @inline(never) var method: String? {
+        if case .request(let method, _, _) = self { return method }
+        return nil
+    }
+
+    @inline(never) var target: String? {
+        if case .request(_, let target, _) = self { return target }
+        return nil
+    }
+
+    @inline(never) var status: Int? {
+        if case .response(let status, _, _) = self { return status }
+        return nil
+    }
 }
 
 public struct HTTPHeaderField: Codable, Sendable, Equatable {
@@ -38,20 +54,11 @@ public struct HTTPMessageRecord: Codable, Sendable, Equatable {
         self.complete = complete
     }
 
-    public var method: String? {
-        if case .request(let method, _, _) = startLine { return method }
-        return nil
-    }
+    public var method: String? { startLine.method }
 
-    public var target: String? {
-        if case .request(_, let target, _) = startLine { return target }
-        return nil
-    }
+    public var target: String? { startLine.target }
 
-    public var status: Int? {
-        if case .response(let status, _, _) = startLine { return status }
-        return nil
-    }
+    public var status: Int? { startLine.status }
 
     /// The first value for a header name, compared without case.
     public func headerValue(_ name: String) -> String? {
