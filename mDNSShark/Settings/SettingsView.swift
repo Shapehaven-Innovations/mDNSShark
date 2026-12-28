@@ -48,7 +48,7 @@ struct SettingsView: View {
     @State private var includeAllNetworks: Bool = SharedSettings.includeAllNetworksInCapture
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             List {
                 tlsSection
                 bypassListSection
@@ -456,7 +456,10 @@ struct SettingsView: View {
                 Button { addBypassDomain() } label: {
                     Image(systemName: "plus.circle.fill")
                         .foregroundColor(AppColors.info)
+                        .tapTarget()
                 }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Add domain")
                 .disabled(newBypassDomain.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             ForEach(bypassList, id: \.self) { domain in
@@ -486,18 +489,16 @@ struct SettingsView: View {
 
     private var dnsSection: some View {
         Section {
-            HStack {
-                Text("Primary")
-                Spacer()
+            AdaptiveRow {
+                Text("Primary").fixedSize()
                 TextField("8.8.8.8", text: $dnsPrimary)
                     .keyboardType(.numbersAndPunctuation)
                     .multilineTextAlignment(.trailing)
                     .onChange(of: dnsPrimary) { _, newValue in SharedSettings.dnsPrimary = newValue }
             }
             dnsChips(for: $dnsPrimary) { SharedSettings.dnsPrimary = $0 }
-            HStack {
-                Text("Secondary")
-                Spacer()
+            AdaptiveRow {
+                Text("Secondary").fixedSize()
                 TextField("8.8.4.4", text: $dnsSecondary)
                     .keyboardType(.numbersAndPunctuation)
                     .multilineTextAlignment(.trailing)
@@ -519,10 +520,11 @@ struct SettingsView: View {
                 ForEach(dnsSuggestions, id: \.label) { s in
                     Button { field.wrappedValue = s.value; save(s.value) } label: {
                         Text(s.label)
-                            .font(.caption)
-                            .padding(.horizontal, 10).padding(.vertical, 5)
-                            .background(Color(.tertiarySystemBackground))
+                            .font(.footnote)
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(Color(.tertiarySystemFill))
                             .clipShape(Capsule())
+                            .tapTarget()
                     }
                     .buttonStyle(.borderless)
                 }
@@ -540,7 +542,7 @@ struct SettingsView: View {
 
     private var captureFiltersSection: some View {
         Section("Capture") {
-            FlowLayout(spacing: 8) {
+            FlowLayout(spacing: 4) {
                 ForEach(SharedSettings.allProtocols.sorted(), id: \.self) { proto in
                     let on = activeFilters.contains(proto)
                     Button {
@@ -550,9 +552,10 @@ struct SettingsView: View {
                         Text(proto)
                             .font(.subheadline)
                             .padding(.horizontal, 14).padding(.vertical, 7)
-                            .background(on ? AppColors.info : Color(.tertiarySystemFill))
+                            .background(on ? AppColors.Badge.info : Color(.tertiarySystemFill))
                             .foregroundColor(on ? .white : .primary)
                             .clipShape(Capsule())
+                            .tapTarget()
                     }
                     .buttonStyle(.borderless)
                     .accessibilityAddTraits(on ? .isSelected : [])
@@ -672,7 +675,7 @@ private struct PastePEMSheet: View {
     @State private var password = ""
     let onDone: (String, String) -> Void
     var body: some View {
-        NavigationView {
+        NavigationStack {
             Form {
                 Section("PEM / P12 Data") {
                     TextEditor(text: $text)
@@ -700,21 +703,23 @@ private struct PastePEMSheet: View {
 private struct GenerateCASheet: View {
     let onDone: (Bool) -> Void
     var body: some View {
-        NavigationView {
-            VStack(spacing: 20) {
-                Image(systemName: "key.fill")
-                    .font(.largeTitle)
-                    .foregroundColor(AppColors.info)
-                Text("Generate CA Certificate").font(.headline)
-                Text("This creates a new Certificate Authority key pair and exports the public certificate for you to install as a trusted root.\n\nSee the README for installation steps.")
-                    .font(.body)
-                    .multilineTextAlignment(.center)
-                    .padding()
-                Button("Generate & Export") { onDone(true) }
-                    .buttonStyle(.borderedProminent)
-                Button("Cancel", role: .cancel) { onDone(false) }
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 20) {
+                    Image(systemName: "key.fill")
+                        .font(.largeTitle)
+                        .foregroundColor(AppColors.info)
+                    Text("Generate CA Certificate").font(.headline)
+                    Text("This creates a new Certificate Authority key pair and exports the public certificate for you to install as a trusted root.\n\nSee the README for installation steps.")
+                        .font(.body)
+                        .multilineTextAlignment(.center)
+                        .padding()
+                    Button("Generate & Export") { onDone(true) }
+                        .buttonStyle(.borderedProminent).controlSize(.large)
+                    Button("Cancel", role: .cancel) { onDone(false) }.controlSize(.large)
+                }
+                .padding()
             }
-            .padding()
             .navigationTitle("Generate CA")
             .navigationBarTitleDisplayMode(.inline)
         }

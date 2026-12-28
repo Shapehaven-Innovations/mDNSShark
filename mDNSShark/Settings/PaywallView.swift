@@ -76,9 +76,10 @@ struct PaywallView: View {
                     .font(.title2)
                     .symbolRenderingMode(.hierarchical)
                     .foregroundColor(.secondary)
+                    .tapTarget()
             }
             .accessibilityLabel("Close")
-            .padding(12)
+            .padding(4)
         }
         .presentationDragIndicator(.visible)
         .onAppear { ReviewAskGuard.shared.notePaywallShown() }
