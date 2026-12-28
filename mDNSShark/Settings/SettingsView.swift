@@ -209,12 +209,14 @@ struct SettingsView: View {
     private var seePlansRow: some View {
         Button { activeSheet = .paywall } label: {
             HStack {
-                Text("See plans")
-                Spacer()
-                if let billed = purchase.cheapestPlanBilledText {
-                    Text("from \(billed)")
-                        .font(.footnote)
-                        .foregroundColor(.secondary)
+                AdaptiveRow(spacing: 8) {
+                    Text("See plans")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let billed = purchase.cheapestPlanBilledText {
+                        Text("from \(billed)")
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                    }
                 }
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))

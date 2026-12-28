@@ -30,6 +30,10 @@ struct FCCCardView: View {
             }
         }
         .contextMenu { if fccID != nil, disabledReason == nil { editButtons } }
+        .onLinkArrival {
+            sheet = nil
+            filing = nil
+        }
         .sheet(item: $sheet) { which in
             switch which {
             case .edit: FCCEntryView(current: fccID ?? "", currentIsModule: isModule, onSave: onSave)

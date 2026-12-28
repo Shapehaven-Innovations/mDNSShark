@@ -225,6 +225,11 @@ struct TopologyView: View {
             }
             .background(Color(.systemGroupedBackground))
             .titleRow(.topology)
+            .onLinkArrival {
+                showingPicker = false
+                showingNetworks = false
+                showingServices = false
+            }
             .sheet(isPresented: $showingNetworks) {
                 NetworksSheet()
             }

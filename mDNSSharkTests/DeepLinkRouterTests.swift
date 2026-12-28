@@ -96,26 +96,26 @@ struct TabNavigationTests {
         #expect(nav.selected == .packets)
         #expect(nav.showSettings)
     }
-    @Test("a link to another tab rebuilds both tabs, so no open sheet or pushed screen covers it") func linkRebuildsBothTabs() {
+    @Test("a link to another tab clears both tabs, so no open sheet or pushed screen covers it") func linkClearsBothTabs() {
         var nav = TabNavigation(selected: .topology)
         nav.go(to: .tab(.devices))
-        #expect(nav.generation(.topology) == 1)
-        #expect(nav.generation(.devices) == 1)
-        #expect(nav.generation(.security) == 0)
+        #expect(nav.linkCount(.topology) == 1)
+        #expect(nav.linkCount(.devices) == 1)
+        #expect(nav.linkCount(.security) == 0)
     }
-    @Test("a link to the open tab rebuilds it once, so an open sheet closes") func sameTabLinkClosesItsSheet() {
+    @Test("a link to the open tab clears it once, so an open sheet closes") func sameTabLinkClosesItsSheet() {
         var nav = TabNavigation(selected: .devices)
         nav.go(to: .tab(.devices))
         #expect(nav.selected == .devices)
-        #expect(nav.generation(.devices) == 1)
-        #expect(nav.generation(.topology) == 0)
+        #expect(nav.linkCount(.devices) == 1)
+        #expect(nav.linkCount(.topology) == 0)
     }
-    @Test("the settings link rebuilds only the open tab, so its sheet makes room for Settings") func settingsLinkClosesTheTabSheet() {
+    @Test("the settings link clears only the open tab, so its sheet makes room for Settings") func settingsLinkClosesTheTabSheet() {
         var nav = TabNavigation(selected: .packets)
         nav.go(to: .settings)
         #expect(nav.showSettings)
-        #expect(nav.generation(.packets) == 1)
-        #expect(nav.generation(.devices) == 0)
+        #expect(nav.linkCount(.packets) == 1)
+        #expect(nav.linkCount(.devices) == 0)
     }
     @Test("the settings link with Settings already open changes nothing") func settingsLinkWhileOpen() {
         let open = TabNavigation(selected: .packets, showSettings: true)
@@ -127,7 +127,7 @@ struct TabNavigationTests {
         var nav = TabNavigation(selected: .devices)
         nav.selected = .devices
         nav.selected = .security
-        for tab in AppTab.allCases { #expect(nav.generation(tab) == 0) }
+        for tab in AppTab.allCases { #expect(nav.linkCount(tab) == 0) }
     }
 }
 

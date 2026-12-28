@@ -13,7 +13,9 @@ struct LANSavedRowView: View {
     var body: some View {
         HStack(spacing: 12) {
             // Only the icon dims, so the text keeps full contrast.
-            Image(systemName: record.offlineIcon).font(.title2).foregroundColor(AppColors.info).frame(width: 32)
+            Image(systemName: record.offlineIcon).font(.title2).foregroundColor(AppColors.info)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .frame(width: 36)
                 .opacity(Self.dimmedIconOpacity)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {

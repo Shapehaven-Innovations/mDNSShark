@@ -5,6 +5,7 @@ import DeviceFingerprint
 /// One live Bluetooth peripheral in the Devices list.
 /// `now` comes from the list's single TimelineView: a TimelineView inside every List cell kept the main thread busy, so the list could not scroll.
 struct BLEPeripheralRowView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let peripheral: BLEPeripheral
     let now: Date
     /// Nil for a row that is already saved.
@@ -13,22 +14,24 @@ struct BLEPeripheralRowView: View {
     var body: some View {
         let dim = peripheral.lifecycle(now: now) == .dim
         HStack(spacing: 12) {
-            // Only the icon dims, so the text keeps full contrast.
-            Image(systemName: peripheral.icon).font(.title3).foregroundColor(AppColors.info).frame(width: 28)
-                .opacity(dim ? Self.dimmedIconOpacity : 1)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(peripheral.displayName).font(.body.weight(.semibold))
-                    Image(systemName: BluetoothSymbol.name).font(.caption).foregroundColor(AppColors.info)
-                        .accessibilityLabel("Bluetooth")
+            AdaptiveRow(spacing: 12) {
+                // Only the icon dims, so the text keeps full contrast.
+                Image(systemName: peripheral.icon).font(.title3).foregroundColor(AppColors.info).frame(width: dynamicTypeSize.isAccessibilitySize ? nil : 28)
+                    .opacity(dim ? Self.dimmedIconOpacity : 1)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    AdaptiveRow(spacing: 6) {
+                        Text(peripheral.displayName).font(.body.weight(.semibold))
+                        Image(systemName: BluetoothSymbol.name).font(.caption).foregroundColor(AppColors.info)
+                            .accessibilityLabel("Bluetooth")
+                    }
+                    Text(Self.detailLine(company: peripheral.parsed.companyName, typeLabel: peripheral.typeLabel,
+                                         rssi: peripheral.rssi, distance: peripheral.distance.label,
+                                         lastSeenSeconds: dim ? max(0, Int(now.timeIntervalSince(peripheral.lastSeen))) : nil))
+                        .font(.footnote).foregroundColor(.secondary)
                 }
-                Text(Self.detailLine(company: peripheral.parsed.companyName, typeLabel: peripheral.typeLabel,
-                                     rssi: peripheral.rssi, distance: peripheral.distance.label,
-                                     lastSeenSeconds: dim ? max(0, Int(now.timeIntervalSince(peripheral.lastSeen))) : nil))
-                    .font(.footnote).foregroundColor(.secondary)
             }
-            Spacer()
+            .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary).accessibilityHidden(true)
         }
         .padding(.vertical, 4)
@@ -63,6 +66,7 @@ struct BLEPeripheralRowView: View {
 
 /// A saved Bluetooth device that is not advertising nearby right now.
 struct BLESavedDeviceRowView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let device: BLESavedDevice
     /// The other saved entries this one can be merged into.
     var mergeTargets: [BLESavedDevice] = []
@@ -73,13 +77,13 @@ struct BLESavedDeviceRowView: View {
     static let notSeenText = "Saved, not seen now"
 
     var body: some View {
-        HStack(spacing: 12) {
+        AdaptiveRow(spacing: 12) {
             // Only the icon dims, so the text keeps full contrast.
-            Image(systemName: device.icon).font(.title2).foregroundColor(AppColors.info).frame(width: 32)
+            Image(systemName: device.icon).font(.title2).foregroundColor(AppColors.info).frame(width: dynamicTypeSize.isAccessibilitySize ? nil : 32)
                 .opacity(BLEPeripheralRowView.dimmedIconOpacity)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
+                AdaptiveRow(spacing: 6) {
                     Text(device.displayName).font(.headline)
                     Image(systemName: BluetoothSymbol.name).font(.caption).foregroundColor(AppColors.info)
                         .accessibilityLabel("Bluetooth")
@@ -88,7 +92,7 @@ struct BLESavedDeviceRowView: View {
                     .font(.subheadline).foregroundColor(.secondary)
                 Text(Self.notSeenText).font(.subheadline).foregroundColor(.secondary)
             }
-            Spacer()
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, 4)
         .frame(minHeight: 44)

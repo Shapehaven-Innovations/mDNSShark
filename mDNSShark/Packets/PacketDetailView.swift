@@ -9,9 +9,9 @@ struct PacketDetailView: View {
             VStack(spacing: 16) {
                 CardView {
                     VStack(alignment: .leading, spacing: 10) {
-                        HStack {
+                        AdaptiveRow {
                             Text("Packet Summary").font(.headline)
-                            Spacer()
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             AppBadge(text: packet.protocolName,
                                      color: AppColors.PacketProtocol.color(for: packet.protocolName))
                         }

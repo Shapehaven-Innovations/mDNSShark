@@ -16,7 +16,7 @@ struct ContentView: View {
         TabView(selection: $coordinator.navigation.selected) {
             ForEach(AppTab.allCases, id: \.self) { tab in
                 root(of: tab)
-                    .id(coordinator.navigation.generation(tab))
+                    .environment(\.linkCount, coordinator.navigation.linkCount(tab))
                     .tabItem { Label(tab.rawValue, systemImage: tab.icon) }
                     .tag(tab)
             }

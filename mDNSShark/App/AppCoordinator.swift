@@ -28,32 +28,32 @@ enum AppDestination: Equatable {
     case settings
 }
 
-/// The selected tab, the Settings sheet, and a rebuild count for each tab.
+/// The selected tab, the Settings sheet, and a link count for each tab.
 struct TabNavigation: Equatable {
     var selected: AppTab = .topology
     var showSettings = false
-    private var generations: [AppTab: Int] = [:]
+    private var linkCounts: [AppTab: Int] = [:]
 
     init(selected: AppTab = .topology, showSettings: Bool = false) {
         self.selected = selected
         self.showSettings = showSettings
     }
 
-    /// The identity of a tab's root view; a new value drops its open sheets and pushed screens.
-    func generation(_ tab: AppTab) -> Int { generations[tab, default: 0] }
+    /// A new value tells the tab to close its open sheets and pushed screens.
+    func linkCount(_ tab: AppTab) -> Int { linkCounts[tab, default: 0] }
 
-    /// Follows a link. The tab it leaves and the one it opens start fresh, so nothing covers the target.
+    /// Follows a link. The tab it leaves and the one it opens are both cleared, so nothing covers the target.
     /// Taps on the tab bar set `selected` directly and reset nothing.
     mutating func go(to destination: AppDestination) {
         switch destination {
         case .settings:
             guard !showSettings else { return }
-            generations[selected, default: 0] += 1
+            linkCounts[selected, default: 0] += 1
             showSettings = true
         case .tab(let tab):
             showSettings = false
-            if tab != selected { generations[selected, default: 0] += 1 }
-            generations[tab, default: 0] += 1
+            if tab != selected { linkCounts[selected, default: 0] += 1 }
+            linkCounts[tab, default: 0] += 1
             selected = tab
         }
     }

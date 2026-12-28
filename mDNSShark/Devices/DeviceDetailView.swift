@@ -132,6 +132,7 @@ struct DeviceDetailView: View {
             .padding(.horizontal).padding(.vertical, 8)
         }
         .detailScreen("Device details")
+        .onLinkArrival { editing = false }
         .sheet(isPresented: $editing) { if let record { LANRecordEditSheet(record: record) } }
         .confirmationDialog("Reset \(record?.offlineTitle ?? "this device")? It is removed from your saved devices, with its name, notes, type and FCC ID.",
                             isPresented: $confirmingForget, titleVisibility: .visible) {
@@ -335,6 +336,7 @@ struct DeviceDetailView: View {
                 }
             }
         }
+        .onLinkArrival { editing = false }
         .sheet(isPresented: $editing) { LANRecordEditSheet(device: device, isOwnPhone: isOwnPhone) }
         .confirmationDialog("Reset \(device.shownName)? Its name, icon, notes, type, status and FCC ID are cleared. The device stays on your network list.", isPresented: $confirmingForget, titleVisibility: .visible) {
             Button("Reset", role: .destructive) {

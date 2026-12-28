@@ -13,6 +13,8 @@ struct DevicesView: View {
     @EnvironmentObject var lanInventory: LANInventory
     @State private var filter: DevicesFilter = .lan
     @State private var editingDevice: DiscoveredDevice?
+    /// The device a link opened.
+    @State private var linkedDeviceID: UUID?
     /// Read here so changing the Settings choice re-sorts the list at once.
     @AppStorage(LANViewOrder.storageKey) private var lanOrderRaw = LANViewOrder.default.rawValue
 
@@ -34,10 +36,19 @@ struct DevicesView: View {
             }
             // Value-based, so an open Saved detail stays when its row leaves the list at the next scan.
             .navigationDestination(for: SavedRecordLink.self) { DeviceDetailView(savedRecordID: $0.id) }
-            .navigationDestination(item: $deepLinks.deviceLinkID) { id in
+            .navigationDestination(item: $linkedDeviceID) { id in
                 if let device = scanVM.devices.first(where: { $0.id == id }) { DeviceDetailView(device: device) }
             }
             .titleRow(.devices)
+        }
+        .onLinkArrival { editingDevice = nil }
+        // Waits for the last sheet or screen to finish closing; a push during that animation is lost.
+        .task(id: deepLinks.deviceLinkID) {
+            guard let id = deepLinks.deviceLinkID else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            linkedDeviceID = id
+            deepLinks.deviceLinkID = nil
         }
     }
 
@@ -233,6 +244,8 @@ struct DevicesView: View {
                     Image(systemName: "stop.fill").font(.caption.weight(.bold))
                 } else {
                     Image(systemName: BluetoothSymbol.name).font(.title2.weight(.semibold))
+                        // The circle has a fixed size, so its symbol stops growing with it.
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 }
             }
             .foregroundColor(.white)

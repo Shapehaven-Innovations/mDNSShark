@@ -84,13 +84,14 @@ struct DevicePickerSheet: View {
                     Button { toggle(device.ipAddress) } label: {
                         HStack(spacing: 12) {
                             Image(systemName: device.shownIcon)
-                                .frame(width: 24)
+                                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                                .frame(width: 30)
                                 .foregroundColor(SecurityStatus.of(findings: findings.filter { $0.deviceID == device.id }, settled: device.probesSettled).color)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(device.shownName)
                                     .font(.subheadline.weight(.medium))
                                     .foregroundColor(.primary)
-                                Text("\(device.ipAddress) · \(device.shownType.label)")
+                                Text(device.shownName == device.ipAddress ? device.shownType.label : "\(device.ipAddress) · \(device.shownType.label)")
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                             }

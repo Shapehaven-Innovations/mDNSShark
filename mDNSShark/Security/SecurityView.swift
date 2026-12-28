@@ -38,6 +38,7 @@ struct SecurityView: View {
             .contentMargins(.top, 8, for: .scrollContent)
             .listSectionSpacing(.compact)
             .titleRow(.security)
+            .onLinkArrival { activeSheet = nil }
             .sheet(item: $activeSheet) { sheet in
                 switch sheet {
                 case .share: ShareSheet(items: [vm.exportText])

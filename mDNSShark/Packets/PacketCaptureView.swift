@@ -69,6 +69,11 @@ struct PacketCaptureView: View {
         // On the stable NavigationStack, not the card: the card disappears once access is
         // granted, which would tear the sheet down mid-presentation. Kept off the VStack
         // that hosts the other sheets so each presentation has its own host view.
+        .onLinkArrival {
+            showWarning = false
+            showingBluetoothLog = false
+            showPaywall = false
+        }
         .sheet(isPresented: $showPaywall) {
             PaywallView(purchase: purchase)
         }
