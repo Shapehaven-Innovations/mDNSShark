@@ -27,6 +27,11 @@ struct ScannedPort: Identifiable {
     let banner: String?
     /// The `Location` of a redirect answer from an HTTP port, as received.
     var redirectLocation: String? = nil
+    var httpInfo: HTTPBannerInfo? = nil
+    var rtsp: RTSPReply? = nil
+    /// What a port that speaks first said, as received.
+    var rawBanner: String? = nil
+    var certificate: TLSCertificateSummary? = nil
 }
 
 // A simple port scanner that uses NWConnection to check TCP ports and grab banner info.
@@ -65,6 +70,16 @@ class PortScanner {
         }
     }
     
+    /// Holds the certificate the TLS callback saw until the port's result is recorded on another queue.
+    private final class CertificateBox: @unchecked Sendable {
+        private var stored: TLSCertificateSummary?
+        private let queue = DispatchQueue(label: "CertificateBoxQueue")
+        var value: TLSCertificateSummary? {
+            get { queue.sync { stored } }
+            set { queue.sync { stored = newValue } }
+        }
+    }
+
     /// Ports worth checking specifically because they're where UniFi gear
     /// and common LAN devices expose identifying services: 22 SSH, 80/443
     /// HTTP(S), 8080/8443 UniFi inform/classic-controller, 23 telnet, 6789
@@ -84,12 +99,17 @@ class PortScanner {
     private let rtspPort: Int
     private let hikvisionControlPort: Int
     private let connectOnlyPorts: Set<Int>
+    private let httpPorts: Set<Int>
+    private let tlsPorts: Set<Int>
 
     /// The defaults are the production ports; tests pass loopback ports so no fixed port is ever bound.
-    init(rtspPort: Int = 554, hikvisionControlPort: Int = 8000, connectOnlyPorts: Set<Int> = Set(CameraPortBanner.connectOnlyPorts)) {
+    init(rtspPort: Int = 554, hikvisionControlPort: Int = 8000, connectOnlyPorts: Set<Int> = Set(CameraPortBanner.connectOnlyPorts),
+         httpPorts: Set<Int> = PortScanner.httpPlainPorts, tlsPorts: Set<Int> = PortScanner.httpTLSPorts) {
         self.rtspPort = rtspPort
         self.hikvisionControlPort = hikvisionControlPort
         self.connectOnlyPorts = connectOnlyPorts
+        self.httpPorts = httpPorts
+        self.tlsPorts = tlsPorts
     }
 
     /// Banner for a port that speaks first. The control port is matched on the raw bytes before any String conversion.
@@ -97,6 +117,14 @@ class PortScanner {
         guard let data, !data.isEmpty else { return nil }
         if port == hikvisionControlPort, let label = CameraPortBanner.label(port8000: data) { return label }
         return String(data: data, encoding: .utf8)
+    }
+
+    /// The banner as text for display. SSH can send binary key data right after its greeting line, so then only that line is kept.
+    static func displayBanner(_ data: Data?) -> String? {
+        guard let data, !data.isEmpty else { return nil }
+        if let text = String(data: data, encoding: .utf8) { return text }
+        let line = data.prefix { $0 >= 0x20 && $0 < 0x7F }
+        return line.isEmpty ? nil : String(data: line, encoding: .utf8)
     }
 
     /// The RTSP reply as literal banner text; a reply that is not RTSP falls back to its decoded bytes.
@@ -107,21 +135,18 @@ class PortScanner {
     }
 
     /// Plaintext-HTTP-shaped ports: we speak the request, plaintext TCP.
-    private static let httpPlainPorts: Set<Int> = [80, 8080]
+    static let httpPlainPorts: Set<Int> = [80, 8080]
     /// HTTPS-shaped ports: same request, but over a TLS session.
-    private static let httpTLSPorts: Set<Int> = [443, 8443]
-    /// Union of the above: every port for which we actively send a
-    /// request instead of just listening for the remote side to speak
-    /// first. Deliberately excludes 22/23/6789/7442/7447: SSH/telnet speak
-    /// first on their own, and the UniFi-specific ports (6789/7442/7447)
-    /// use an unknown/proprietary protocol that isn't safe to guess at.
-    private static var httpShapedPorts: Set<Int> { httpPlainPorts.union(httpTLSPorts) }
+    static let httpTLSPorts: Set<Int> = [443, 8443]
+    // Only the two sets above are sent a request. 22/23/6789/7442/7447 are left out: SSH/telnet speak first on their own, and
+    // the UniFi-specific ports use an unknown/proprietary protocol that isn't safe to guess at.
 
     /// Builds the `NWParameters` for one port: plain TCP for everything
     /// except the HTTPS-shaped ports, which need an actual TLS handshake
     /// before an HTTP request means anything.
-    private static func connectionParameters(for port: Int, ip: String) -> NWParameters {
-        guard httpTLSPorts.contains(port) else { return .tcp }
+    private static func connectionParameters(tls: Bool, ip: String,
+                                             certificateSink: @escaping @Sendable (TLSCertificateSummary) -> Void) -> NWParameters {
+        guard tls else { return .tcp }
 
         // Defense in depth: this method's only current caller (`scan`) is
         // only ever reached via DeviceEnrichmentCoordinator.enrich, which
@@ -149,7 +174,10 @@ class PortScanner {
         // verification here does not weaken anything else in the app.
         sec_protocol_options_set_verify_block(
             tlsOptions.securityProtocolOptions,
-            { _, _, complete in complete(true) },
+            { metadata, _, complete in
+                if let summary = certificateSummary(metadata) { certificateSink(summary) }
+                complete(true)
+            },
             DispatchQueue.global(qos: .userInitiated)
         )
 
@@ -164,6 +192,21 @@ class PortScanner {
         )
 
         return NWParameters(tls: tlsOptions)
+    }
+
+    /// The certificate the device presented, with whether iOS trusts its chain. The answer is only shown, never used to refuse.
+    private static func certificateSummary(_ metadata: sec_protocol_metadata_t) -> TLSCertificateSummary? {
+        var chain: [SecCertificate] = []
+        sec_protocol_metadata_access_peer_certificate_chain(metadata) { chain.append(sec_certificate_copy_ref($0).takeRetainedValue()) }
+        guard let leaf = chain.first else { return nil }
+        var trust: SecTrust?
+        var verified: Bool?
+        if SecTrustCreateWithCertificates(chain as CFArray, SecPolicyCreateSSL(true, nil), &trust) == errSecSuccess, let trust {
+            // Off, so checking a home device's certificate never fetches anything from the internet.
+            SecTrustSetNetworkFetchAllowed(trust, false)
+            verified = SecTrustEvaluateWithError(trust, nil)
+        }
+        return X509Summary.make(leaf, verifiedBySystem: verified)
     }
 
     /// Turns whatever bytes came back from an HTTP-shaped port into a
@@ -212,11 +255,12 @@ class PortScanner {
         for port in ports {
             group.enter()
             let nwPort = NWEndpoint.Port(integerLiteral: NWEndpoint.Port.IntegerLiteralType(port))
-            let parameters = PortScanner.connectionParameters(for: port, ip: ip)
+            let certificate = CertificateBox()
+            let parameters = PortScanner.connectionParameters(tls: tlsPorts.contains(port), ip: ip) { certificate.value = $0 }
             let connection = NWConnection(host: NWEndpoint.Host(ip), port: nwPort, using: parameters)
             let flag = Flag()
             let readyTracker = ReadyTracker()
-            let isHTTPShaped = PortScanner.httpShapedPorts.contains(port)
+            let isHTTPShaped = httpPorts.contains(port) || tlsPorts.contains(port)
             let isConnectOnly = connectOnlyPorts.contains(port)
             let isRTSP = port == rtspPort
 
@@ -246,7 +290,7 @@ class PortScanner {
                             connection.receive(minimumIncompleteLength: 1, maximumLength: RTSPReply.maxParsedBytes) { data, _, _, _ in
                                 guard flag.setCompleted() else { return }
                                 let banner = PortScanner.rtspBanner(from: data)
-                                resultsQueue.sync { results.append(ScannedPort(port: port, banner: banner)) }
+                                resultsQueue.sync { results.append(ScannedPort(port: port, banner: banner, rtsp: data.flatMap { RTSPReply.parse($0) }, rawBanner: banner)) }
                                 connection.cancel()
                                 group.leave()
                             }
@@ -266,7 +310,11 @@ class PortScanner {
                                 guard flag.setCompleted() else { return }
                                 let banner = PortScanner.httpBannerString(from: data)
                                 let redirect = data.flatMap { HTTPBannerParser.redirectLocation($0) }
-                                resultsQueue.sync { results.append(ScannedPort(port: port, banner: banner, redirectLocation: redirect)) }
+                                let info = data.flatMap { $0.isEmpty ? nil : HTTPBannerParser.parse($0) }
+                                resultsQueue.sync {
+                                    results.append(ScannedPort(port: port, banner: banner, redirectLocation: redirect,
+                                                               httpInfo: info, certificate: certificate.value))
+                                }
                                 connection.cancel()
                                 group.leave()
                             }
@@ -275,7 +323,8 @@ class PortScanner {
                         connection.receive(minimumIncompleteLength: 1, maximumLength: 256) { data, _, _, _ in
                             guard flag.setCompleted() else { return }
                             let banner = self.listenBanner(port: port, data: data)
-                            resultsQueue.sync { results.append(ScannedPort(port: port, banner: banner)) }
+                            let raw = banner ?? PortScanner.displayBanner(data)
+                            resultsQueue.sync { results.append(ScannedPort(port: port, banner: banner, rawBanner: raw)) }
                             connection.cancel()
                             group.leave()
                         }
@@ -291,7 +340,7 @@ class PortScanner {
                     // then failed also lands here as `.failed(.tls(...))`
                     // and gets treated identically to a genuinely closed
                     // port, even though it was TCP-reachable. See the
-                    // TLS-min-version comment in connectionParameters(for:)
+                    // TLS-min-version comment in connectionParameters(tls:ip:)
                     // for why this is intentionally not fixed here.
                     if flag.setCompleted() { connection.cancel(); group.leave() }
                 default: break
@@ -305,7 +354,7 @@ class PortScanner {
                     // silently dropping it. This confirms, for example, a web UI on 443
                     // even without a grabbable banner.
                     if readyTracker.wasReady() {
-                        resultsQueue.sync { results.append(ScannedPort(port: port, banner: nil)) }
+                        resultsQueue.sync { results.append(ScannedPort(port: port, banner: nil, certificate: certificate.value)) }
                     }
                     connection.cancel()
                     group.leave()
