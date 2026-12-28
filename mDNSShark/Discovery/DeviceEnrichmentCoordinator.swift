@@ -26,6 +26,11 @@ import os
 /// main-actor-isolated.
 @MainActor
 final class DeviceEnrichmentCoordinator {
+    struct UnopenedPorts {
+        var refused: [Int] = []
+        var timedOut: [Int] = []
+    }
+
     /// One probe delivery for an address. `completesProbeSet` is true only for `enrich()`'s full fan-out, so the view model
     /// can tell a settled device from one that only has a partial description or Google Wifi answer so far.
     struct Result {
@@ -34,8 +39,8 @@ final class DeviceEnrichmentCoordinator {
         let completesProbeSet: Bool
         /// The UPnP `friendlyName` from a device description, when one answered; a display-name candidate, not an enrichment field.
         var upnpName: String? = nil
-        /// The TCP ports that refused this probe set, nil when it did not scan ports.
-        var refusedPorts: [Int]?
+        /// The TCP ports that were not open, nil when this probe set did not scan ports.
+        var unopened: UnopenedPorts?
     }
 
     let results = PassthroughSubject<Result, Never>()
@@ -183,7 +188,7 @@ final class DeviceEnrichmentCoordinator {
             // A scan restart cancels this task; its late answer must not land in the new scan's state.
             guard !Task.isCancelled else { return }
             results.send(Result(ip: ip, enrichments: enrichments, completesProbeSet: true, upnpName: upnpName,
-                                refusedPorts: scan.refused))
+                                unopened: UnopenedPorts(refused: scan.refused, timedOut: scan.timedOut)))
         }
         activeTasks[taskID] = task
     }
@@ -378,12 +383,12 @@ final class DeviceEnrichmentCoordinator {
         return await ssdpFetcher.fetch(locationURL: locationURL, timeout: fetchTimeout)
     }
 
-    private func limitedPortScan(ip: String, cameraHint: Bool) async -> (open: [ScannedPort], refused: [Int]) {
+    private func limitedPortScan(ip: String, cameraHint: Bool) async -> PortScanResult {
         await limiter.acquire()
         defer { Task { await limiter.release() } }
         return await withCheckedContinuation { continuation in
-            PortScanner().scan(ip: ip, ports: PortScanner.ports(cameraHint: cameraHint), timeout: portScanTimeout) { open, refused in
-                continuation.resume(returning: (open, refused))
+            PortScanner().scan(ip: ip, ports: PortScanner.ports(cameraHint: cameraHint), timeout: portScanTimeout) {
+                continuation.resume(returning: $0)
             }
         }
     }

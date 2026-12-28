@@ -16,7 +16,7 @@ struct LANChangeStoreTests {
         let id = record ?? device
         let start = t0.addingTimeInterval(Double(minute) * 60)
         return LANScanEntry(startedAt: start, updatedAt: start, network: LANNetwork(subnet: "192.168.1.0/24"), wifi: nil, bound: [id], seen: [id],
-                            snapshots: [id: LANProbeSnapshot(open: [22], refused: [80], certificates: [443: LANCertificate(sha256: "aa", subject: "tv", issuer: "Maker")])],
+                            snapshots: [id: LANProbeSnapshot(open: [22], refused: [80], timedOut: [23], certificates: [443: LANCertificate(sha256: "aa", subject: "tv", issuer: "Maker")])],
                             events: (0..<events).map { LANChangeEvent(kind: .portsChanged, recordID: id, name: "\(minute)-\($0)", opened: [22], closed: []) })
     }
 

@@ -75,7 +75,7 @@ struct PortScannerCameraTests {
 
     private func scan(_ scanner: PortScanner, _ ports: [Int], timeout: TimeInterval = 1.5) async -> [ScannedPort] {
         await withCheckedContinuation { c in
-            scanner.scan(ip: "127.0.0.1", ports: ports, timeout: timeout) { open, _ in c.resume(returning: open) }
+            scanner.scan(ip: "127.0.0.1", ports: ports, timeout: timeout) { c.resume(returning: $0.open) }
         }
     }
 
@@ -260,12 +260,12 @@ struct CameraHintViewModelTests {
 
     @Test func onlyARefusalIsReportedAsRefused() async {
         // Nothing listens on port 1 of this Mac, so it refuses; 192.0.2.1 is a documentation address that never answers.
-        func outcome(_ ip: String) async -> (open: [Int], refused: [Int]) {
+        func outcome(_ ip: String) async -> [[Int]] {
             await withCheckedContinuation { c in
-                PortScanner().scan(ip: ip, ports: [1], timeout: 1) { c.resume(returning: ($0.map(\.port), $1)) }
+                PortScanner().scan(ip: ip, ports: [1], timeout: 1) { c.resume(returning: [$0.open.map(\.port), $0.refused, $0.timedOut]) }
             }
         }
-        #expect(await outcome("127.0.0.1") == ([], [1]))
-        #expect(await outcome("192.0.2.1") == ([], []))
+        #expect(await outcome("127.0.0.1") == [[], [1], []])
+        #expect(await outcome("192.0.2.1") == [[], [], [1]])
     }
 }

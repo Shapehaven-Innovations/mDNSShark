@@ -34,6 +34,15 @@ struct ScannedPort: Identifiable {
     var certificate: TLSCertificateSummary?
 }
 
+/// What one probe set learned about a device's ports. A port in no list failed in another way, such as in its TLS handshake.
+struct PortScanResult {
+    var open: [ScannedPort] = []
+    /// Ports that actively refused the connection.
+    var refused: [Int] = []
+    /// Ports that never answered, as behind a firewall that drops connections.
+    var timedOut: [Int] = []
+}
+
 // A simple port scanner that uses NWConnection to check TCP ports and grab banner info.
 class PortScanner {
     // A helper class to ensure a single completion for each connection.
@@ -244,12 +253,11 @@ class PortScanner {
 
     /// Scans an explicit, possibly non-contiguous, set of ports on one host
     /// and calls `completion` once with everything found open (with banners
-    /// where grabbable) and the ports that refused the connection; a port in
-    /// neither list timed out or failed in another way. Meant for programmatic per-IP calls from
+    /// where grabbable), refused or timed out. Meant for programmatic per-IP calls from
     /// DeviceEnrichmentCoordinator, one `PortScanner` instance per call.
-    func scan(ip: String, ports: [Int], timeout: TimeInterval, completion: @escaping (_ open: [ScannedPort], _ refused: [Int]) -> Void) {
+    func scan(ip: String, ports: [Int], timeout: TimeInterval, completion: @escaping (PortScanResult) -> Void) {
         var results: [ScannedPort] = []
-        var refused: [Int] = []
+        var refused: [Int] = [], timedOut: [Int] = []
         let resultsQueue = DispatchQueue(label: "PortScanner.results")
         let group = DispatchGroup()
         let queue = DispatchQueue.global(qos: .userInitiated)
@@ -361,6 +369,8 @@ class PortScanner {
                     // even without a grabbable banner.
                     if readyTracker.wasReady() {
                         resultsQueue.sync { results.append(ScannedPort(port: port, banner: nil, certificate: certificate.value)) }
+                    } else {
+                        resultsQueue.sync { timedOut.append(port) }
                     }
                     connection.cancel()
                     group.leave()
@@ -369,7 +379,7 @@ class PortScanner {
         }
 
         group.notify(queue: .main) {
-            resultsQueue.sync { completion(results, refused.sorted()) }
+            resultsQueue.sync { completion(PortScanResult(open: results, refused: refused.sorted(), timedOut: timedOut.sorted())) }
         }
     }
 }

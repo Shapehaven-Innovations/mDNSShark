@@ -14,8 +14,8 @@ struct LANChangeDiffTests {
                   lastObserved: LANLastObserved(name: name, ip: "192.168.1.30"), ownPhone: own)
     }
 
-    private func probe(_ open: [Int], refused: [Int] = [], certificates: [Int: LANCertificate] = [:]) -> LANProbeSnapshot {
-        LANProbeSnapshot(open: open, refused: refused, certificates: certificates)
+    private func probe(_ open: [Int], refused: [Int] = [], timedOut: [Int] = [], certificates: [Int: LANCertificate] = [:]) -> LANProbeSnapshot {
+        LANProbeSnapshot(open: open, refused: refused, timedOut: timedOut, certificates: certificates)
     }
 
     /// One row of a scan: the record it is bound to, and how.
@@ -148,6 +148,31 @@ struct LANChangeDiffTests {
         #expect(last(probe([22, 80]), probe([22, 80])).isEmpty)
         #expect(last(probe([22, 80]), probe([80], refused: [22])).first?.closed == [22])
         #expect(last(probe([80], refused: [22]), probe([22, 80])).first?.opened == [22])
+    }
+
+    /// The ports the last of these scans reports as opened; `short` lists the scans that were shortened.
+    private func opened(_ probes: [LANProbeSnapshot], short: Set<Int> = []) -> [Int] {
+        let a = record("a")
+        let scans = probes.enumerated().map { scan(at: Double($0.offset) * 60, [Row(record: a, probed: $0.element)], short: short.contains($0.offset)) }
+        return run(scans, records: [a]).last?.events.first { $0.kind == .portsChanged }?.opened ?? []
+    }
+
+    @Test func aPortBehindAFirewallOpensAfterTwoSilentScans() {
+        let silent = probe([445], timedOut: [22])
+        #expect(opened([silent, silent, probe([22, 445])]) == [22])
+        #expect(opened([silent, silent, probe([22, 445]), probe([22, 445])]).isEmpty)
+        #expect(opened([silent, probe([22, 445])]).isEmpty)
+        // A short scan, a scan that did not try the port and one with no answer at all are not enough.
+        #expect(opened([silent, silent, probe([22, 445])], short: [1]).isEmpty)
+        #expect(opened([silent, probe([445]), probe([22, 445])]).isEmpty)
+        #expect(opened([silent, probe([], timedOut: [22, 445]), probe([22, 445])]).isEmpty)
+        #expect(opened([probe([], refused: [80], timedOut: [22]), silent, probe([22])]) == [22])
+    }
+
+    @Test func aSlowPortThatWasEverOpenSaysNothing() {
+        let silent = probe([445], timedOut: [22]), open = probe([22, 445])
+        #expect(opened([open, silent, silent, silent, open]).isEmpty)
+        #expect(opened([open, silent, silent, open], short: [0]).isEmpty)
     }
 
     // MARK: short scans

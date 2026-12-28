@@ -1,16 +1,19 @@
 import Foundation
 
-/// What this scan's TCP probes found on one device. A port that timed out is in neither list: it may be open or closed.
+/// What this scan's TCP probes found on one device. A port in no list failed in a way that says nothing about it.
 struct LANProbeSnapshot: Codable, Equatable {
     var open: [Int]
     /// Ports that actively refused the connection, the only proof that a port is closed.
     var refused: [Int]
+    /// Ports that never answered: closed behind a firewall, or only slow.
+    var timedOut: [Int]
     /// Port to the certificate it showed.
     var certificates: [Int: LANCertificate]
 
-    init(open: [Int], refused: [Int] = [], certificates: [Int: LANCertificate] = [:]) {
+    init(open: [Int], refused: [Int] = [], timedOut: [Int] = [], certificates: [Int: LANCertificate] = [:]) {
         self.open = open
         self.refused = refused
+        self.timedOut = timedOut
         self.certificates = certificates
     }
 
@@ -18,8 +21,12 @@ struct LANProbeSnapshot: Codable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         open = try c.decodeIfPresent([Int].self, forKey: .open) ?? []
         refused = try c.decodeIfPresent([Int].self, forKey: .refused) ?? []
+        timedOut = try c.decodeIfPresent([Int].self, forKey: .timedOut) ?? []
         certificates = try c.decodeIfPresent([Int: LANCertificate].self, forKey: .certificates) ?? [:]
     }
+
+    /// True when some port answered, so silence on another one is not just a sleeping device.
+    var tcpAnswered: Bool { !open.isEmpty || !refused.isEmpty }
 }
 
 /// What change history keeps of a certificate.

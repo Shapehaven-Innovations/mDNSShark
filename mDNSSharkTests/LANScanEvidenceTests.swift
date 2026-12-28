@@ -54,8 +54,8 @@ struct LANFixture {
     }
 
     /// `refused` is what a probe set that ran was refused on; nil stands for an address that was settled without probing.
-    func settle(_ ip: String, _ enrichments: [DeviceEnrichment] = [], refused: [Int]? = nil) {
-        vm.ingestEnrichment(ip: ip, enrichments: enrichments, completesProbeSet: true, refusedPorts: refused)
+    func settle(_ ip: String, _ enrichments: [DeviceEnrichment] = [], refused: [Int]? = nil, timedOut: [Int] = []) {
+        vm.ingestEnrichment(ip: ip, enrichments: enrichments, completesProbeSet: true, unopened: refused.map { .init(refused: $0, timedOut: timedOut) })
     }
 
     func observation(_ ip: String) -> LANObservation? {
@@ -345,11 +345,11 @@ struct LANScanEvidenceTests {
         #expect(f.observation("192.168.1.30")?.probed == nil)
     }
 
-    @Test func timeoutsAreInNeitherList() {
+    @Test func timeoutsAreKeptApartFromRefusals() {
         let f = LANFixture()
         f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
-        f.settle("192.168.1.30", refused: [])
-        #expect(f.observation("192.168.1.30")?.probed == LANProbeSnapshot(open: []))
+        f.settle("192.168.1.30", refused: [80], timedOut: [22])
+        #expect(f.observation("192.168.1.30")?.probed == LANProbeSnapshot(open: [], refused: [80], timedOut: [22]))
     }
 
     @Test func aSweepAnswerCountsForItsPort() {

@@ -88,9 +88,9 @@ extension NetworkScanViewModel {
 
     /// Nil unless a probe set ran on one of `addresses` this scan; carried results and skipped devices never count.
     private func probeSnapshot(rows: [NetworkScanner.Device], addresses: Set<String>, enrichments: [DeviceEnrichment]) -> LANProbeSnapshot? {
-        let probed = addresses.compactMap { refusedPortsByIP[$0] }
+        let probed = addresses.compactMap { unopenedPortsByIP[$0] }
         guard !probed.isEmpty else { return nil }
-        var open = Set(enrichments.flatMap(\.openPorts)), refused = Set(probed.joined())
+        var open = Set(enrichments.flatMap(\.openPorts)), refused = Set(probed.flatMap(\.refused))
         for answer in rows.compactMap(\.sweepAnswer) {
             switch answer {
             case .open(let port): open.insert(port)
@@ -102,7 +102,8 @@ extension NetworkScanViewModel {
             let kept = e.certificatesByPort.mapValues { LANCertificate(sha256: $0.sha256, subject: $0.subjectCN, issuer: $0.issuerCN) }
             certificates.merge(kept) { first, _ in first }
         }
-        return LANProbeSnapshot(open: open.sorted(), refused: refused.subtracting(open).sorted(), certificates: certificates)
+        return LANProbeSnapshot(open: open.sorted(), refused: refused.subtracting(open).sorted(),
+                                timedOut: Set(probed.flatMap(\.timedOut)).subtracting(open).subtracting(refused).sorted(), certificates: certificates)
     }
 
     /// Decided once per scan from the gateway lookup: hidden, or an empty table with no resolved MAC. Without a gateway it stays undecided.

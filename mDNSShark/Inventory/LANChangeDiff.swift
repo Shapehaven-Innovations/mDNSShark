@@ -16,6 +16,8 @@ enum LANChangeDiff {
 
     /// Fewer answers than this may only mean the network was down, so nothing is called "not seen".
     static let minimumAnswers = 2
+    /// How many full scans must have met silence on a port before an answer from it counts as opened, so one slow reply does not.
+    static let minimumSilentScans = 2
 
     static func entry(for scan: Scan, records: [LANRecord], history: [LANScanEntry], now: Date = Date()) -> LANScanEntry {
         let byID = Dictionary(records.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -90,10 +92,12 @@ enum LANChangeDiff {
 
     // MARK: ports and certificates
 
-    /// Compares each port with the last scan that got a clear answer from it, so a timeout in between changes nothing.
+    /// Compares each port with the last scan that got a clear answer from it, so a timeout in between changes nothing. A port that never
+    /// gave one, as behind a firewall, counts as opened once enough full scans have met silence on it.
     private static func probeChanges(_ record: LANRecord, _ entry: LANScanEntry, earlier: [LANScanEntry]) -> [LANChangeEvent] {
         guard let current = entry.snapshots[record.id] else { return [] }
         let past = earlier.reversed().compactMap { $0.snapshots[record.id] }
+        let full = earlier.filter { !$0.isShort }.compactMap { $0.snapshots[record.id] }.filter(\.tcpAnswered)
         func wasOpen(_ port: Int) -> Bool? {
             for p in past {
                 if p.open.contains(port) { return true }
@@ -102,7 +106,8 @@ enum LANChangeDiff {
             return nil
         }
         var events: [LANChangeEvent] = []
-        let opened = current.open.filter { wasOpen($0) == false }, closed = current.refused.filter { wasOpen($0) == true }
+        func wasSilent(_ port: Int) -> Bool { full.filter { $0.timedOut.contains(port) }.count >= minimumSilentScans }
+        let opened = current.open.filter { port in wasOpen(port).map { !$0 } ?? wasSilent(port) }, closed = current.refused.filter { wasOpen($0) == true }
         if !opened.isEmpty || !closed.isEmpty {
             var changed = event(.portsChanged, record)
             changed.opened = opened
@@ -124,7 +129,9 @@ enum LANChangeDiff {
     /// Two rows of one device: a port open on either is open.
     private static func union(_ a: LANProbeSnapshot, _ b: LANProbeSnapshot) -> LANProbeSnapshot {
         let open = Set(a.open).union(b.open)
-        return LANProbeSnapshot(open: open.sorted(), refused: Set(a.refused).union(b.refused).subtracting(open).sorted(),
+        let refused = Set(a.refused).union(b.refused).subtracting(open)
+        return LANProbeSnapshot(open: open.sorted(), refused: refused.sorted(),
+                                timedOut: Set(a.timedOut).union(b.timedOut).subtracting(open).subtracting(refused).sorted(),
                                 certificates: a.certificates.merging(b.certificates) { first, _ in first })
     }
 
