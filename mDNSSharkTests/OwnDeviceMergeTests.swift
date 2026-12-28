@@ -1,6 +1,7 @@
 // mDNSSharkTests/OwnDeviceMergeTests.swift
 import Testing
 import Foundation
+import UIKit
 @testable import mDNSShark
 
 @MainActor
@@ -40,6 +41,25 @@ struct OwnDeviceMergeTests {
     }
 
     private let phone = ["192.168.8.123", "fe80::aaaa%en0", "2001:db8::123"]
+
+    @Test("the phone's own row names its maker, type and system version, and other rows do not get them")
+    func ownPhoneFacts() {
+        let devices = viewModel(own: phone).merge(raw: [sweepRow("192.168.8.123"), sweepRow("192.168.8.30")])
+        let own = devices.first { $0.ipAddress == "192.168.8.123" }, other = devices.first { $0.ipAddress == "192.168.8.30" }
+        #expect(own?.manufacturer == "Apple")
+        #expect(own?.displayInferredOS == "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)")
+        #expect(own?.macDisplay(isOwnPhone: true) == "Not readable by iOS")
+        #expect(other?.manufacturer == nil && other?.inferredOS == nil && other?.ownModel == nil)
+    }
+
+    @Test("the system's own model sets the type whatever the phone is called")
+    func ownPhoneType() {
+        var row = DiscoveredDevice(hostname: "pocket.local", ipAddress: "192.168.8.123")
+        row.inferredOS = "Linux"
+        row.applyOwnPhoneFacts(model: "iPhone", os: "iOS 17.5")
+        #expect(row.deviceType == .phone && row.deviceIcon == DeviceType.phone.symbol)
+        #expect(row.inferredOS == "iOS 17.5")
+    }
 
     // MARK: - addresses
 

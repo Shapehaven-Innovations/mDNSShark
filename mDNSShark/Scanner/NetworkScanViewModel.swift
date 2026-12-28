@@ -2,6 +2,7 @@
 import Foundation
 import Combine
 import DeviceFingerprint
+import UIKit
 import os
 
 @MainActor
@@ -775,6 +776,10 @@ final class NetworkScanViewModel: ObservableObject {
             byIP[ip] = row
         }
         services.sort { ($0.name, $0.typeLabel, $0.id) < ($1.name, $1.typeLabel, $1.id) }
+        let ownKeys = ownAddressMatchKeys, phone = UIDevice.current
+        for ip in Array(byIP.keys) where byIP[ip]?.isOwnPhone(ownKeys: ownKeys) == true {
+            byIP[ip]?.applyOwnPhoneFacts(model: phone.model, os: "\(phone.systemName) \(phone.systemVersion)")
+        }
         let rows = Array(byIP.values).sorted { $0.ipAddress < $1.ipAddress }
         logger.debug("mergeScan: raw=\(raw.count) devices=\(rows.count) services=\(services.count)")
         for row in rows {
