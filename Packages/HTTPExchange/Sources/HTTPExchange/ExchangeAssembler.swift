@@ -55,6 +55,14 @@ public final class ExchangeAssembler {
         responseParser = HTTP1MessageParser(role: .response, limits: limits)
     }
 
+    /// While on, messages that start now keep their head and length but no body, for when memory or storage is short.
+    public var headsOnly = false {
+        didSet {
+            requestParser.headsOnly = headsOnly
+            responseParser.headsOnly = headsOnly
+        }
+    }
+
     /// Bytes held for unfinished exchanges, for the caller's in-flight budget.
     public var bufferedBytes: Int {
         heldBytes + open.count * Self.exchangeOverhead + requestParser.bufferedBytes + responseParser.bufferedBytes

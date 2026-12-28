@@ -98,6 +98,7 @@
 				CaptureFileProtection.swift,
 				ChecksumHelpers.swift,
 				ConnectionRefusal.swift,
+				ExchangeRecorder.swift,
 				MDNSFrameBuilder.swift,
 				MDNSListener.swift,
 				PacketDirection.swift,

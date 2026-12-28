@@ -47,6 +47,11 @@ final class PCAPWriter {
         }
     }
 
+    // Puts what was written on disk, for example before the phone sleeps.
+    func flush() {
+        queue.sync { try? fileHandle?.synchronize() }
+    }
+
     // Flush and close. Returns what was written, without any tunnel-specific metadata.
     func finish() -> (start: Date, total: Int, reconstructed: Int, clampedTimestamps: Int) {
         dispatchPrecondition(condition: .notOnQueue(queue))

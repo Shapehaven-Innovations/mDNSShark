@@ -10,8 +10,18 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     private var forwarder: PacketForwarder?
     private var mdnsListener: BSDMDNSListener?
     private lazy var pcapWriter = PCAPWriter(fileURL: pcapFileURL)
-    private let logQueue = DispatchQueue(label: "com.mDNSShark.provider.log")
+    // Each item frees its temporary objects, because recording makes large ones and this process has little memory.
+    private let logQueue = DispatchQueue(label: "com.mDNSShark.provider.log", autoreleaseFrequency: .workItem)
     private var logHandle: FileHandle?
+    /// Nil when recording is off, when its file could not be opened and after stopTunnel (logQueue only).
+    private var exchangeRecorder: ExchangeRecorder?
+    /// Decrypted bytes waiting for logQueue, so a fast transfer cannot fill the memory.
+    private let enqueueBudget = OSAllocatedUnfairLock(initialState: EnqueueBudget(limit: 0))
+    /// "small" or "standard" while recording, for capture-meta.json (lifecycleQueue only).
+    private var exchangeLimitsName: String?
+    #if DEBUG
+    private var memoryLogTimer: DispatchSourceTimer?   // lifecycleQueue only
+    #endif
     // Start and stop bodies both run on this serial queue, so stopTunnel arriving before the settings completion cannot interleave with startup.
     private let lifecycleQueue = DispatchQueue(label: "com.mDNSShark.provider.lifecycle")
     private var stopped = false            // lifecycleQueue only
@@ -44,6 +54,11 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         FileManager.default
             .containerURL(forSecurityApplicationGroupIdentifier: "group.beta.mDNSShark")!
             .appendingPathComponent("capture-meta.json")
+    }()
+
+    private let exchangesLogURL: URL = {
+        CaptureFileProtection.exchangesLogURL(in: FileManager.default
+            .containerURL(forSecurityApplicationGroupIdentifier: "group.beta.mDNSShark")!)
     }()
 
     override func startTunnel(options: [String: NSObject]?,
@@ -101,16 +116,12 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         // Written even when the pcap failed, so the previous session's metadata never survives a new start.
         writeMeta(CaptureFileProtection.provisionalMeta(start: Date(), availableMemory: availableMemoryAtStart))
+        let isRecordingExchanges = openExchangeRecorder()
 
         let fwd = PacketForwarder(
             flow: packetFlow,
             lanRoute: lanRoute,
-            tlsEvents: TLSSessionEvents(
-                decrypted: { [weak self] _, direction, data, meta in
-                    if direction == .request { self?.handleDecryptedHTTPS(payload: data, domain: meta.sni) }
-                },
-                closed: { _, _, _ in }
-            ),
+            tlsEvents: tlsEvents(recordingExchanges: isRecordingExchanges),
             onPacket: { [weak self] rawIP, direction, isReconstructed in
                 self?.handle(rawIP: rawIP, direction: direction, isReconstructed: isReconstructed)
             }
@@ -118,6 +129,9 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         fwd.start()
         forwarder = fwd
         readLoop()
+        #if DEBUG
+        startMemoryLog()
+        #endif
         startMDNSListener(pcapReady: pcapReady)
         completionHandler(nil)
     }
@@ -145,32 +159,103 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         }
     }
 
-    // Decrypted requests are never written to the pcap, so they get their own D-n sequence and leave the frame counter alone.
-    private func handleDecryptedHTTPS(payload: Data, domain: String) {
+    // MARK: - Exchange recording
+
+    /// Always empties exchanges.log for the new capture. Returns false when this capture is not recorded.
+    private func openExchangeRecorder() -> Bool {
+        CaptureFileProtection.create(at: exchangesLogURL)
+        guard SharedSettings.exchangeRecordingEnabled else { return false }
+        let profile = ExchangeLimits.profile(availableMemory: availableMemoryAtStart)
+        var limits = profile
+        limits.captureResponseBodies = SharedSettings.exchangeResponseBodies
+        let recorder = ExchangeRecorder(fileURL: exchangesLogURL, limits: limits)
+        do {
+            try recorder.open()
+        } catch {
+            logger.error("exchange recording is off: \(String(describing: error), privacy: .private)")
+            return false
+        }
+        exchangeLimitsName = profile == .small ? "small" : "standard"
+        enqueueBudget.withLock { $0 = EnqueueBudget(limit: profile.queueBudget) }
+        logQueue.sync { exchangeRecorder = recorder }
+        return true
+    }
+
+    /// Only queues work on logQueue, so the relay never waits for recording.
+    private func tlsEvents(recordingExchanges: Bool) -> TLSSessionEvents {
+        guard recordingExchanges else {
+            return TLSSessionEvents(
+                decrypted: { [weak self] _, direction, data, meta in
+                    guard direction == .request else { return }
+                    self?.logQueue.async { self?.logDecryptedRequest(payload: data, domain: meta.sni) }
+                },
+                closed: { _, _, _ in }
+            )
+        }
+        return TLSSessionEvents(
+            decrypted: { [weak self] session, direction, data, meta in
+                self?.enqueueChunk(session: session, direction: direction, data: data, meta: meta)
+            },
+            closed: { [weak self] session, meta, reason in
+                self?.logQueue.async { self?.exchangeRecorder?.sessionClosed(session, meta: meta, reason: reason) }
+            }
+        )
+    }
+
+    private func enqueueChunk(session: UInt64, direction: HTTPDirection, data: Data, meta: TLSSessionMeta) {
+        let cost = EnqueueBudget.cost(of: data.count, direction: direction)
+        guard enqueueBudget.withLock({ $0.admit(cost: cost) }) else {
+            let bytes = data.count
+            logQueue.async { [weak self] in
+                self?.exchangeRecorder?.recordGap(session: session, direction: direction, bytes: bytes, meta: meta)
+            }
+            return
+        }
         logQueue.async { [weak self] in
             guard let self else { return }
-            let text = String(data: payload, encoding: .utf8)?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let text, !text.isEmpty else { return }
-            let entry = self.sequence.recordDecryptedRequest()
-            let packet = PacketModel(
-                frameNumber: entry.afterFrame,
-                timestamp: Date(),
-                sourceIP: "device",
-                destinationIP: domain,
-                sourcePort: nil,
-                destinationPort: 443,
-                protocolName: "HTTPS",
-                length: payload.count,
-                info: PacketModel.tlsDecryptedInfo,
-                hexDump: payload.map { String(format: "%02x", $0) }.joined(separator: " "),
-                payloadText: text,
-                direction: .outbound,
-                isReconstructed: false,
-                decryptedSequence: entry.sequence
-            )
-            self.writeJSON(packet)
+            if direction == .request { self.logDecryptedRequest(payload: data, domain: meta.sni) }
+            self.exchangeRecorder?.record(session: session, direction: direction, data: data, meta: meta)
+            self.enqueueBudget.withLock { $0.release(cost: cost) }
         }
+    }
+
+    #if DEBUG
+    /// The lowest reading during a download decides whether response bodies can be on by default.
+    private func startMemoryLog() {
+        let timer = DispatchSource.makeTimerSource(queue: logQueue)
+        timer.schedule(deadline: .now() + 2, repeating: 2)
+        timer.setEventHandler { [weak self] in
+            self?.logger.debug("available memory: \(os_proc_available_memory()) bytes")
+        }
+        timer.resume()
+        memoryLogTimer = timer
+    }
+    #endif
+
+    // Decrypted requests are never written to the pcap, so they get their own D-n sequence and leave the frame counter alone.
+    // Called on logQueue.
+    private func logDecryptedRequest(payload: Data, domain: String) {
+        let text = String(data: payload, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let text, !text.isEmpty else { return }
+        let entry = sequence.recordDecryptedRequest()
+        let packet = PacketModel(
+            frameNumber: entry.afterFrame,
+            timestamp: Date(),
+            sourceIP: "device",
+            destinationIP: domain,
+            sourcePort: nil,
+            destinationPort: 443,
+            protocolName: "HTTPS",
+            length: payload.count,
+            info: PacketModel.tlsDecryptedInfo,
+            hexDump: payload.map { String(format: "%02x", $0) }.joined(separator: " "),
+            payloadText: text,
+            direction: .outbound,
+            isReconstructed: false,
+            decryptedSequence: entry.sequence
+        )
+        writeJSON(packet)
     }
 
     override func stopTunnel(with reason: NEProviderStopReason,
@@ -178,13 +263,25 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         lifecycleQueue.async {
             self.stopped = true
             self.runningLock.withLock { $0 = false }
+            #if DEBUG
+            self.memoryLogTimer?.cancel()
+            #endif
             self.forwarder?.stop()
             // The listener stops first so no datagram can reach handle() after the drain below.
             self.mdnsListener?.stop()
 
             // Drain in-flight log writes so every appendPacket is queued before the pcap is closed and counted.
+            // The forwarder closed its sessions above, so their close events are already queued ahead of this block.
             var decryptedRequests = 0
+            var exchangeCounts: [String: Any] = [:]
             self.logQueue.sync {
+                if let recorder = self.exchangeRecorder {
+                    recorder.finishAll(reason: .tunnelStopped)
+                    recorder.close()
+                    exchangeCounts = ["exchanges": recorder.exchangesWritten, "lowMemoryEvents": recorder.lowMemoryEvents,
+                                      "droppedChunks": recorder.droppedChunks, "exchangeWriteFailures": recorder.writeFailures]
+                    self.exchangeRecorder = nil
+                }
                 self.logHandle?.closeFile()
                 self.logHandle = nil
                 decryptedRequests = self.sequence.decryptedRequests
@@ -203,7 +300,19 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             meta["state"] = "complete"
             meta["availableMemoryAtStart"] = self.availableMemoryAtStart
             meta["availableMemoryAtStop"] = os_proc_available_memory()
+            meta.merge(exchangeCounts) { _, new in new }
+            meta["exchangeLimits"] = self.exchangeLimitsName
             self.writeMeta(meta)
+            completionHandler()
+        }
+    }
+
+    /// iOS waits for the handler before the phone sleeps, so what was captured so far is put on disk first.
+    override func sleep(completionHandler: @escaping () -> Void) {
+        logQueue.async {
+            try? self.logHandle?.synchronize()
+            self.exchangeRecorder?.flush()
+            self.pcapWriter.flush()
             completionHandler()
         }
     }
@@ -282,6 +391,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         guard let jsonData = try? enc.encode(packet),
               let newline = "\n".data(using: .utf8) else { return }
-        fh.write(jsonData + newline)
+        // The throwing call, because write(_:) crashes the tunnel when storage is full.
+        try? fh.write(contentsOf: jsonData + newline)
     }
 }

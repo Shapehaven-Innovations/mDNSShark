@@ -205,6 +205,20 @@ private func ok(_ body: String) -> Data { bytes("HTTP/1.1 200 OK\r\nContent-Leng
         #expect(session.finish(reason: nil).isEmpty)
     }
 
+    @Test func headsOnlyAppliesToMessagesThatStartWhileItIsOn() {
+        let session = assembler()
+        _ = session.feedRequest(get("/1") + get("/2") + get("/3"))
+        _ = session.feedResponse(bytes("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nab"))
+        session.headsOnly = true
+        let records = session.feedResponse(bytes("cd") + ok("skipped"))
+        session.headsOnly = false
+        let last = session.feedResponse(ok("back"))
+        #expect(records.map { $0.response?.body } == [bytes("abcd"), nil])
+        #expect(records.last?.response?.bodyLength == 7)
+        #expect(records.last?.response?.complete == true)
+        #expect(last.first?.response?.body == bytes("back"))
+    }
+
     @Test func bufferedBytesFallsAfterEmit() {
         let session = assembler()
         #expect(session.bufferedBytes == 0)
