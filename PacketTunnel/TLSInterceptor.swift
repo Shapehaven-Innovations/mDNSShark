@@ -1181,9 +1181,11 @@ final class TLSSession {
             condition.unlock()
 
             guard !chunk.isEmpty, !sessionClosed else { continue }
-            conn.send(content: chunk, completion: .contentProcessed { [weak self] err in
-                if err != nil { self?.close() }
-            })
+            autoreleasepool {
+                conn.send(content: chunk, completion: .contentProcessed { [weak self] err in
+                    if err != nil { self?.close() }
+                })
+            }
         }
     }
 
@@ -1191,7 +1193,7 @@ final class TLSSession {
     private func passthroughReceive(from conn: NWConnection) {
         conn.receive(minimumIncompleteLength: 1, maximumLength: 65535) { [weak self] data, _, isDone, error in
             guard let self else { return }
-            if let data, !data.isEmpty { self.writeToDevice(data) }
+            if let data, !data.isEmpty { autoreleasepool { self.writeToDevice(data) } }
             if isDone || error != nil || self.sessionClosed {
                 self.close()
             } else {
@@ -1234,7 +1236,8 @@ final class TLSSession {
         while !sessionClosed {
             let n = Darwin.recv(fd, &buf, buf.count, 0)
             if n <= 0 { break }
-            writeToDevice(Data(buf.prefix(n)))
+            // Without a pool this thread keeps every packet it wrote until the connection ends, and iOS ends the tunnel at about 50 MB.
+            autoreleasepool { writeToDevice(Data(buf.prefix(n))) }
         }
         // Loopback EOF during a drain means every response byte and the close_notify already went through writeToDevice.
         if drainingToDevice { close() }

@@ -5,7 +5,7 @@ import Foundation
 // Thread-safe append via serial queue. stopCapture must not be called from this class's own queue.
 final class PCAPWriter {
     private let fileURL: URL
-    private let queue = DispatchQueue(label: "com.mDNSShark.pcapwriter")
+    private let queue = DispatchQueue(label: "com.mDNSShark.pcapwriter", autoreleaseFrequency: .workItem)
     private var fileHandle: FileHandle?
     private var packetCount: Int = 0
     private var reconstructedCount: Int = 0
