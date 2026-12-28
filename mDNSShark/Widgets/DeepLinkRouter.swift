@@ -72,6 +72,12 @@ final class DeepLinkRouter: ObservableObject {
         deviceLinkID = hit.id
     }
 
+    /// Leaving Devices drops a link that has not opened yet, so it cannot open on a later visit.
+    func cancelLink() {
+        pendingTarget = nil
+        if deviceLinkID != nil { deviceLinkID = nil }
+    }
+
     func scanFinished() {
         pendingTarget = nil
     }

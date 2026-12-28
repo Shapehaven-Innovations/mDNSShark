@@ -68,6 +68,17 @@ struct DeepLinkRouterTests {
         r.devicesChanged([DiscoveredDevice(hostname: "late", ipAddress: "192.168.1.99")])
         #expect(r.deviceLinkID == nil)
     }
+    @Test("leaving Devices drops a link that has not opened yet, matched or still waiting") func cancelDropsLink() {
+        let r = DeepLinkRouter()
+        let link = URL(string: "mdnsshark://device?mac=aa:bb:cc:dd:ee:ff")!
+        _ = r.open(link, devices: [tv], isScanning: false)
+        r.cancelLink()
+        #expect(r.deviceLinkID == nil)
+        _ = r.open(link, devices: [], isScanning: true)
+        r.cancelLink()
+        r.devicesChanged([tv])
+        #expect(r.deviceLinkID == nil)
+    }
     @Test("an idle miss with rows does not wait") func idleMissDoesNotWait() {
         let r = DeepLinkRouter()
         _ = r.open(URL(string: "mdnsshark://device?ip=192.168.1.99")!, devices: [tv], isScanning: false)

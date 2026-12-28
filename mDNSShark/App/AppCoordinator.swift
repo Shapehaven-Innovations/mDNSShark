@@ -61,7 +61,9 @@ struct TabNavigation: Equatable {
 
 @MainActor
 final class AppCoordinator: ObservableObject {
-    @Published var navigation = TabNavigation()
+    @Published var navigation = TabNavigation() {
+        didSet { if navigation.selected != .devices { deepLinkRouter.cancelLink() } }
+    }
     /// The first-launch note, shown on Devices until it is closed.
     @Published var showsOnboarding = false
     /// Why the last TLS session dropped, in plain words; empty when there is nothing to show.
