@@ -45,6 +45,11 @@ struct TopologyPins: Equatable {
         for index in pins.indices { pins[index].record = pins[index].record.map { absorbed[$0] ?? $0 } }
     }
 
+    /// Drops the pins of records that are not in `records`; pins by address stay.
+    mutating func keep(records: Set<UUID>) {
+        pins.removeAll { $0.record.map { !records.contains($0) } ?? false }
+    }
+
     private static func matches(_ pin: Pin, _ recordID: UUID?, _ ip: String, _ network: LANNetwork?) -> Bool {
         if let record = pin.record { return record == recordID }
         guard let pinnedOn = pin.network, let network else { return false }

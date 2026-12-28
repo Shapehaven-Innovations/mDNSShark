@@ -356,7 +356,8 @@ enum LANMatcher {
     /// Names devices ship with, which say nothing about whose device it is.
     private static let defaultHostNames: Set<String> = [
         "iphone", "ipad", "macbook", "macbook-pro", "macbook-air", "imac", "mac", "mac-mini", "mac-studio", "mac-pro", "apple-tv",
-        "android", "localhost", "router", "printer"
+        "android", "localhost", "router", "printer", "raspberrypi", "ubuntu", "debian", "openwrt", "espressif", "esp32", "nas",
+        "chromecast", "roku", "desktop", "laptop", "pc", "server", "hp", "brother", "epson", "canon"
     ]
 
     /// True for a default name in any domain, also with a number after it such as "iphone-2".

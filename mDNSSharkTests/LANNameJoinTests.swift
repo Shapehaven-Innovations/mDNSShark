@@ -15,8 +15,8 @@ struct LANNameJoinTests {
     private let defaults = UserDefaults(suiteName: "LANNameJoinTests.\(UUID().uuidString)")!
     private var pins: TopologyPins { TopologyPins(raw: defaults.string(forKey: TopologyPins.storageKey) ?? "") }
 
-    private func inventory() -> LANInventory {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("lan-join-\(UUID().uuidString)/devices.json")
+    private func inventory(at url: URL? = nil) -> LANInventory {
+        let url = url ?? FileManager.default.temporaryDirectory.appendingPathComponent("lan-join-\(UUID().uuidString)/devices.json")
         return LANInventory(store: LANInventoryStore(fileURL: url), debounce: .seconds(60), defaults: defaults)
     }
 
@@ -111,7 +111,50 @@ struct LANNameJoinTests {
         #expect(pins.contains(recordID: id, ip: "192.168.1.20", network: home))
     }
 
-    @Test("default names never join", arguments: ["iPhone.local", "MacBook-Pro.local.", "macbook-pro-2.local", "mac.lan", "Android-14.local", "printer"])
+    @Test("forgetting a device drops its pin, a file that could not be read does not") func pinsOfMissingRecords() throws {
+        let (inv, id) = namedAtHome(host)
+        let elsewhere = UUID()
+        pin(id)
+        pin(elsewhere)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("lan-join-\(UUID().uuidString)/devices.json")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        for broken in ["{\"schema\": 99}", "not json"] {
+            try Data(broken.utf8).write(to: url)
+            _ = inventory(at: url)
+            #expect(pins.contains(recordID: id, ip: "", network: nil))
+        }
+        // The next launch reads the saved devices, so only the pin of a record that is gone goes.
+        _ = inventory(at: inv.store.fileURL)
+        #expect(pins.contains(recordID: id, ip: "", network: nil))
+        #expect(!pins.contains(recordID: elsewhere, ip: "", network: nil))
+        inv.forget(recordID: id)
+        #expect(pins.isEmpty)
+    }
+
+    @Test("without any MAC, as on most iPhones, the name alone joins and leads back") func noMACs() {
+        let (inv, id) = namedAtHome(host, mac: nil)
+        let away = obs("10.0.0.7", mac: nil, host: host, at: 100)
+        scan(inv, work, away)
+        #expect(inv.record(forRow: away.rowID)?.id == id)
+        let back = obs("192.168.1.31", mac: nil, host: host, at: 200)
+        scan(inv, home, back)
+        #expect(inv.record(forRow: back.rowID)?.id == id)
+        #expect(inv.records.count == 1)
+    }
+
+    @Test("a row with the name does not join while the saved device is live by its MAC") func savedDeviceIsLive() {
+        let (inv, id) = namedAtHome(host, mac: "3c:22:fb:00:00:01")
+        let itself = LANObservation(ip: "10.0.0.6", ipv4s: ["10.0.0.6"], macs: ["3c:22:fb:00:00:01"], seenAt: t0 + 100)
+        let other = obs("10.0.0.7", mac: workMAC, host: host, at: 100)
+        for rows in [[itself, other], [other, itself]] {
+            inv.scanDidFinish(LANScanInput(observations: rows, network: work, macsHidden: false))
+            #expect(inv.record(forRow: itself.rowID)?.id == id)
+            #expect(inv.record(forRow: other.rowID)?.id != id)
+        }
+    }
+
+    @Test("default names never join", arguments: ["iPhone.local", "MacBook-Pro.local.", "macbook-pro-2.local", "mac.lan", "Android-14.local", "printer",
+                                                             "raspberrypi.local", "NAS-2.local", "laptop"])
     func genericNames(name: String) {
         let (inv, id) = namedAtHome(name)
         let stranger = obs("10.0.0.7", mac: workMAC, host: name, at: 100)

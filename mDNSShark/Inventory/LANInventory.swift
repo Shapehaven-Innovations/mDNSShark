@@ -63,6 +63,7 @@ final class LANInventory: ObservableObject {
         self.provisionalDelay = provisionalDelay
         store.load()
         records = store.records
+        dropMissingPins()
         self.history.startLoading { [weak self] in
             guard let self else { return }
             self.historyEntries = self.history.entries
@@ -129,6 +130,14 @@ final class LANInventory: ObservableObject {
         guard !absorbed.isEmpty else { return }
         updateHistory { try $0.remap(absorbed) }
         updatePins { $0.follow(absorbed) }
+    }
+
+    /// Drops pins of records that no longer exist. An empty list only counts when the user emptied it, since a file that failed to
+    /// load is empty too.
+    private func dropMissingPins(emptiedByUser: Bool = false) {
+        guard store.isWritable, emptiedByUser || !records.isEmpty else { return }
+        let ids = Set(records.map(\.id))
+        updatePins { $0.keep(records: ids) }
     }
 
     private func updatePins(_ change: (inout TopologyPins) -> Void) {
@@ -335,6 +344,7 @@ final class LANInventory: ObservableObject {
         let provisionalRows = provisional.filter { $0.value == recordID }.keys
         suppressedRows.formUnion(provisionalRows)
         records = store.records
+        dropMissingPins(emptiedByUser: true)
         bindings = bindings.mapValues { binding in
             switch binding {
             case .record(let id), .held(let id): return id == recordID ? .unmatched : binding
@@ -367,6 +377,7 @@ final class LANInventory: ObservableObject {
         suppressedRows.formUnion(bindings.keys)
         suppressedRows.formUnion((scanVM?.devices ?? []).map(\.id))
         records = []
+        dropMissingPins(emptiedByUser: true)
         bindings = bindings.mapValues { _ in .unmatched }
             .merging(provisional.keys.map { ($0, LANBinding.unmatched) }, uniquingKeysWith: { _, new in new })
         provisional = [:]
@@ -492,6 +503,7 @@ final class LANInventory: ObservableObject {
         }
         follow(result.absorbed)
         records = store.records
+        dropMissingPins()
         // A row that is not settled and matched nothing keeps what it was bound to, so it does not lose its name while the scan runs.
         var next = result.bindings
         for o in live where !(o.settled && o.answered) && next[o.rowID] == .unmatched {
