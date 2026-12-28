@@ -1,23 +1,22 @@
 // PacketTunnel/TeardownAckGate.swift
 import Foundation
 
-/// Decides whether a device segment that arrives after its session is already
-/// torn down still needs a synthetic ACK.
-///
-/// A device retransmits its FIN until it sees an ack for it, and every retry
-/// arrives with the same sequence number. Answering each one sent an identical
-/// ACK to the device and recorded an identical pcap frame for it — issue #36 had
-/// 7,930 device ACK|FIN records and 7,927 peer ACK records in 0.365 s. One ack
-/// per covered sequence range is enough; a repeat of it is a retransmit.
+/// Decides whether a device segment arriving after its session was torn down gets an ACK (#36).
+/// New sequence ranges always do; a repeat does only after a retransmit-sized gap, in case the first ACK was lost.
 struct TeardownAckGate {
-    private var lastAckedSeq: UInt32?
+    /// Below a real TCP retransmit timeout, far above the microsecond spacing of the repeats in #36.
+    static let retransmitGap: TimeInterval = 0.1
 
-    /// True when the range `seq ..< seq + consumed` has not been acked yet,
-    /// false when the segment only retransmits one that was.
-    mutating func shouldAck(seq: UInt32, consumed: UInt32) -> Bool {
+    private var highestAcked: UInt32?
+    private var lastAnswer: TimeInterval = 0
+
+    /// `now` is a monotonic time in seconds, such as `ProcessInfo.systemUptime`.
+    mutating func shouldAck(seq: UInt32, consumed: UInt32, now: TimeInterval) -> Bool {
         let next = seq &+ consumed
-        defer { lastAckedSeq = next }
-        guard let last = lastAckedSeq else { return true }
-        return next != last && next &- last < 0x8000_0000
+        let isNew = highestAcked.map { next != $0 && next &- $0 < 0x8000_0000 } ?? true
+        guard isNew || now - lastAnswer >= Self.retransmitGap else { return false }
+        if isNew { highestAcked = next }
+        lastAnswer = now
+        return true
     }
 }
