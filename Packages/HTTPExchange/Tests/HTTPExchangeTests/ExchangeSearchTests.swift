@@ -45,6 +45,12 @@ import Testing
         #expect(matches("needle", record) == false)
     }
 
+    @Test func hugeBodyTextIsCutOnACharacterBoundary() {
+        let text = ExchangeSearch.indexText(for: record, bodyText: "a" + String(repeating: "\u{E9}", count: 100_000))
+        #expect(text.utf8.count < 2 * ExchangeSearch.bodyIndexLimit + 200)
+        #expect(text.contains("\u{FFFD}") == false)
+    }
+
     @Test func indexTextIsLowercased() {
         let text = ExchangeSearch.indexText(for: record, bodyText: "BODY")
         #expect(text == text.lowercased())

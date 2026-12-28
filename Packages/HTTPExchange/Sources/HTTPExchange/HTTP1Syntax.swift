@@ -10,13 +10,10 @@ package enum HTTP1Syntax {
     }
 
     package static func exactUTF8(_ bytes: some Collection<UInt8>) -> String? {
+        // The comparison below catches every replaced byte, and unlike String(bytes:encoding:) this never touches a byte order mark.
+        // swiftlint:disable:next optional_data_string_conversion
         let text = String(decoding: bytes, as: UTF8.self)
         return text.utf8.elementsEqual(bytes) ? text : nil
-    }
-
-    /// For text cut at a byte limit, where the last character may be broken.
-    package static func lossyUTF8(_ bytes: some Collection<UInt8>) -> String {
-        String(decoding: bytes, as: UTF8.self)
     }
 
     package static func isTokenByte(_ byte: UInt8) -> Bool {

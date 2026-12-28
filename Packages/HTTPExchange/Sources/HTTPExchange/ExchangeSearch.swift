@@ -35,7 +35,8 @@ public enum ExchangeSearch {
         var lines = [record.request?.method, record.host, record.request?.target, record.response?.status.map(String.init)].compactMap { $0 }
         lines += headerLines(of: record)
         if let bodyText {
-            lines.append(bodyText.utf8.count <= 2 * bodyIndexLimit ? bodyText : HTTP1Syntax.lossyUTF8(bodyText.utf8.prefix(2 * bodyIndexLimit)))
+            let end = bodyText.utf8.index(bodyText.startIndex, offsetBy: 2 * bodyIndexLimit, limitedBy: bodyText.endIndex)
+            lines.append(String(bodyText[..<(end ?? bodyText.endIndex)]))
         }
         return lines.joined(separator: "\n").lowercased()
     }
