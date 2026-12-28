@@ -112,7 +112,10 @@ final class SecurityViewModel: ObservableObject {
     }
 
     /// The name findings show: the saved name when there is one, else the raw one. Finding identity never reads it.
-    static func findingName(_ device: DiscoveredDevice) -> String { "\(device.shownName) · \(device.ipAddress)" }
+    /// A device with no name is just its address, not the address twice.
+    static func findingName(_ device: DiscoveredDevice) -> String {
+        device.shownName == device.ipAddress ? device.ipAddress : "\(device.shownName) · \(device.ipAddress)"
+    }
 
     /// The raw network name, only when a saved name replaces it in `findingName`.
     static func rawName(_ device: DiscoveredDevice) -> String? {

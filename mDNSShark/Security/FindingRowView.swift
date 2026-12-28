@@ -104,6 +104,7 @@ struct FindingRowView: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(entry.cveID)
                                         .font(.footnote.monospaced().weight(.semibold))
+                                        .wholeValue()
                                     Text(entry.title)
                                         .font(.footnote)
                                         .foregroundColor(.secondary)

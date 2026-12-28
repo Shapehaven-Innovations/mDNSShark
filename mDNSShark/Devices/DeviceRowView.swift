@@ -14,6 +14,8 @@ struct DeviceRowModel: Equatable {
     /// "192.168.1.30 · Synology NAS"; nil when it would only repeat the title.
     let detail: String?
     let mac: String
+    /// True for a real address, which must stay on one line; the "MAC unknown" notes may wrap.
+    let macIsAddress: Bool
     /// Notes that change how the row is read, for example a device the user marked Unrecognized.
     let marks: [Mark]
     let status: SecurityStatus
@@ -31,6 +33,7 @@ struct DeviceRowModel: Equatable {
         case DiscoveredDevice.ownMACUnreadable: mac = "MAC not readable by iOS"
         default: mac = shownMAC
         }
+        macIsAddress = device.macAddress != nil || (isOwnPhone && device.saved?.enteredMAC != nil)
         var marks: [Mark] = []
         if device.isMarkedUnrecognized { marks.append(Mark(text: "Unrecognized", isCritical: true)) }
         if device.isOnLocalSubnet == false { marks.append(Mark(text: "Other network", isCritical: false)) }
@@ -70,6 +73,7 @@ struct DeviceRowView: View {
                 Text(verbatim: model.title).font(.headline)
                 if let detail = model.detail { Text(verbatim: detail).font(.footnote).foregroundStyle(.secondary) }
                 Text(verbatim: model.mac).font(.footnote.monospaced()).foregroundStyle(.secondary)
+                    .wholeValue(model.macIsAddress && (stacked || !model.mac.contains(" ")))
                 if !model.marks.isEmpty {
                     FlowLayout(spacing: 6) {
                         ForEach(model.marks) { mark in

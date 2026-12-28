@@ -114,7 +114,7 @@ struct DeviceDetailView: View {
                             DetailRow(label: "First seen", value: when(record.firstSeen))
                             DetailRow(label: "Last seen", value: when(record.lastSeen))
                             ForEach(Array(record.identifiers.enumerated()), id: \.offset) { _, id in
-                                DetailRow(label: titles[id.kind] ?? "", value: id.raw ?? id.value, selectable: true)
+                                DetailRow(label: titles[id.kind] ?? "", value: id.raw ?? id.value, selectable: true, whole: id.kind == .mac)
                             }
                         }
                     }
@@ -206,7 +206,8 @@ struct DeviceDetailView: View {
                 TitledCard(title: "Device Info") {
                     VStack(alignment: .leading, spacing: 10) {
                         let isOwnPhone = device.isOwnPhone(ownKeys: scanVM.ownAddressMatchKeys)
-                        DetailRow(label: "MAC Address", value: device.macDisplay(isOwnPhone: isOwnPhone))
+                        DetailRow(label: "MAC Address", value: device.macDisplay(isOwnPhone: isOwnPhone),
+                                  whole: device.macAddress != nil || (isOwnPhone && device.saved?.enteredMAC != nil))
                         if let note = device.macNote(vendorLookup: { OUIDatabase.shared.manufacturer(for: $0) }) {
                             Text(note).font(.caption).foregroundColor(.secondary)
                         }
@@ -313,7 +314,7 @@ struct DeviceDetailView: View {
                     Text("Last seen is the last scan that heard this device.").font(.caption).foregroundColor(.secondary)
                     DetailRow(label: "Matched by", value: matched)
                     ForEach(Array(record.identifiers.enumerated()), id: \.offset) { _, id in
-                        DetailRow(label: titles[id.kind] ?? "", value: id.raw ?? id.value, selectable: true)
+                        DetailRow(label: titles[id.kind] ?? "", value: id.raw ?? id.value, selectable: true, whole: id.kind == .mac)
                     }
                     if device.saved?.byAddress == true {
                         Text("This device reported no MAC address or host name. If your router gives \(device.ipAddress) to another device, this name follows the address.")
@@ -324,7 +325,7 @@ struct DeviceDetailView: View {
                 }
                 if isOwnPhone, device.macAddress == nil {
                     if let entered = device.saved?.enteredMAC {
-                        DetailRow(label: "Wi-Fi address", value: "\(entered) (entered by you)", selectable: true)
+                        DetailRow(label: "Wi-Fi address", value: "\(entered) (entered by you)", selectable: true, whole: true)
                     } else {
                         Text(DiscoveredDevice.ownMACPointer).font(.caption).foregroundColor(.secondary)
                     }

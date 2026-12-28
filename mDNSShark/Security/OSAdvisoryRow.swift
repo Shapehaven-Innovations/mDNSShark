@@ -3,6 +3,7 @@ import SwiftUI
 
 /// One tappable row at the top of Security while this device's iOS is missing the CVE-2026-114015 fix.
 struct OSAdvisoryRow: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let advisory: OSAdvisoryRule.Advisory
     let onOpen: () -> Void
 
@@ -16,7 +17,16 @@ struct OSAdvisoryRow: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(advisory.title).font(.body).foregroundStyle(.primary)
-                        Text(advisory.subtitle).font(.footnote).foregroundStyle(.secondary)
+                        Group {
+                            if dynamicTypeSize.isAccessibilitySize {
+                                // On its own line, so the CVE number is never split.
+                                Text(OSAdvisoryRule.cveID).wholeValue()
+                                Text(advisory.action)
+                            } else {
+                                Text(advisory.subtitle)
+                            }
+                        }
+                        .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
                 .multilineTextAlignment(.leading)

@@ -43,14 +43,16 @@ struct TabNavigation: Equatable {
     func generation(_ tab: AppTab) -> Int { generations[tab, default: 0] }
 
     /// Follows a link. The tab it leaves and the one it opens start fresh, so nothing covers the target.
+    /// Taps on the tab bar set `selected` directly and reset nothing.
     mutating func go(to destination: AppDestination) {
         switch destination {
         case .settings:
+            guard !showSettings else { return }
+            generations[selected, default: 0] += 1
             showSettings = true
         case .tab(let tab):
             showSettings = false
-            guard tab != selected else { return }
-            generations[selected, default: 0] += 1
+            if tab != selected { generations[selected, default: 0] += 1 }
             generations[tab, default: 0] += 1
             selected = tab
         }

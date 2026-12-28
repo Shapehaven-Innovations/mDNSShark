@@ -184,6 +184,17 @@ struct LANTypeStatusTests {
         #expect(after?.deviceID == d.id)
     }
 
+    @Test func namelessDeviceShowsItsAddressOnce() {
+        let vm = securityVM()
+        var a = device("192.168.1.1", "192.168.1.1"), b = device("192.168.1.2", "192.168.1.2")
+        a.openPorts = [23]
+        b.openPorts = [23]
+        vm.assess(devices: [a, b])
+        #expect(vm.findingsByDevice.map(\.deviceName) == ["192.168.1.1", "192.168.1.2"])
+        #expect(vm.exportText.contains("[192.168.1.1]"))
+        #expect(!vm.exportText.contains("192.168.1.1 · 192.168.1.1"))
+    }
+
     @Test func reportShowsCustomAndRawName() {
         let vm = securityVM()
         var d = device("tv.local", "192.168.1.60", saved: record(name: "Den TV"))

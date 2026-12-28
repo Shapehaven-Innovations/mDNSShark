@@ -7,7 +7,7 @@ import StoreKit
 struct SettingsView: View {
     @EnvironmentObject var securityVM: SecurityViewModel
     @EnvironmentObject var bluetoothVM: BluetoothViewModel
-    // The coordinator publishes only the tab and the Devices filter request, so reading scan and capture state through it adds no scan or packet re-renders.
+    // The coordinator publishes only navigation and banner state, so reading scan and capture state through it adds no scan or packet re-renders.
     @EnvironmentObject private var coordinator: AppCoordinator
     @Environment(\.dismiss) private var dismiss
     @StateObject private var purchase = PurchaseManager.shared

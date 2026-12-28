@@ -103,10 +103,31 @@ struct TabNavigationTests {
         #expect(nav.generation(.devices) == 1)
         #expect(nav.generation(.security) == 0)
     }
-    @Test("a link to the open tab leaves its screens alone") func sameTabIsKept() {
+    @Test("a link to the open tab rebuilds it once, so an open sheet closes") func sameTabLinkClosesItsSheet() {
         var nav = TabNavigation(selected: .devices)
         nav.go(to: .tab(.devices))
+        #expect(nav.selected == .devices)
+        #expect(nav.generation(.devices) == 1)
+        #expect(nav.generation(.topology) == 0)
+    }
+    @Test("the settings link rebuilds only the open tab, so its sheet makes room for Settings") func settingsLinkClosesTheTabSheet() {
+        var nav = TabNavigation(selected: .packets)
+        nav.go(to: .settings)
+        #expect(nav.showSettings)
+        #expect(nav.generation(.packets) == 1)
         #expect(nav.generation(.devices) == 0)
+    }
+    @Test("the settings link with Settings already open changes nothing") func settingsLinkWhileOpen() {
+        let open = TabNavigation(selected: .packets, showSettings: true)
+        var nav = open
+        nav.go(to: .settings)
+        #expect(nav == open)
+    }
+    @Test("tapping a tab, the current one included, resets nothing") func tabTapResetsNothing() {
+        var nav = TabNavigation(selected: .devices)
+        nav.selected = .devices
+        nav.selected = .security
+        for tab in AppTab.allCases { #expect(nav.generation(tab) == 0) }
     }
 }
 

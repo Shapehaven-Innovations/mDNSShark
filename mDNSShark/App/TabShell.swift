@@ -141,12 +141,11 @@ struct TabBannerCards: View {
     let tab: AppTab
 
     var body: some View {
-        VStack(spacing: 12) {
-            TabBanners(tab: tab)
-                .padding(16)
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
-        }
-        .padding(.horizontal)
+        // No container: with no banners this adds nothing to the parent stack, not even its spacing.
+        TabBanners(tab: tab)
+            .padding(16)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+            .padding(.horizontal)
     }
 }
 
