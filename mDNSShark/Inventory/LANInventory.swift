@@ -28,9 +28,13 @@ final class LANInventory: ObservableObject {
     /// Rows that showed a read-only match which is gone, so they show no saved fields instead of keeping the old ones.
     private var droppedProvisional = Set<UUID>()
 
+    /// Every recorded scan, oldest first.
+    @Published private(set) var historyEntries: [LANScanEntry] = []
+
     /// Fires after records or bindings change, so the scan view model can refresh the saved fields on its rows.
     let changes = PassthroughSubject<Void, Never>()
     let store: LANInventoryStore
+    let history: LANChangeStore
     var isWritable: Bool { store.isWritable }
     private let debounce: Duration
     private var lateTask: Task<Void, Never>?
@@ -42,12 +46,56 @@ final class LANInventory: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
     private let logger = Logger(subsystem: "com.mDNSShark", category: "LANInventory")
 
-    init(store: LANInventoryStore, debounce: Duration = .seconds(2), provisionalDelay: Duration = .milliseconds(300)) {
+    /// `history` defaults to a file beside the saved devices.
+    init(store: LANInventoryStore, history: LANChangeStore? = nil, debounce: Duration = .seconds(2), provisionalDelay: Duration = .milliseconds(300)) {
         self.store = store
+        self.history = history ?? LANChangeStore(fileURL: store.fileURL.deletingLastPathComponent().appendingPathComponent("changes.json"))
         self.debounce = debounce
         self.provisionalDelay = provisionalDelay
         store.load()
         records = store.records
+        self.history.load()
+        historyEntries = self.history.entries
+    }
+
+    // MARK: change history
+
+    /// The newest recorded scan, nil when it was on another network than the current one.
+    var latestEntry: LANScanEntry? {
+        guard let currentNetwork, let newest = historyEntries.last, LANMatcher.compatible(newest.network, currentNetwork) else { return nil }
+        return newest
+    }
+
+    /// The last recorded change of one device, with the scan it was found in.
+    func lastChange(forRecord id: UUID) -> (event: LANChangeEvent, scannedAt: Date)? {
+        for entry in historyEntries.reversed() {
+            if let event = entry.events.last(where: { $0.recordID == id }) { return (event, entry.startedAt) }
+        }
+        return nil
+    }
+
+    /// Row id to the ports whose certificate differs from the one seen before the latest scan.
+    var certificateChangesByRow: [UUID: [Int]] {
+        guard let events = latestEntry?.events.filter({ $0.kind == .certificateChanged }), !events.isEmpty else { return [:] }
+        let ports = Dictionary(grouping: events, by: \.recordID).mapValues { $0.compactMap(\.port) }
+        return bindings.compactMapValues { binding in
+            guard case .record(let id) = binding else { return nil }
+            return ports[id]
+        }
+    }
+
+    private func recordHistory(_ input: LANScanInput, live: [LANObservation], ambiguous: [UUID: [UUID]]) {
+        guard let network = input.network, !network.subnet.isEmpty, let startedAt = live.first?.seenAt else { return }
+        let scan = LANChangeDiff.Scan(startedAt: startedAt, network: network, wifi: input.wifi, observations: live,
+                                      bindings: bindings, ambiguousCandidates: ambiguous)
+        updateHistory { try $0.upsert(LANChangeDiff.entry(for: scan, records: records, history: $0.entries), keeping: Set(records.map(\.id))) }
+    }
+
+    private func updateHistory(_ change: (LANChangeStore) throws -> Void) {
+        do { try change(history) } catch {
+            logger.error("Change history write failed: \(error.localizedDescription, privacy: .public)")
+        }
+        if historyEntries != history.entries { historyEntries = history.entries }
     }
 
     /// The record a live row is bound to; held, ambiguous and unmatched rows have none.
@@ -227,6 +275,7 @@ final class LANInventory: ObservableObject {
     func forget(recordID: UUID) -> Bool {
         guard store.isWritable else { return false }
         do { try store.remove(id: recordID) } catch { return false }
+        updateHistory { try $0.remove(recordID: recordID) }
         suppressedRows.formUnion(bindings.filter { $0.value == .record(recordID) || $0.value == .held(recordID) }.keys)
         let provisionalRows = provisional.filter { $0.value == recordID }.keys
         suppressedRows.formUnion(provisionalRows)
@@ -244,10 +293,14 @@ final class LANInventory: ObservableObject {
         return true
     }
 
-    /// Removes the saved file and its aside copies. The widget snapshot is last-scan data and is left alone.
+    /// Removes the saved file, the change history and their aside copies. The widget snapshot is last-scan data and is left alone.
     @discardableResult
     func deleteAll() -> Bool {
-        do { try store.deleteAll() } catch {
+        do {
+            try history.deleteAll()
+            historyEntries = []
+            try store.deleteAll()
+        } catch {
             logger.error("Delete all failed: \(error.localizedDescription, privacy: .public)")
             return false
         }
@@ -389,6 +442,7 @@ final class LANInventory: ObservableObject {
         ambiguousCandidates = result.ambiguousCandidates
         macsHidden = input.macsHidden
         matchedBy = Self.matchKinds(live, bindings: next, records: records)
+        recordHistory(input, live: live, ambiguous: result.ambiguousCandidates)
     }
 
     /// MAC when a saved MAC is among the row's, else host name when a saved host is, else the address.
