@@ -45,7 +45,7 @@ struct LANMatcherTests {
     }
 
     @Test func macNormalizationRejectsUnusableAddresses() {
-        for raw in ["00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff", "01:00:5e:00:00:fb", "00:00:5e:00:01:05", "zz:zz", "3c:22", ""] {
+        for raw in ["00:00:00:00:00:00", "02:00:00:00:00:00", "02-00-00-00-00-00", "ff:ff:ff:ff:ff:ff", "01:00:5e:00:00:fb", "00:00:5e:00:01:05", "zz:zz", "3c:22", ""] {
             #expect(LANMatcher.normalizeMAC(raw) == nil, "\(raw)")
         }
     }
@@ -61,6 +61,30 @@ struct LANMatcherTests {
         #expect(LANMatcher.normalizeHost("192.168.1.5") == nil)
         #expect(LANMatcher.normalizeHost("fe80::1") == nil)
         #expect(LANMatcher.normalizeHost("  ") == nil)
+    }
+
+    // MARK: the placeholder iOS returns for a hidden MAC
+
+    @Test func aStoredPlaceholderGatewayNeverMatchesNetworks() {
+        let hidden = "02:00:00:00:00:00"
+        let a = LANNetwork(subnet: "192.168.1.0/24", gatewayMAC: hidden), b = LANNetwork(subnet: "10.0.0.0/24", gatewayMAC: hidden)
+        #expect(!LANMatcher.compatible(a, b))
+        #expect(!LANMatcher.anchored(a, nil, a, nil))
+        #expect(a.knownGatewayMAC == nil && net.knownGatewayMAC == net.gatewayMAC)
+        let entry = LANScanEntry(startedAt: t0, updatedAt: t0, network: a, bound: [], seen: [], snapshots: [:], events: [])
+        #expect(!entry.hasAnchor)
+        // Kept as stored until the real address is known.
+        #expect(a.merged(with: LANNetwork(subnet: a.subnet)).gatewayMAC == hidden)
+        #expect(a.merged(with: net).gatewayMAC == net.gatewayMAC)
+    }
+
+    @Test func aStoredPlaceholderIdentifierIsIgnoredButKept() {
+        let hidden = "02:00:00:00:00:00"
+        let old = rec(macs: [hidden], hosts: ["tv.local"])
+        let r = run([obs(ip: "192.168.1.60", macs: [hidden], hosts: ["lamp.local"])], [old])
+        #expect(r.records.count == 2)
+        #expect(r.records.first { $0.id == old.id }.map { values($0, .mac) } == [hidden])
+        #expect(r.records.first { $0.id != old.id }.map { values($0, .mac) } == [])
     }
 
     // MARK: network compatibility

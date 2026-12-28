@@ -342,7 +342,7 @@ struct DeviceDetailView: View {
                     } else {
                         Text(DiscoveredDevice.ownMACPointer).font(.caption).foregroundColor(.secondary)
                     }
-                } else if lanInventory.macsHidden, let record, !record.identifiers.contains(where: { $0.kind == .mac }) {
+                } else if lanInventory.macsHidden, let record, !record.identifiers.contains(where: { $0.kind == .mac && LANMatcher.normalizeMAC($0.value) != nil }) {
                     Text("MAC addresses are not available on this network or iOS version.")
                         .font(.caption).foregroundColor(.secondary)
                 }

@@ -161,12 +161,13 @@ enum LANMatcher {
         return octets
     }
 
-    /// False for addresses no single device owns: all zeros, all ones, multicast and the VRRP virtual router range.
+    /// False for addresses no single device owns: all zeros, all ones, multicast, the VRRP virtual router range and 02:00:00:00:00:00,
+    /// which iOS returns in place of a hidden address.
     static func isOwnMAC(_ octets: [String]) -> Bool {
         let b = octets.compactMap { UInt8($0, radix: 16) }
         guard b.count == 6 else { return false }
         if b.allSatisfy({ $0 == 0 }) || b.allSatisfy({ $0 == 0xff }) { return false }
-        if b[0] & 1 == 1 { return false }
+        if b[0] & 1 == 1 || b == [2, 0, 0, 0, 0, 0] { return false }
         if b[0] == 0 && b[1] == 0 && b[2] == 0x5e && b[3] == 0 && b[4] == 1 { return false }
         return true
     }
@@ -199,7 +200,7 @@ enum LANMatcher {
 
     /// The strongest anchor known on both sides decides: gateway MAC, then UDN sets; otherwise the subnet.
     static func compatible(_ a: LANNetwork, _ b: LANNetwork) -> Bool {
-        if let x = a.gatewayMAC.flatMap(normalizeMAC), let y = b.gatewayMAC.flatMap(normalizeMAC) { return x == y }
+        if let x = a.knownGatewayMAC, let y = b.knownGatewayMAC { return x == y }
         if !a.gatewayUDNs.isEmpty, !b.gatewayUDNs.isEmpty { return !Set(a.gatewayUDNs).isDisjoint(with: b.gatewayUDNs) }
         return a.subnet == b.subnet
     }
@@ -207,7 +208,7 @@ enum LANMatcher {
     /// Whether two scans were surely on one network: the same router ID, else the same Wi-Fi name and subnet. A shared subnet alone
     /// proves nothing, since most home networks use the same few.
     static func anchored(_ a: LANNetwork, _ wifiA: WiFiNetwork?, _ b: LANNetwork, _ wifiB: WiFiNetwork?) -> Bool {
-        if let x = a.gatewayMAC.flatMap(normalizeMAC), let y = b.gatewayMAC.flatMap(normalizeMAC) { return x == y }
+        if let x = a.knownGatewayMAC, let y = b.knownGatewayMAC { return x == y }
         if !a.gatewayUDNs.isEmpty, !b.gatewayUDNs.isEmpty { return !Set(a.gatewayUDNs).isDisjoint(with: b.gatewayUDNs) }
         guard let x = wifiA?.ssid, let y = wifiB?.ssid else { return false }
         return x == y && a.subnet == b.subnet
@@ -260,7 +261,7 @@ enum LANMatcher {
 
     /// The MACs reconcile ignores for `o`: those shared by two rows of `rows`, and the gateway's on a non-gateway row.
     static func droppedMACs(for o: LANObservation, among rows: [LANObservation], network: LANNetwork) -> Set<String> {
-        let gatewayMAC = network.gatewayMAC.flatMap(normalizeMAC)
+        let gatewayMAC = network.knownGatewayMAC
         var d = sharedMACs(rows, gatewayMAC: gatewayMAC)
         if let gatewayMAC, !o.isGateway { d.insert(gatewayMAC) }
         return d
@@ -363,7 +364,7 @@ enum LANMatcher {
             return LANReconcileResult(records: records, bindings: bindings, suggestions: [])
         }
         var recs = records
-        let gatewayMAC = network.gatewayMAC.flatMap(normalizeMAC)
+        let gatewayMAC = network.knownGatewayMAC
         let shared = sharedMACs(observations, gatewayMAC: gatewayMAC)
         func dropped(_ o: LANObservation) -> Set<String> {
             var d = shared
@@ -509,7 +510,7 @@ enum LANMatcher {
 
         // A visit re-anchors stored networks only when the record already held one of the row's MACs or already had an anchor.
         let carriesAnchor = r.identifiers.contains {
-            compatible($0.network, network) && ($0.network.gatewayMAC != nil || !$0.network.gatewayUDNs.isEmpty)
+            compatible($0.network, network) && ($0.network.knownGatewayMAC != nil || !$0.network.gatewayUDNs.isEmpty)
         }
         let viaMAC = r.identifiers.contains { macKey($0).map { ev.global.contains($0) || ev.local.contains($0) } ?? false }
         if carriesAnchor || viaMAC {
@@ -609,7 +610,7 @@ enum LANMatcher {
                 olds.append(id.network)
             }
         }
-        let hostsCount = network.gatewayMAC.flatMap(normalizeMAC) == nil
+        let hostsCount = network.knownGatewayMAC == nil
         for old in olds {
             let members = recs.filter { !$0.isAddressEntry && $0.identifiers.contains { $0.kind != .ip && $0.network == old } }
             var macHits = Set<UUID>(), hostHits = Set<UUID>()
@@ -692,9 +693,12 @@ enum LANMatcher {
 }
 
 extension LANNetwork {
+    /// The router's MAC when it identifies a router; a placeholder saved by an earlier version stays stored but counts as unknown.
+    var knownGatewayMAC: String? { gatewayMAC.flatMap(LANMatcher.normalizeMAC) }
+
     /// Adds anchors the other side knows; never erases one.
     func merged(with other: LANNetwork) -> LANNetwork {
-        LANNetwork(subnet: subnet, gatewayMAC: gatewayMAC ?? other.gatewayMAC,
+        LANNetwork(subnet: subnet, gatewayMAC: knownGatewayMAC == nil ? other.knownGatewayMAC ?? gatewayMAC : gatewayMAC,
                    gatewayUDNs: gatewayUDNs + other.gatewayUDNs.filter { !gatewayUDNs.contains($0) })
     }
 }

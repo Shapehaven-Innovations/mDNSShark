@@ -39,7 +39,7 @@ struct LANScanEntry: Equatable {
     var events: [LANChangeEvent]
 
     /// True when a later scan can tell whether it ran on this same network.
-    var hasAnchor: Bool { network.gatewayMAC != nil || !network.gatewayUDNs.isEmpty || wifi != nil }
+    var hasAnchor: Bool { network.knownGatewayMAC != nil || !network.gatewayUDNs.isEmpty || wifi != nil }
 
     func isAnchored(to other: LANScanEntry) -> Bool { LANMatcher.anchored(network, wifi, other.network, other.wifi) }
 
