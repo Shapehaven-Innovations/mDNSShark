@@ -35,6 +35,19 @@ struct SecurityViewModelTests {
                                  osVersion: osVersion, isPad: false, machine: "iPhone12,1")
     }
 
+    @Test("a changed certificate is a warning on its device until the next scan clears it")
+    func certificateChangeIsAFinding() {
+        let vm = makeViewModel()
+        let device = makeDevice()
+        vm.assess(devices: [device])
+        vm.certificateChanges = [device.id: [8443, 443]]
+        let finding = vm.warningFindings.first { $0.title == "Certificate Changed" }
+        #expect(finding?.deviceID == device.id)
+        #expect(finding?.description.hasPrefix("Ports 443, 8443 show different certificates than last scan.") == true)
+        vm.certificateChanges = [:]
+        #expect(!vm.findings.contains { $0.title == "Certificate Changed" })
+    }
+
     // 13. Capture active: fetcher never called, .captureActive, isRefreshing resets
     @Test("refresh is skipped entirely while the capture tunnel is active")
     func skipsRefreshDuringCapture() async throws {

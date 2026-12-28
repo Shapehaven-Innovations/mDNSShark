@@ -36,6 +36,10 @@ final class SecurityViewModel: ObservableObject {
     private let isTunnelActive: @Sendable () async -> Bool
     private let currentOSAdvisory: OSAdvisoryRule.Advisory?
     private var refreshTask: Task<Void, Never>?
+    /// Row id to the ports whose certificate changed since the scan before.
+    var certificateChanges: [UUID: [Int]] = [:] {
+        didSet { if certificateChanges != oldValue { assess(devices: lastAssessedDevices) } }
+    }
     private var lastAssessedDevices: [DiscoveredDevice] = []
     /// Threat data copied off the actor; nil until the first load, so vendor lookups run synchronously once set.
     private var snapshot: ThreatSnapshot?
@@ -99,7 +103,7 @@ final class SecurityViewModel: ObservableObject {
         lastAssessedDevices = devices
         var all: [SecurityFinding] = []
         for device in devices {
-            all += portFindings(device: device) + bonjourFindings(device: device) + threatFindings(device: device)
+            all += certificateFindings(device: device) + portFindings(device: device) + bonjourFindings(device: device) + threatFindings(device: device)
         }
         if let currentOSAdvisory { all.append(currentOSAdvisory.finding) }
         if osAdvisory != currentOSAdvisory { osAdvisory = currentOSAdvisory }
@@ -315,6 +319,18 @@ final class SecurityViewModel: ObservableObject {
     }
 
     // MARK: - Private assessment layers
+
+    private func certificateFindings(device: DiscoveredDevice) -> [SecurityFinding] {
+        guard let ports = certificateChanges[device.id], !ports.isEmpty else { return [] }
+        let list = ports.sorted().map(String.init).joined(separator: ", ")
+        let subject = ports.count == 1 ? "Port \(list) shows a different certificate" : "Ports \(list) show different certificates"
+        return [SecurityFinding(
+            deviceID: device.id, deviceName: Self.findingName(device), deviceIcon: device.shownIcon, rawName: Self.rawName(device),
+            severity: .warning, title: "Certificate Changed",
+            description: "\(subject) than last scan. Normal after a reset, a firmware update or a renewal.",
+            recommendation: "If you did not expect it, check that this address still belongs to the same device before you sign in.",
+            source: .portRule)]
+    }
 
     private func portFindings(device: DiscoveredDevice) -> [SecurityFinding] {
         let name = Self.findingName(device)
