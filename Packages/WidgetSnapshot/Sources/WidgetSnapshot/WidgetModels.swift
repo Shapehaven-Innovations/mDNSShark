@@ -94,7 +94,7 @@ public enum TypeSymbol {
         // Kept for snapshots written before "Other Apple" became "Other".
         "Other Apple": "laptopcomputer.and.iphone", "Computer": "laptopcomputer",
         "Printer": "printer", "TV": "tv", "Camera": "video", "Audio": "hifispeaker", "Smart Home": "lightbulb",
-        "NAS": "externaldrive.connected.to.line.below", "Unknown": "questionmark.circle", TypeBreakdown.otherLabel: other,
+        "NAS": "externaldrive.connected.to.line.below", "Payment terminal": "creditcard.and.123", "Unknown": "questionmark.circle", TypeBreakdown.otherLabel: other,
     ]
 
     public static func symbol(for label: String) -> String { table[label] ?? fallback }
@@ -109,20 +109,25 @@ public struct TypeRow: Equatable, Sendable {
     public var fraction: Double
     public var symbol: String
     public var isOther: Bool
+    /// The full label for VoiceOver, also when the drawn name is short.
+    var spokenName: String
 
-    static let pluralized: Set<String> = ["Router", "Computer", "Printer", "TV", "Camera"]
+    /// Labels too long for the name column of a row.
+    static let shortNames = ["Payment terminal": "Terminal"]
+    static let pluralized: Set<String> = ["Router", "Computer", "Printer", "TV", "Camera", "Payment terminal"]
 
     init(label: String, count: Int, maxCount: Int, isOther: Bool = false) {
         self.label = label
-        self.name = count != 1 && Self.pluralized.contains(label) ? label + "s" : label
+        let plural = count != 1 && Self.pluralized.contains(label) ? "s" : ""
+        self.name = (Self.shortNames[label] ?? label) + plural
+        // Lowercased for speech except all-caps names such as TV and NAS.
+        let spoken = label + plural
+        self.spokenName = spoken == spoken.uppercased() ? spoken : spoken.lowercased()
         self.count = count
         self.fraction = maxCount > 0 ? Double(count) / Double(maxCount) : 0
         self.symbol = TypeSymbol.symbol(for: label)
         self.isOther = isOther
     }
-
-    /// Lowercased for speech except all-caps names such as TV and NAS.
-    var spokenName: String { name == name.uppercased() ? name : name.lowercased() }
 }
 
 public enum TypeDensity: Equatable, Sendable { case normal, compact }

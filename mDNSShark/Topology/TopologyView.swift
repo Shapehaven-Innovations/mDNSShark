@@ -326,7 +326,7 @@ struct TopologyView: View {
             case .tv:       return 4
             case .printer:  return 5
             case .camera:   return 6
-            case .computer, .audio, .smartHome, .nas: return 6
+            case .computer, .audio, .smartHome, .nas, .paymentTerminal: return 6
             default:        return 7
             }
         }

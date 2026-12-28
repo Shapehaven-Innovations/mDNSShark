@@ -203,6 +203,13 @@ struct LANNameJoinTests {
         #expect(other.record(forRow: unknown.rowID)?.id == otherID)
     }
 
+    @Test("a payment terminal joins the record saved under the type its services gave it") func paymentTerminalJoins() {
+        let (inv, id) = namedAtHome(host, type: "printer")
+        let terminal = obs("10.0.0.7", mac: workMAC, host: host, type: "paymentTerminal", at: 100)
+        scan(inv, work, terminal)
+        #expect(inv.record(forRow: terminal.rowID)?.id == id)
+    }
+
     @Test("another device with the phone's name is not this phone") func ownPhone() {
         let (inv, id) = namedAtHome("field-unit.local", type: "phone", own: true)
         let stranger = obs("10.0.0.7", mac: workMAC, host: "field-unit.local", type: "phone", at: 100)

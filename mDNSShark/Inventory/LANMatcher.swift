@@ -368,9 +368,11 @@ enum LANMatcher {
         return name.isEmpty || defaultHostNames.contains(String(name))
     }
 
-    /// Nil for the types that say too little to contradict another one.
+    /// Nil for the types that say too little to contradict another one. A payment terminal is known by its maker, so its
+    /// services may have given an older record another type.
     private static func tellingType(_ type: String?) -> String? {
-        type == DeviceType.unknown.rawValue || type == DeviceType.apple.rawValue ? nil : type
+        let weak: [DeviceType] = [.unknown, .apple, .paymentTerminal]
+        return weak.contains { $0.rawValue == type } ? nil : type
     }
 
     /// The match plus, for an ambiguous row, the records it could be.
