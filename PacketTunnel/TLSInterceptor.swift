@@ -1244,6 +1244,8 @@ final class TLSSession {
     private func receiveFromTLS(tlsConn: NWConnection, sni: String, upstream: NWConnection) {
         tlsConn.receive(minimumIncompleteLength: 1, maximumLength: 65535) { [weak self] data, _, isDone, error in
             guard let self else { return }
+            // The next read waits until this chunk was taken, so a fast sender cannot fill the tunnel's memory.
+            let readsOn = !isDone && !self.sessionClosed
             if let data, !data.isEmpty {
                 if self.stage != "decrypting" {
                     self.stage = "decrypting"
@@ -1256,10 +1258,11 @@ final class TLSSession {
                     if let sendError {
                         self?.logger.debug("[\(self?.tag ?? "?", privacy: .private(mask: .hash))] upstream.send failed: \(String(describing: sendError), privacy: .public)")
                     }
+                    if readsOn { self?.receiveFromTLS(tlsConn: tlsConn, sni: sni, upstream: upstream) }
                 })
             }
-            if !isDone && !self.sessionClosed {
-                self.receiveFromTLS(tlsConn: tlsConn, sni: sni, upstream: upstream)
+            if readsOn {
+                if data?.isEmpty != false { self.receiveFromTLS(tlsConn: tlsConn, sni: sni, upstream: upstream) }
             } else {
                 self.logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms device-facing TLS receive ended: isDone=\(isDone) error=\(String(describing: error), privacy: .public)")
                 self.recordBridgeEnd(side: "Device-facing TLS for \(sni)", isDone: isDone, error: error, state: tlsConn.state)
@@ -1274,6 +1277,8 @@ final class TLSSession {
     private func receiveFromUpstream(upstream: NWConnection, tlsConn: NWConnection) {
         upstream.receive(minimumIncompleteLength: 1, maximumLength: 65535) { [weak self] data, _, isDone, error in
             guard let self else { return }
+            // The next read waits until this chunk was taken, so a fast sender cannot fill the tunnel's memory.
+            let readsOn = !isDone && !self.sessionClosed
             if let data, !data.isEmpty {
                 if !self.upstreamRespondedWithData {
                     self.upstreamRespondedWithData = true
@@ -1286,10 +1291,11 @@ final class TLSSession {
                     if let sendError {
                         self?.logger.debug("[\(self?.tag ?? "?", privacy: .private(mask: .hash))] tlsConn.send (to device) failed: \(String(describing: sendError), privacy: .public)")
                     }
+                    if readsOn { self?.receiveFromUpstream(upstream: upstream, tlsConn: tlsConn) }
                 })
             }
-            if !isDone && !self.sessionClosed {
-                self.receiveFromUpstream(upstream: upstream, tlsConn: tlsConn)
+            if readsOn {
+                if data?.isEmpty != false { self.receiveFromUpstream(upstream: upstream, tlsConn: tlsConn) }
             } else {
                 self.logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms upstream receive ended: isDone=\(isDone) error=\(String(describing: error), privacy: .public)")
                 self.recordBridgeEnd(side: "Upstream TLS to \(self.dstIP):\(self.dstPort)", isDone: isDone, error: error, state: upstream.state)

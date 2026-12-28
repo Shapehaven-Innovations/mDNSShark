@@ -91,4 +91,24 @@ struct PacketParserTests {
         let packet = PacketParser.parse(frame, frameNumber: 9, direction: .outbound, isReconstructed: true)
         #expect(packet.info.components(separatedBy: "[reconstructed]").count == 2)
     }
+
+    @Test func hexTextMatchesAFormatStringPerByte() {
+        for count in [0, 1, 2, 256, 1_500] {
+            let data = Data((0..<count).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+            #expect(PacketParser.hexText(data) == data.map { String(format: "%02x", $0) }.joined(separator: " "))
+        }
+        #expect(PacketParser.hexText(Data([9, 0xAB, 0xFF]).dropFirst()) == "ab ff")
+    }
+
+    /// Logging slower than the traffic filled the tunnel's memory during a download, and iOS ended the capture.
+    @Test func parsingKeepsUpWithADownload() {
+        let packet = Data([0x45, 0, 5, 0xDC, 0, 0, 0, 0, 64, 6, 0, 0, 10, 0, 0, 1, 10, 0, 0, 2]) + Data(repeating: 0xA5, count: 1_480)
+        let took = ContinuousClock().measure {
+            for number in 1...1_000 {
+                autoreleasepool { _ = PacketParser.parse(packet, frameNumber: number, direction: .inbound, isReconstructed: false) }
+            }
+        }
+        // The format string took about 3 seconds here.
+        #expect(took < .seconds(1))
+    }
 }
