@@ -37,11 +37,10 @@ struct DeviceRowModel: Equatable {
         var marks: [Mark] = []
         if device.isMarkedUnrecognized { marks.append(Mark(text: "Unrecognized", isCritical: true)) }
         if device.isOnLocalSubnet == false { marks.append(Mark(text: "Other network", isCritical: false)) }
-        if let skip = device.paymentVendorSkip { marks.append(Mark(text: skip.badgeText, isCritical: false)) }
         self.marks = marks
-        status = SecurityStatus.of(findings: findings, settled: device.probesSettled)
+        status = SecurityStatus.of(findings: findings, coverage: device.probeCoverage)
         switch findings.count {
-        case 0: badge = device.probesSettled ? "No findings" : "Pending"
+        case 0: badge = status == .pending || status == .notChecked ? status.label : "No findings"
         case 1: badge = "1 finding"
         default: badge = "\(findings.count) findings"
         }

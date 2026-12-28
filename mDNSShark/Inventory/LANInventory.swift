@@ -18,7 +18,7 @@ final class LANInventory: ObservableObject {
     @Published private(set) var bindings: [UUID: LANBinding] = [:] { didSet { if bindings != oldValue { changes.send() } } }
     @Published private(set) var matchedBy: [UUID: MatchKind] = [:]
     @Published private(set) var suggestions: [LANSuggestion] = []
-    /// Ambiguous row id to the records it could be, from the last pass.
+    /// Row id to the records it could be but was not matched to, from the last pass.
     @Published private(set) var ambiguousCandidates: [UUID: [UUID]] = [:]
     /// True when the last pass could not read MACs from the ARP table.
     @Published private(set) var macsHidden = false
@@ -41,6 +41,8 @@ final class LANInventory: ObservableObject {
     let store: LANInventoryStore
     let history: LANChangeStore
     var isWritable: Bool { store.isWritable }
+    /// Where the map's pins are kept.
+    private let defaults: UserDefaults
     private let debounce: Duration
     private var lateTask: Task<Void, Never>?
     private var provisionalTask: Task<Void, Never>?
@@ -52,13 +54,16 @@ final class LANInventory: ObservableObject {
     private let logger = Logger(subsystem: "com.mDNSShark", category: "LANInventory")
 
     /// `history` defaults to a file beside the saved devices.
-    init(store: LANInventoryStore, history: LANChangeStore? = nil, debounce: Duration = .seconds(2), provisionalDelay: Duration = .milliseconds(300)) {
+    init(store: LANInventoryStore, history: LANChangeStore? = nil, debounce: Duration = .seconds(2), provisionalDelay: Duration = .milliseconds(300),
+         defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         self.store = store
         self.history = history ?? LANChangeStore(fileURL: store.fileURL.deletingLastPathComponent().appendingPathComponent("changes.json"))
         self.debounce = debounce
         self.provisionalDelay = provisionalDelay
         store.load()
         records = store.records
+        dropMissingPins()
         self.history.startLoading { [weak self] in
             guard let self else { return }
             self.historyEntries = self.history.entries
@@ -119,10 +124,45 @@ final class LANInventory: ObservableObject {
         if history.revision != before { historyEntries = history.entries }
     }
 
+    /// Hands the history and the pins of folded records to the records that took them in. Runs before the next history entry is
+    /// saved, which forgets every record that no longer exists.
+    private func follow(_ absorbed: [UUID: UUID]) {
+        guard !absorbed.isEmpty else { return }
+        updateHistory { try $0.remap(absorbed) }
+        updatePins { $0.follow(absorbed) }
+    }
+
+    /// Drops pins of records that no longer exist. An empty list only counts when the user emptied it, since a file that failed to
+    /// load is empty too.
+    private func dropMissingPins(emptiedByUser: Bool = false) {
+        guard store.isWritable, emptiedByUser || !records.isEmpty else { return }
+        let ids = Set(records.map(\.id))
+        updatePins { $0.keep(records: ids) }
+    }
+
+    private func updatePins(_ change: (inout TopologyPins) -> Void) {
+        let raw = defaults.string(forKey: TopologyPins.storageKey) ?? ""
+        let before = TopologyPins(raw: raw)
+        var pins = before
+        change(&pins)
+        if pins != before || pins.isEmpty != raw.isEmpty { defaults.set(pins.raw, forKey: TopologyPins.storageKey) }
+    }
+
     /// The record a live row is bound to; held, ambiguous and unmatched rows have none.
     func record(forRow id: UUID) -> LANRecord? {
         guard case .record(let recordID)? = bindings[id] else { return nil }
         return records.first { $0.id == recordID }
+    }
+
+    /// The same record's id, also from the read-only match while a scan runs.
+    func recordID(forRow id: UUID) -> UUID? {
+        bindings[id] == nil ? provisional[id] : record(forRow: id)?.id
+    }
+
+    /// The phone's network: the last pass's while it still has this address range, else the range alone.
+    func network(forCIDR cidr: String) -> LANNetwork? {
+        if let currentNetwork, currentNetwork.subnet == cidr { return currentNetwork }
+        return cidr == "Unknown" ? nil : LANNetwork(subnet: cidr)
     }
 
     /// What a row shows from its record: the saved fields, nothing, or "keep what you had" before any pass decided it.
@@ -200,6 +240,7 @@ final class LANInventory: ObservableObject {
         var recs = store.records
         var recordID: UUID?
         var createdFrom: LANObservation?
+        var absorbed: [UUID: UUID] = [:]
         if case .record(let id)? = bindings[rowID], recs.contains(where: { $0.id == id }) { recordID = id }
         if recordID == nil {
             guard let input = input ?? scanVM?.lanScanInput(), var observation = input.observations.first(where: { $0.rowID == rowID }),
@@ -210,7 +251,7 @@ final class LANInventory: ObservableObject {
             // A MAC two rows share proves nothing, so it must not bind this edit to another device's record.
             let dropped = LANMatcher.droppedMACs(for: observation, among: input.observations, network: network)
             observation.macs = observation.macs.filter { LANMatcher.normalizeMAC($0).map { !dropped.contains($0) } ?? true }
-            let result = LANMatcher.reconcile([observation], records: recs, network: network)
+            let result = LANMatcher.reconcile([observation], records: recs, network: network, live: input.observations)
             switch result.bindings[rowID] {
             case .record(let id)?: recordID = id
             case .ambiguous?: return .failure(.disabled("More than one saved device matches this one, so it cannot be edited."))
@@ -218,6 +259,7 @@ final class LANInventory: ObservableObject {
             default: return .failure(.nothingToSaveAgainst)
             }
             recs = result.records
+            absorbed = result.absorbed
             createdFrom = observation
         }
         guard let id = recordID, let index = recs.firstIndex(where: { $0.id == id }) else { return .failure(.nothingToSaveAgainst) }
@@ -226,6 +268,7 @@ final class LANInventory: ObservableObject {
             logger.error("Saved devices write failed: \(error.localizedDescription, privacy: .public)")
             return .failure(.disabled("The change could not be saved."))
         }
+        follow(absorbed)
         records = store.records
         suppressedRows.remove(rowID)
         bindings[rowID] = .record(id)
@@ -284,7 +327,7 @@ final class LANInventory: ObservableObject {
         }
     }
 
-    /// Records an ambiguous live row could be, so their Saved rows can say so instead of "not seen now".
+    /// Records a live row could be without being matched to them, so their Saved rows can say so instead of "not seen now".
     func possiblyLiveRecordIDs(liveRowIDs: [UUID]) -> Set<UUID> {
         var ids = Set(liveRowIDs.flatMap { ambiguousCandidates[$0] ?? [] })
         for row in liveRowIDs { if case .held(let id)? = bindings[row] { ids.insert(id) } }
@@ -301,6 +344,7 @@ final class LANInventory: ObservableObject {
         let provisionalRows = provisional.filter { $0.value == recordID }.keys
         suppressedRows.formUnion(provisionalRows)
         records = store.records
+        dropMissingPins(emptiedByUser: true)
         bindings = bindings.mapValues { binding in
             switch binding {
             case .record(let id), .held(let id): return id == recordID ? .unmatched : binding
@@ -333,6 +377,7 @@ final class LANInventory: ObservableObject {
         suppressedRows.formUnion(bindings.keys)
         suppressedRows.formUnion((scanVM?.devices ?? []).map(\.id))
         records = []
+        dropMissingPins(emptiedByUser: true)
         bindings = bindings.mapValues { _ in .unmatched }
             .merging(provisional.keys.map { ($0, LANBinding.unmatched) }, uniquingKeysWith: { _, new in new })
         provisional = [:]
@@ -360,7 +405,7 @@ final class LANInventory: ObservableObject {
         var next: [UUID: UUID] = [:]
         for o in live {
             let dropped = LANMatcher.droppedMACs(for: o, among: input.observations, network: network)
-            if case .match(let id) = LANMatcher.resolve(o, in: records, network: network, droppedMACs: dropped) { next[o.rowID] = id }
+            if case .match(let id) = LANMatcher.resolve(o, in: records, network: network, droppedMACs: dropped, live: input.observations) { next[o.rowID] = id }
         }
         for row in provisional.keys where next[row] == nil && bindings[row] == nil {
             matchedBy[row] = nil
@@ -449,14 +494,16 @@ final class LANInventory: ObservableObject {
         hasDecidedBindings = true
         guard store.isWritable, !input.observations.isEmpty else { return }
         let live = input.observations.filter { !suppressedRows.contains($0.rowID) }
-        let result = LANMatcher.reconcile(live, records: store.records, network: input.network)
+        let result = LANMatcher.reconcile(live, records: store.records, network: input.network, live: input.observations)
         if result.records != store.records {
             do { try store.replace(with: result.records) } catch {
                 logger.error("Saved devices write failed: \(error.localizedDescription, privacy: .public)")
                 return
             }
         }
+        follow(result.absorbed)
         records = store.records
+        dropMissingPins()
         // A row that is not settled and matched nothing keeps what it was bound to, so it does not lose its name while the scan runs.
         var next = result.bindings
         for o in live where !(o.settled && o.answered) && next[o.rowID] == .unmatched {

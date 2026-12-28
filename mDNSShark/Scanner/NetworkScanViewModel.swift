@@ -99,23 +99,21 @@ final class NetworkScanViewModel: ObservableObject {
     private var probeRequestedIPs = Set<String>()
     // Addresses whose probes were refused (no IPv4 address in the group, or not LAN-local), so their open ports are unknown.
     private var refusedProbeIPs = Set<String>()
-    // The payment-vendor gate per probed address this scan: ARP is read and the vendor decided before any probe, fetch or Google Wifi send.
-    private enum VendorGateState { case waiting, passed, skipped }
-    private var vendorGateByIP: [String: VendorGateState] = [:]
-    // Description fetches and Google Wifi probes asked for while an address's gate waited on ARP; sent only if it passes.
+    // The ARP gate per probed address this scan: the table is read before any probe, fetch or Google Wifi send.
+    private enum ARPGateState { case waiting, passed }
+    private var arpGateByIP: [String: ARPGateState] = [:]
+    // Description fetches and Google Wifi probes asked for while an address's gate waited on ARP; sent once it passes.
     private var heldDescriptionURLByIP: [String: URL] = [:]
     private var heldGoogleWifiIPs = Set<String>()
     // ARP waits in flight, cancelled when a new scan starts.
-    private var vendorGateTasks: [String: Task<Void, Never>] = [:]
+    private var arpGateTasks: [String: Task<Void, Never>] = [:]
     // The address probed for each row's effective address, which differs when only a later address of the group is on this phone's subnet.
     private var probeTargetByIP: [String: String] = [:]
-    // Addresses the gate kept passive this scan because their MAC vendor makes payment equipment.
-    private var paymentSkipByIP: [String: PaymentVendorSkip] = [:]
-    // ARP seam for the vendor gate; with the probe seam and no ARP seam the table reads as hidden, so tests never read this Mac's table.
+    // ARP seam for the ARP gate; with the probe seam and no ARP seam the table reads as hidden, so tests never read this Mac's table.
     let arpLookup: @Sendable (String) -> ARPLookup
     // Stands in for the gate's one NBSTAT trigger (device test T9); with the probe seam and no trigger seam none is sent.
-    private let arpTriggerOverride: ((String) async -> String?)?
-    private let vendorGateTiming: PaymentVendorGate.Timing
+    private let arpTriggerOverride: ((String) async -> Void)?
+    private let arpGateTiming: ARPGate.Timing
     // This device's own interface addresses, read once per scan; injectable so tests can supply them.
     let ownAddressesProvider: () -> LocalInterfaces.OwnAddresses
     private var ownAddressesThisScan: LocalInterfaces.OwnAddresses?
@@ -131,18 +129,18 @@ final class NetworkScanViewModel: ObservableObject {
     /// Test seam: one address list stands for both the primary interface and all interfaces.
     convenience init(ownAddresses: @escaping () -> [String], probe: ((String, URL?) -> Void)? = nil,
                      descriptionFetch: ((String, URL) -> Void)? = nil, googleWifi: ((String) -> Void)? = nil,
-                     arpLookup: (@Sendable (String) -> ARPLookup)? = nil, arpTrigger: ((String) async -> String?)? = nil,
-                     vendorGateTiming: PaymentVendorGate.Timing = .standard) {
+                     arpLookup: (@Sendable (String) -> ARPLookup)? = nil, arpTrigger: ((String) async -> Void)? = nil,
+                     arpGateTiming: ARPGate.Timing = .standard) {
         self.init(ownAddresses: { LocalInterfaces.OwnAddresses(ownAddresses()) }, probe: probe,
                   descriptionFetch: descriptionFetch, googleWifi: googleWifi,
-                  arpLookup: arpLookup, arpTrigger: arpTrigger, vendorGateTiming: vendorGateTiming)
+                  arpLookup: arpLookup, arpTrigger: arpTrigger, arpGateTiming: arpGateTiming)
     }
 
     init(ownAddresses: @escaping () -> LocalInterfaces.OwnAddresses = { LocalInterfaces.liveOwnAddresses() },
          probe: ((String, URL?) -> Void)? = nil,
          descriptionFetch: ((String, URL) -> Void)? = nil, googleWifi: ((String) -> Void)? = nil,
-         arpLookup: (@Sendable (String) -> ARPLookup)? = nil, arpTrigger: ((String) async -> String?)? = nil,
-         vendorGateTiming: PaymentVendorGate.Timing = .standard) {
+         arpLookup: (@Sendable (String) -> ARPLookup)? = nil, arpTrigger: ((String) async -> Void)? = nil,
+         arpGateTiming: ARPGate.Timing = .standard) {
         ownAddressesProvider = ownAddresses
         descriptionFetchOverride = descriptionFetch
         googleWifiOverride = googleWifi
@@ -158,7 +156,7 @@ final class NetworkScanViewModel: ObservableObject {
             arpEntries = { [] }
         }
         arpTriggerOverride = arpTrigger
-        self.vendorGateTiming = vendorGateTiming
+        self.arpGateTiming = arpGateTiming
         _ = GatewayMonitor.shared   // starts reading the system's default gateway before the first merge asks for it
         probeOverride = probe
         // At most one merge per 250 ms while resolves stream in; the scan-ending sink below applies the final list, so nothing is lost.
@@ -244,13 +242,12 @@ final class NetworkScanViewModel: ObservableObject {
         skippedOffSubnetIPs.removeAll()
         refusedProbeIPs.removeAll()
         probeRequestedIPs.removeAll()
-        for task in vendorGateTasks.values { task.cancel() }
-        vendorGateTasks.removeAll()
-        vendorGateByIP.removeAll()
+        for task in arpGateTasks.values { task.cancel() }
+        arpGateTasks.removeAll()
+        arpGateByIP.removeAll()
         probeTargetByIP.removeAll()
         heldDescriptionURLByIP.removeAll()
         heldGoogleWifiIPs.removeAll()
-        paymentSkipByIP.removeAll()
         fetchedDescriptionIPs.removeAll()
         fetchedGoogleWifiIPs.removeAll()
         for (ip, raw) in rawEnrichmentsByIP { carriedEnrichmentsByIP[ip] = Stamped(value: raw, generation: scanGeneration) }
@@ -307,25 +304,16 @@ final class NetworkScanViewModel: ObservableObject {
             settledIPsThisScan.insert(probeIP)
             return
         }
-        // A routed host has no ARP entry, so a requested probe skips the vendor gate and its NBSTAT trigger.
-        if requested { passVendorGate(ip: probeIP, locationURL: locationURL, arpMAC: nil) } else { startVendorGate(ip: probeIP, locationURL: locationURL) }
+        // A routed host has no ARP entry, so a requested probe skips the ARP gate and its NBSTAT trigger.
+        if requested { passARPGate(ip: probeIP, locationURL: locationURL, arpMAC: nil) } else { startARPGate(ip: probeIP, locationURL: locationURL) }
     }
 
     /// Asks for the standard probes on one off-network IPv4 address for this scan only. Refused (false) for a non-IPv4 or non-private
-    /// address, and for a host whose MAC vendor is already known to make payment or roadside equipment.
+    /// address.
     @discardableResult
     func probeAnyway(ip: String) -> Bool {
         guard LocalInterfaces.ipv4Value(ip) != nil, SSDPDescriptionFetcher.isLANLocalAddress(ip),
               !ip.hasPrefix("169.254."), !ip.hasPrefix("127.") else { return false }
-        let row = devices.first { $0.ipAddress == ip || $0.addresses.contains(ip) }
-        let group = Set((row?.addresses ?? []) + [ip])
-        if row?.paymentVendorSkip != nil || group.contains(where: { paymentSkipByIP[$0] != nil }) { return false }
-        if let mac = row?.macAddress,
-           let skip = PaymentVendorGate.vendorSkip(forMAC: mac, sentTrigger: false, vendorLookup: ouiDB.manufacturer(for:)) {
-            paymentSkipByIP[ip] = skip
-            apply(raw: lastRaw)
-            return false
-        }
         probeRequestedIPs.insert(ip)
         // During the scan-start hold the request waits for the scanner's first publish instead of re-merging last scan's rows.
         if !holdingUntilFirstResult { apply(raw: lastRaw) }
@@ -346,56 +334,32 @@ final class NetworkScanViewModel: ObservableObject {
     /// The default gateways' IPv4 addresses as the system reports them.
     var gatewaysIPv4: [String] { currentOwnAddresses().gatewaysIPv4 }
 
-    /// Reads ARP before anything is sent. An entry already present decides at once, a missing one waits (bounded) on a task, and the
-    /// phone's own row and IPv6 addresses (no ARP) are never gated.
-    private func startVendorGate(ip: String, locationURL: URL?) {
-        let ownKeys = Set(currentOwnAddresses().all.map(LocalInterfaces.addressMatchKey))
+    /// Reads ARP before anything is sent. An entry already present passes at once, a missing one waits (bounded) on a task, and the
+    /// phone's own row and IPv6 addresses (no ARP) never wait.
+    private func startARPGate(ip: String, locationURL: URL?) {
         let first: ARPLookup = ip.contains(":") ? .hidden : arpLookup(ip)
-        if ownKeys.contains(LocalInterfaces.addressMatchKey(ip)) {
-            passVendorGate(ip: ip, locationURL: locationURL, arpMAC: first.mac)
+        guard case .missing = first, !ownAddressMatchKeys.contains(LocalInterfaces.addressMatchKey(ip)) else {
+            passARPGate(ip: ip, locationURL: locationURL, arpMAC: first.mac)
             return
         }
-        switch first {
-        case .resolved(let mac):
-            decideVendorGate(ip: ip, locationURL: locationURL, reading: .init(mac: mac, source: .arpTableLookup, sentTrigger: false), applyNow: false)
-        case .hidden:
-            passVendorGate(ip: ip, locationURL: locationURL, arpMAC: nil)
-        case .missing:
-            vendorGateByIP[ip] = .waiting
-            let generation = scanGeneration
-            let lookup = arpLookup, trigger = vendorGateTrigger(), timing = vendorGateTiming
-            vendorGateTasks[ip] = Task { [weak self] in
-                let reading = await PaymentVendorGate.waitForMAC(ip: ip, lookup: lookup, trigger: trigger, timing: timing)
-                guard !Task.isCancelled, let self, self.scanGeneration == generation else { return }
-                self.vendorGateTasks[ip] = nil
-                self.decideVendorGate(ip: ip, locationURL: locationURL, reading: reading, applyNow: true)
-            }
+        arpGateByIP[ip] = .waiting
+        let generation = scanGeneration
+        let lookup = arpLookup, trigger = arpGateTrigger(), timing = arpGateTiming
+        arpGateTasks[ip] = Task { [weak self] in
+            let mac = await ARPGate.waitForMAC(ip: ip, lookup: lookup, trigger: trigger, timing: timing)
+            guard !Task.isCancelled, let self, self.scanGeneration == generation else { return }
+            self.arpGateTasks[ip] = nil
+            self.passARPGate(ip: ip, locationURL: locationURL, arpMAC: mac)
         }
     }
 
     /// The NBSTAT trigger the gate sends after its wait, nil when the T9 constant turns it off or a test seam stands in for the probes.
-    private func vendorGateTrigger() -> ((String) async -> String?)? {
-        guard PaymentVendorGate.sendsNBSTATTriggerAfterWait else { return nil }
+    private func arpGateTrigger() -> ((String) async -> Void)? {
+        guard ARPGate.sendsNBSTATTriggerAfterWait else { return nil }
         if let arpTriggerOverride { return arpTriggerOverride }
         guard probeOverride == nil else { return nil }
         let coordinator = enrichmentCoordinator
         return { await coordinator.arpTrigger(ip: $0) }
-    }
-
-    /// A payment vendor gets only its ARP and OUI facts and counts as settled; anything else gets the probe set and any held sends.
-    /// `applyNow` is false inside a merge, which reads the stored result itself.
-    private func decideVendorGate(ip: String, locationURL: URL?, reading: PaymentVendorGate.Reading, applyNow: Bool) {
-        guard let mac = reading.mac,
-              let skip = PaymentVendorGate.vendorSkip(forMAC: mac, sentTrigger: reading.sentTrigger, vendorLookup: ouiDB.manufacturer(for:)) else {
-            passVendorGate(ip: ip, locationURL: locationURL, arpMAC: reading.source == .arpTableLookup ? reading.mac : nil)
-            return
-        }
-        vendorGateByIP[ip] = .skipped
-        paymentSkipByIP[ip] = skip
-        heldDescriptionURLByIP[ip] = nil
-        heldGoogleWifiIPs.remove(ip)
-        let passive = DeviceEnrichment(mac: mac, manufacturer: ouiDB.manufacturer(for: mac), inferredOS: nil, openPorts: [], source: reading.source)
-        if applyNow { ingestEnrichment(ip: ip, enrichments: [passive]) } else { store(ip: ip, enrichments: [passive], completesProbeSet: true) }
     }
 
     /// True when existing evidence says the host is a camera: its first row, a camera device type on the merged row, or its ARP MAC vendor.
@@ -406,8 +370,8 @@ final class NetworkScanViewModel: ObservableObject {
         return devices.contains { ($0.ipAddress == ip || $0.addresses.contains(ip)) && $0.deviceType == .camera }
     }
 
-    private func passVendorGate(ip: String, locationURL: URL?, arpMAC: String?) {
-        vendorGateByIP[ip] = .passed
+    private func passARPGate(ip: String, locationURL: URL?, arpMAC: String?) {
+        arpGateByIP[ip] = .passed
         if let probeOverride { probeOverride(ip, locationURL) } else { enrichmentCoordinator.enrich(ip: ip, locationURL: locationURL, arpMAC: arpMAC, cameraHint: cameraHint(forProbeIP: ip, arpMAC: arpMAC)) }
         if let url = heldDescriptionURLByIP.removeValue(forKey: ip) { sendDescriptionFetch(ip: ip, locationURL: url) }
         if heldGoogleWifiIPs.remove(ip) != nil { sendGoogleWifi(ip: ip) }
@@ -807,7 +771,6 @@ final class NetworkScanViewModel: ObservableObject {
                 newDevice.isOnLocalSubnet = onLocalSubnet
                 newDevice.probeRequested = requested
                 newDevice.probeRefused = group.contains { refusedProbeIPs.contains($0) }
-                newDevice.paymentVendorSkip = group.sorted().lazy.compactMap { self.paymentSkipByIP[$0] }.first
                 // Re-merge stored raw enrichments against the fresh baseline, not a stale merged snapshot.
                 let stored = enrichments(forAddresses: group)
                 if !stored.isEmpty {
@@ -897,15 +860,14 @@ final class NetworkScanViewModel: ObservableObject {
         return fresh
     }
 
-    /// Fires the SSDP description fetch the first time any row for this IP reveals a `locationURL`, once the vendor gate allows it.
+    /// Fires the SSDP description fetch the first time any row for this IP reveals a `locationURL`, once the ARP gate has passed.
     /// With `pinHost` (a requested off-network host) the description must come from the one probed address.
     private func dispatchDescriptionFetchIfNeeded(ip: String, locationURL: URL?, allowed: Bool, pinHost: Bool = false) {
         guard allowed, let locationURL, !fetchedDescriptionIPs.contains(ip) else { return }
         if pinHost, locationURL.host != (probeTargetByIP[ip] ?? ip) { return }
         fetchedDescriptionIPs.insert(ip)
         let target = probeTargetByIP[ip] ?? ip
-        switch vendorGateByIP[target] {
-        case .skipped:         return
+        switch arpGateByIP[target] {
         case .waiting:         heldDescriptionURLByIP[target] = locationURL
         case .passed, .none:   sendDescriptionFetch(ip: target, locationURL: locationURL)
         }
@@ -915,13 +877,12 @@ final class NetworkScanViewModel: ObservableObject {
         if let descriptionFetchOverride { descriptionFetchOverride(ip, locationURL) } else { enrichmentCoordinator.enrichDescription(ip: ip, locationURL: locationURL) }
     }
 
-    /// Fires the Google Wifi probe only for hosts that advertise `_googlecast._tcp`, never blindly, and only once the vendor gate allows it.
+    /// Fires the Google Wifi probe only for hosts that advertise `_googlecast._tcp`, never blindly, and only once the ARP gate has passed.
     private func dispatchGoogleWifiIfNeeded(ip: String, serviceType: String, allowed: Bool) {
         guard allowed, serviceType == "_googlecast._tcp", !fetchedGoogleWifiIPs.contains(ip) else { return }
         fetchedGoogleWifiIPs.insert(ip)
         let target = probeTargetByIP[ip] ?? ip
-        switch vendorGateByIP[target] {
-        case .skipped:         return
+        switch arpGateByIP[target] {
         case .waiting:         heldGoogleWifiIPs.insert(target)
         case .passed, .none:   sendGoogleWifi(ip: target)
         }

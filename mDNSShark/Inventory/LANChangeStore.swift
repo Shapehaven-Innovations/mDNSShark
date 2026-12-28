@@ -133,6 +133,15 @@ final class LANChangeStore {
         if changed { commit(Self.bounded(next)) }
     }
 
+    /// Gives the history of records that were folded into another one to that record.
+    func remap(_ absorbed: [UUID: UUID]) throws {
+        finishLoading()
+        guard isWritable else { throw LANInventoryStore.StoreError.unavailable }
+        var next = entries
+        for index in next.indices { next[index].remapRecords(absorbed) }
+        if next != entries { commit(next) }
+    }
+
     func remove(recordID: UUID) throws {
         finishLoading()
         guard isWritable else { throw LANInventoryStore.StoreError.unavailable }

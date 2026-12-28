@@ -127,8 +127,10 @@ struct LANReconcileResult: Equatable {
     var records: [LANRecord]
     var bindings: [UUID: LANBinding]
     var suggestions: [LANSuggestion]
-    /// For each ambiguous row, the records it could be.
+    /// For each row, the records it could be but was not matched to: several fit, or only the name does.
     var ambiguousCandidates: [UUID: [UUID]] = [:]
+    /// Records this pass removed as duplicates, each with the record that took them in.
+    var absorbed: [UUID: UUID] = [:]
 }
 
 enum LANMatcher {
@@ -270,9 +272,11 @@ enum LANMatcher {
     private static func macKey(_ id: LANIdentifier) -> String? { id.kind == .mac ? normalizeMAC(id.value) : nil }
     private static func hostKey(_ id: LANIdentifier) -> String? { id.kind == .host ? normalizeHost(id.value) : nil }
 
-    private static func hasGlobalMAC(_ r: LANRecord) -> Bool {
-        r.identifiers.contains { macKey($0).map { !isLocallyAdministered($0) } ?? false }
+    private static func globalMACs(_ r: LANRecord) -> Set<String> {
+        Set(r.identifiers.compactMap(macKey).filter { !isLocallyAdministered($0) })
     }
+
+    private static func hasGlobalMAC(_ r: LANRecord) -> Bool { !globalMACs(r).isEmpty }
 
     private static func sameGroup(_ a: LANRecord, _ b: LANRecord) -> Bool {
         a.id == b.id || (a.linkID != nil && a.linkID == b.linkID) || a.linkID == b.id || b.linkID == a.id
@@ -296,9 +300,77 @@ enum LANMatcher {
 
     // MARK: resolve
 
+    /// `live` is every row of the scan, which tells whether another one has the same name.
     static func resolve(_ obs: LANObservation, in records: [LANRecord], network: LANNetwork,
-                        droppedMACs: Set<String> = []) -> LANMatch {
-        resolveWithCandidates(obs, in: records, network: network, droppedMACs: droppedMACs).0
+                        droppedMACs: Set<String> = [], live: [LANObservation] = []) -> LANMatch {
+        decide(obs, in: records, network: network, droppedMACs: droppedMACs, live: live).match
+    }
+
+    private struct Decision {
+        var match: LANMatch
+        /// The records the row could be but is not matched to.
+        var candidates: [UUID] = []
+        /// The unedited record that held the row until now, to be folded into the match.
+        var folds: UUID?
+    }
+
+    /// The match on this network's evidence, then on a host name saved on another network.
+    private static func decide(_ obs: LANObservation, in records: [LANRecord], network: LANNetwork,
+                               droppedMACs: Set<String>, live: [LANObservation]) -> Decision {
+        let (match, ids) = resolveWithCandidates(obs, in: records, network: network, droppedMACs: droppedMACs)
+        var current: LANRecord?
+        switch match {
+        case .match(let id): current = records.first { $0.id == id }
+        case .new: break
+        default: return Decision(match: match, candidates: ids)
+        }
+        let ev = evidence(obs, dropped: droppedMACs)
+        let named = collapse(records.filter { r in
+            r.isEdited && !(current.map { sameGroup($0, r) } ?? false) && r.identifiers.contains { hostKey($0).map(ev.hosts.contains) ?? false }
+        })
+        guard named.count == 1, let saved = named.first, canJoin(obs, ev, current, saved, records, network, live) else {
+            return Decision(match: match, candidates: named.map(\.id))
+        }
+        return Decision(match: .match(saved.id), folds: current?.id)
+    }
+
+    /// Whether the name is enough to call a row the saved device: nobody else live has it, it is no default name and nothing contradicts.
+    private static func canJoin(_ obs: LANObservation, _ ev: Evidence, _ current: LANRecord?, _ saved: LANRecord, _ records: [LANRecord],
+                                _ network: LANNetwork, _ live: [LANObservation]) -> Bool {
+        if let current, current.isEdited || !isSuggestable(current, saved) { return false }
+        guard obs.isOwnPhone == (saved.ownPhone == true) else { return false }
+        let mine = Set(ev.global).union(current.map(globalMACs) ?? []), theirs = globalMACs(saved)
+        guard mine.isEmpty || theirs.isEmpty || !mine.isDisjoint(with: theirs) else { return false }
+        let savedTypes = [saved.lastObserved.type, saved.typeOverride].compactMap(tellingType)
+        if let type = tellingType(obs.type), !savedTypes.isEmpty, !savedTypes.contains(type) { return false }
+        let others = live.filter { $0.rowID != obs.rowID }
+        let savedHosts = Set(saved.identifiers.compactMap(hostKey))
+        let isUnique = ev.hosts.contains { host in
+            savedHosts.contains(host) && !isDefaultHost(host) && !others.contains { $0.hostNames.contains { normalizeHost($0) == host } }
+        }
+        return isUnique && !others.contains {
+            resolveWithCandidates($0, in: records, network: network, droppedMACs: self.droppedMACs(for: $0, among: live, network: network)).0 == .match(saved.id)
+        }
+    }
+
+    /// Names devices ship with, which say nothing about whose device it is.
+    private static let defaultHostNames: Set<String> = [
+        "iphone", "ipad", "macbook", "macbook-pro", "macbook-air", "imac", "mac", "mac-mini", "mac-studio", "mac-pro", "apple-tv",
+        "android", "localhost", "router", "printer", "raspberrypi", "ubuntu", "debian", "openwrt", "espressif", "esp32", "nas",
+        "chromecast", "roku", "desktop", "laptop", "pc", "server", "hp", "brother", "epson", "canon"
+    ]
+
+    /// True for a default name in any domain, also with a number after it such as "iphone-2".
+    static func isDefaultHost(_ host: String) -> Bool {
+        var name = host.prefix { $0 != "." }
+        if let dash = name.lastIndex(of: "-"), dash != name.index(before: name.endIndex),
+           name[name.index(after: dash)...].allSatisfy(\.isNumber) { name = name[..<dash] }
+        return name.isEmpty || defaultHostNames.contains(String(name))
+    }
+
+    /// Nil for the types that say too little to contradict another one.
+    private static func tellingType(_ type: String?) -> String? {
+        type == DeviceType.unknown.rawValue || type == DeviceType.apple.rawValue ? nil : type
     }
 
     /// The match plus, for an ambiguous row, the records it could be.
@@ -355,8 +427,10 @@ enum LANMatcher {
 
     // MARK: reconcile
 
+    /// `live` is every row of the scan when `observations` leaves some out.
     static func reconcile(_ observations: [LANObservation], records: [LANRecord], network: LANNetwork?,
-                          limit: Int = 500) -> LANReconcileResult {
+                          limit: Int = 500, live: [LANObservation]? = nil) -> LANReconcileResult {
+        let live = live ?? observations
         var bindings: [UUID: LANBinding] = [:]
         var candidates: [UUID: [UUID]] = [:]
         guard let network, !network.subnet.isEmpty else {
@@ -383,13 +457,19 @@ enum LANMatcher {
         for o in identified + addressOnly {
             let ev = evidence(o, dropped: dropped(o))
             var target: UUID
-            let (match, ids) = resolveWithCandidates(o, in: recs, network: network, droppedMACs: dropped(o))
-            switch match {
-            case .ambiguous: bindings[o.rowID] = .ambiguous; candidates[o.rowID] = ids; continue
+            let decision = decide(o, in: recs, network: network, droppedMACs: dropped(o), live: live)
+            candidates[o.rowID] = decision.candidates
+            switch decision.match {
+            case .ambiguous: bindings[o.rowID] = .ambiguous; continue
             case .held(let id): bindings[o.rowID] = .held(id); continue
             case .noIdentity: bindings[o.rowID] = .unmatched; continue
             case .match(let id):
                 target = id
+                if let old = decision.folds, let owner = recs.first(where: { $0.id == old }) {
+                    fold(owner, into: id, &recs)
+                    absorbed[old] = id
+                    claimed[id, default: []].formUnion(claimed[old] ?? [])
+                }
                 if ev.hasIdentity { pairs += editedEntries(recs, ips: ev.ips, network).filter { $0 != id }.map { (id, $0) } }
             case .new(let suggest):
                 let fresh = LANRecord(firstSeen: o.seenAt, lastSeen: o.seenAt)
@@ -414,12 +494,13 @@ enum LANMatcher {
             bindings[row] = .record(id)
         }
         for o in observations where !(o.settled && o.answered) {
-            let (match, ids) = resolveWithCandidates(o, in: recs, network: network, droppedMACs: dropped(o))
-            candidates[o.rowID] = nil
-            switch match {
+            let decision = decide(o, in: recs, network: network, droppedMACs: dropped(o), live: live)
+            // Nothing is written for these rows, so a record to fold stays and is only marked.
+            candidates[o.rowID] = decision.candidates + [decision.folds].compactMap { $0 }
+            switch decision.match {
             case .match(let id): bindings[o.rowID] = .record(id)
             case .held(let id): bindings[o.rowID] = .held(id)
-            case .ambiguous: bindings[o.rowID] = .ambiguous; candidates[o.rowID] = ids
+            case .ambiguous: bindings[o.rowID] = .ambiguous
             default: bindings[o.rowID] = .unmatched
             }
         }
@@ -430,7 +511,7 @@ enum LANMatcher {
                   isSuggestable(ra, rb), seen.insert([a, b]).inserted else { return nil }
             return LANSuggestion(a: a, b: b)
         }
-        let live = Set(recs.map(\.id))
+        let remaining = Set(recs.map(\.id))
         // Candidates absorbed into another record by this pass follow it, like bindings do.
         func followed(_ start: UUID) -> UUID {
             var id = start
@@ -440,9 +521,10 @@ enum LANMatcher {
         }
         let kept = candidates.mapValues { ids in
             var seenIDs = Set<UUID>()
-            return ids.map(followed).filter { live.contains($0) && seenIDs.insert($0).inserted }
+            return ids.map(followed).filter { remaining.contains($0) && seenIDs.insert($0).inserted }
         }.filter { !$0.value.isEmpty }
-        return LANReconcileResult(records: recs, bindings: bindings, suggestions: suggestions, ambiguousCandidates: kept)
+        return LANReconcileResult(records: recs, bindings: bindings, suggestions: suggestions, ambiguousCandidates: kept,
+                                  absorbed: absorbed.mapValues(followed).filter { remaining.contains($0.value) })
     }
 
     private struct WriteResult {
@@ -480,6 +562,15 @@ enum LANMatcher {
         }
     }
 
+    /// Moves an unedited record's identifiers and dates into the saved record of the same device.
+    private static func fold(_ owner: LANRecord, into id: UUID, _ recs: inout [LANRecord]) {
+        guard let j = recs.firstIndex(where: { $0.id == id }) else { return }
+        recs[j].identifiers = dedupe(recs[j].identifiers + owner.identifiers)
+        recs[j].firstSeen = min(recs[j].firstSeen, owner.firstSeen)
+        recs[j].lastSeen = max(recs[j].lastSeen, owner.lastSeen)
+        absorb(owner, into: id, &recs)
+    }
+
     /// Writes one row's evidence into its record and returns the records worth suggesting to link.
     private static func write(_ o: LANObservation, _ ev: Evidence, into target: UUID, _ recs: inout [LANRecord],
                               _ network: LANNetwork, claimed: inout [UUID: Set<String>]) -> WriteResult {
@@ -498,10 +589,7 @@ enum LANMatcher {
            }) {
             let owner = recs[first]
             let holderID = recs[j].id
-            recs[j].identifiers = dedupe(recs[j].identifiers + owner.identifiers)
-            recs[j].firstSeen = min(recs[j].firstSeen, owner.firstSeen)
-            recs[j].lastSeen = max(recs[j].lastSeen, owner.lastSeen)
-            absorb(owner, into: holderID, &recs)
+            fold(owner, into: holderID, &recs)
             removed[owner.id] = holderID
             id = holderID
         }

@@ -168,7 +168,7 @@ struct DeviceDetailView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         AdaptiveRow {
                             Image(systemName: device.shownIcon).font(.largeTitle)
-                                .foregroundColor(SecurityStatus.of(findings: device.securityFindings, settled: device.probesSettled).color)
+                                .foregroundColor(SecurityStatus.of(findings: device.securityFindings, coverage: device.probeCoverage).color)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(device.shownName).font(.title2.bold())
                                 if device.saved?.name != nil, device.hostname != device.ipAddress {
@@ -180,10 +180,6 @@ struct DeviceDetailView: View {
                                     AppBadge(text: "Other network", color: AppColors.Badge.neutral)
                                     Text("Not on the network you are connected to, so it may not be reachable directly.")
                                         .font(.caption).foregroundColor(.secondary)
-                                }
-                                if let skip = device.paymentVendorSkip {
-                                    AppBadge(text: skip.badgeText, color: AppColors.Badge.neutral)
-                                    Text(PaymentVendorSkip.detail).font(.caption).foregroundColor(.secondary)
                                 }
                                 if let os = device.displayInferredOS { Text(os).font(.caption).foregroundColor(.secondary) }
                             }
@@ -218,9 +214,6 @@ struct DeviceDetailView: View {
                         if device.isApplianceMaker { AppBadge(text: "Appliance maker (vendor name is on the appliance list)", color: AppColors.Badge.neutral) }
                         DetailRow(label: "Inferred OS", value: device.displayInferredOS ?? "Unknown")
                         if let server = device.ssdpServer { DetailRow(label: "Server header", value: server, selectable: true) }
-                        if let skip = device.paymentVendorSkip {
-                            Text(skip.note(offNetwork: device.isOnLocalSubnet == false)).font(.caption).foregroundColor(.secondary)
-                        }
                     }
                 }
 
@@ -238,14 +231,9 @@ struct DeviceDetailView: View {
                         ForEach(device.networkNote(ownCIDRs: scanVM.ownSubnetCIDRs), id: \.self) { line in
                             Text(verbatim: line).font(.subheadline).textSelection(.enabled)
                         }
-                        if device.isOnLocalSubnet == false, !device.probeRequested, device.paymentVendorSkip == nil {
-                            if let skip = txtMACSkip {
-                                Text("Probe request not available: \(skip.vendor) makes payment or roadside equipment (from the MAC in its TXT record)")
-                                    .font(.caption).foregroundColor(.secondary)
-                            } else {
-                                Button("Probe this device") { confirmingProbe = true }
-                                    .buttonStyle(.bordered).controlSize(.large)
-                            }
+                        if device.isOnLocalSubnet == false, !device.probeRequested {
+                            Button("Probe this device") { confirmingProbe = true }
+                                .buttonStyle(.bordered).controlSize(.large)
                         }
                     }
                 }
@@ -425,13 +413,8 @@ struct DeviceDetailView: View {
         .padding(.top, 8)
     }
 
-    /// The payment or roadside skip implied by the MAC in the device's TXT record, if any.
-    private var txtMACSkip: PaymentVendorSkip? {
-        device.macAddress.flatMap { PaymentVendorGate.vendorSkip(forMAC: $0, sentTrigger: false, vendorLookup: OUIDatabase.shared.manufacturer(for:)) }
-    }
-
     /// The confirmation text, with the literal address and this phone's CIDRs.
     static func probeConfirmation(ip: String, phoneCIDRs: [String]) -> String {
-        "\(ip) is outside \(phoneCIDRs.joined(separator: ", ")). mDNSShark will send its standard probes (about 50 packets) to this one address through your router. The payment-terminal check cannot run across a router. Only probe networks you are allowed to test."
+        "\(ip) is outside \(phoneCIDRs.joined(separator: ", ")). mDNSShark will send its standard probes (about 50 packets) to this one address through your router. Only probe networks you are allowed to test."
     }
 }

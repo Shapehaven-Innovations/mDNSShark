@@ -340,7 +340,7 @@ struct LANScanEvidenceTests {
     @Test func aDeviceSettledWithoutProbingHasNoSnapshot() {
         let f = LANFixture()
         f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "terminal.local.")])
-        f.settle("192.168.1.30", [mac("a4:77:33:00:00:01")])   // what the payment-vendor gate stores
+        f.settle("192.168.1.30", [mac("a4:77:33:00:00:01")])   // what the ARP read stores
         #expect(f.observation("192.168.1.30")?.settled == true)
         #expect(f.observation("192.168.1.30")?.probed == nil)
     }

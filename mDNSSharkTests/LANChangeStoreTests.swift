@@ -39,6 +39,26 @@ struct LANChangeStoreTests {
         #expect(again.entries == [amended])
     }
 
+    @Test func aFoldedRecordsHistoryMovesToTheOneThatStays() throws {
+        let kept = UUID()
+        let store = LANChangeStore(fileURL: makeURL())
+        try store.upsert(entry(0, events: 1), keeping: [device, kept])
+        var both = entry(1, events: 1)
+        both.bound = [device, kept]
+        both.seen = [kept, device]
+        both.snapshots[kept] = LANProbeSnapshot(open: [443])
+        try store.upsert(both, keeping: [device, kept])
+        try store.remap([device: kept])
+        #expect(store.entries.map(\.bound) == [[kept], [kept]] && store.entries.map(\.seen) == [[kept], [kept]])
+        #expect(store.entries.allSatisfy { $0.events.map(\.recordID) == [kept] })
+        #expect(store.entries[0].snapshots[kept]?.open == [22])
+        // The record that stays keeps its own answer.
+        #expect(store.entries[1].snapshots == [kept: LANProbeSnapshot(open: [443])])
+        let revision = store.revision
+        try store.remap([UUID(): kept])
+        #expect(store.revision == revision)
+    }
+
     @Test func theFileIsBounded() throws {
         let store = LANChangeStore(fileURL: makeURL())
         for minute in 0...LANChangeStore.maxEntries { try store.upsert(entry(minute), keeping: [device]) }

@@ -9,7 +9,7 @@ import DeviceFingerprint
 /// go through `ProbeConcurrencyLimiter` or `UDPSendPacer`.
 ///
 /// Still synchronous and blocking (a full `sysctl` + byte-parse of the
-/// whole ARP table, no internal `await`): the vendor gate's first look runs
+/// whole ARP table, no internal `await`): the ARP gate's first look runs
 /// on the main actor once per merge pass thanks to the shared snapshot, and
 /// its polls run on a detached task. A nil MAC is expected on iOS 18-26
 /// (the sandbox zeroes the bytes) or without the `topology-observation`
@@ -21,7 +21,7 @@ final class ARPTableProbe: @unchecked Sendable {
     private var snapshot: (entries: [ARPTableEntry], readAt: ContinuousClock.Instant)?
     private static let snapshotLifetime: Duration = .milliseconds(100)
 
-    /// What the ARP table says about `ip` right now, for the payment-vendor gate; safe to call from any thread.
+    /// What the ARP table says about `ip` right now, for the ARP gate; safe to call from any thread.
     func lookup(ip: String) -> ARPLookup {
         lock.lock()
         let cached = snapshot.flatMap { ContinuousClock.now - $0.readAt < Self.snapshotLifetime ? $0.entries : nil }

@@ -18,7 +18,6 @@ struct TopologyNodeStatusTests {
         device.securityFindings = [finding(for: device, severity: .critical)]
 
         #expect(TopologyNode(device: device).securityStatus == .pending)
-        #expect(TopologyNode.status(findings: device.securityFindings, settled: false) == .pending)
     }
 
     @Test("a settled device with no findings is secure")
@@ -109,12 +108,24 @@ struct TopologyNodeStatusTests {
             SecurityFinding(deviceID: id, deviceName: "d", deviceIcon: "tv", severity: severity, title: "t", description: "d",
                             recommendation: "r", source: vendor ? .vendorAdvisory : .portRule)
         }
-        #expect(SecurityStatus.of(findings: [f(.critical)], settled: false) == .pending)
-        #expect(SecurityStatus.of(findings: [], settled: true) == .secure)
-        #expect(SecurityStatus.of(findings: [f(.informational)], settled: true) == .secure)
-        #expect(SecurityStatus.of(findings: [f(.warning, vendor: true)], settled: true) == .secure)
-        #expect(SecurityStatus.of(findings: [f(.warning), f(.informational)], settled: true) == .warning)
-        #expect(SecurityStatus.of(findings: [f(.warning), f(.critical)], settled: true) == .critical)
+        #expect(SecurityStatus.of(findings: [f(.critical)], coverage: .pending) == .pending)
+        #expect(SecurityStatus.of(findings: [], coverage: .probed) == .secure)
+        #expect(SecurityStatus.of(findings: [f(.informational)], coverage: .probed) == .secure)
+        #expect(SecurityStatus.of(findings: [f(.warning, vendor: true)], coverage: .probed) == .secure)
+        #expect(SecurityStatus.of(findings: [f(.warning), f(.informational)], coverage: .probed) == .warning)
+        #expect(SecurityStatus.of(findings: [f(.warning), f(.critical)], coverage: .probed) == .critical)
+    }
+
+    @Test("a device that got no probes is never secure, and a finding still shows")
+    func notChecked() {
+        let id = UUID()
+        let warning = SecurityFinding(deviceID: id, deviceName: "d", deviceIcon: "tv", severity: .warning, title: "t", description: "d",
+                                      recommendation: "r", source: .portRule)
+        for coverage in [ProbeCoverage.refused, .otherNetwork] {
+            #expect(SecurityStatus.of(findings: [], coverage: coverage) == .notChecked)
+            #expect(SecurityStatus.of(findings: [warning], coverage: coverage) == .warning)
+        }
+        #expect(SecurityStatus.notChecked.label == "Not checked")
     }
 
     @Test("every status has a spoken name")

@@ -2,27 +2,29 @@
 import Foundation
 import CoreGraphics
 
-/// The one device status every screen uses (header, Topology, Devices, legend). `pending` is a device whose probes have not settled yet.
+/// The one device status every screen uses (header, Topology, Devices, legend). `pending` is a device whose probes have not settled yet,
+/// `notChecked` one that got none (other network, refused).
 /// Secure means no warning or critical finding about the device itself; informational and vendor-advisory findings never change it.
 enum SecurityStatus: Hashable, CaseIterable {
-    case pending, secure, warning, critical
+    case pending, notChecked, secure, warning, critical
 
     /// Findings alone never colour a device whose probes are still running.
-    static func of(findings: [SecurityFinding], settled: Bool) -> SecurityStatus {
-        guard settled else { return .pending }
+    static func of(findings: [SecurityFinding], coverage: ProbeCoverage) -> SecurityStatus {
+        guard coverage != .pending else { return .pending }
         switch findings.worstDeviceSeverity {
         case .critical: return .critical
         case .warning:  return .warning
-        default:        return .secure
+        default:        return coverage == .probed ? .secure : .notChecked
         }
     }
 
-    var label: String { accessibilityName.capitalized }
+    var label: String { accessibilityName.prefix(1).uppercased() + accessibilityName.dropFirst() }
 
     /// Spoken form for VoiceOver, since the UI otherwise conveys the status by border colour alone.
     var accessibilityName: String {
         switch self {
         case .pending:       return "pending"
+        case .notChecked:    return "not checked"
         case .secure:        return "secure"
         case .warning:       return "warning"
         case .critical:      return "critical"
@@ -38,13 +40,11 @@ struct TopologyNode: Identifiable {
 
     init(device: DiscoveredDevice, position: CGPoint = .zero) {
         self.id = device.id; self.device = device; self.position = position
-        self.securityStatus = Self.status(findings: device.securityFindings, settled: device.probesSettled)
+        self.securityStatus = .of(findings: device.securityFindings, coverage: device.probeCoverage)
     }
 
     /// The saved name when there is one, else the raw network name.
     var displayName: String { device.shownName }
-
-    static func status(findings: [SecurityFinding], settled: Bool) -> SecurityStatus { .of(findings: findings, settled: settled) }
 
     /// Chip semantics: no chip shows every device, each chip shows its own status.
     static func matchesFilters(_ status: SecurityStatus, _ filters: Set<SecurityStatus>) -> Bool {

@@ -9,8 +9,7 @@ import os
 /// every IP, never per-IP) and, for the UDP probes, one shared
 /// UDPSendPacer (minimum spacing between sends). The ARP read is not part
 /// of the fan-out: `NetworkScanViewModel` reads it first through
-/// `PaymentVendorGate` and passes the MAC in, so a payment vendor is known
-/// before anything is sent. Publishes each IP's
+/// `ARPGate` and passes the MAC in. Publishes each IP's
 /// collected DeviceEnrichment results as they complete; NetworkScanViewModel
 /// folds them into the matching DiscoveredDevice via DeviceFingerprint.merge.
 ///
@@ -63,7 +62,7 @@ final class DeviceEnrichmentCoordinator {
     private let logger = Logger(subsystem: "com.mDNSShark", category: "DeviceEnrichmentCoordinator")
 
     private let probeTimeout: TimeInterval = 1.5
-    /// Reply wait for the vendor gate's one NBSTAT trigger; the ARP entry it creates needs only the exchange, not a full probe wait.
+    /// Reply wait for the ARP gate's one NBSTAT trigger; the ARP entry it creates needs only the exchange, not a full probe wait.
     private let arpTriggerTimeout: TimeInterval = 0.5
     private let fetchTimeout: TimeInterval = 2.5
     /// 2026-09-20: raised from 1.0s. PortScanner marks an HTTP-shaped port
@@ -93,9 +92,9 @@ final class DeviceEnrichmentCoordinator {
     private var activeTasks: [UUID: Task<Void, Never>] = [:]
 
     /// Fire all seven probes for one IP concurrently and publish the combined
-    /// results, with the vendor gate's `arpMAC` as the ARP fact, once every
-    /// probe has either answered or timed out. Callers run the payment-vendor
-    /// gate first and never call this for a payment vendor. Safe to
+    /// results, with the ARP gate's `arpMAC` as the ARP fact, once every
+    /// probe has either answered or timed out. Callers run the
+    /// ARP gate first. Safe to
     /// call many times concurrently for different IPs; the shared limiter
     /// is what keeps total outbound traffic bounded, not caller discipline.
     ///
@@ -149,7 +148,7 @@ final class DeviceEnrichmentCoordinator {
                 enrichments.append(DeviceEnrichment(mac: mac, manufacturer: OUIDatabase.shared.manufacturer(for: mac), inferredOS: nil,
                                                      openPorts: [], source: .ouiLookup))
             }
-            // Read by the vendor gate before this fan-out started. manufacturer comes from the same OUI table the NetBIOS-sourced mac
+            // Read by the ARP gate before this fan-out started. manufacturer comes from the same OUI table the NetBIOS-sourced mac
             // above resolves through; arpTableLookup is just another path to a real mac, not a different kind of signal.
             if let mac = arpMAC {
                 enrichments.append(DeviceEnrichment(mac: mac, manufacturer: OUIDatabase.shared.manufacturer(for: mac), inferredOS: nil,
@@ -256,13 +255,13 @@ final class DeviceEnrichmentCoordinator {
         activeTasks[taskID] = task
     }
 
-    /// The vendor gate's last resort for a host still missing from the ARP table: one NBSTAT datagram, so the kernel resolves the
+    /// The ARP gate's last resort for a host still missing from the ARP table: one NBSTAT datagram, so the kernel resolves the
     /// address. Returns the MAC the reply carries, if any.
-    func arpTrigger(ip: String) async -> String? {
-        guard SSDPDescriptionFetcher.isLANLocalAddress(ip) else { return nil }
+    func arpTrigger(ip: String) async {
+        guard SSDPDescriptionFetcher.isLANLocalAddress(ip) else { return }
         await limiter.acquire()
         defer { Task { await limiter.release() } }
-        return await netBIOSProbe.probe(ip: ip, pacer: udpPacer, timeout: arpTriggerTimeout)?.mac
+        _ = await netBIOSProbe.probe(ip: ip, pacer: udpPacer, timeout: arpTriggerTimeout)
     }
 
     /// A 2xx description fetch is a real TCP connection to the LOCATION port, so it is the one port an SSDP reply confirms.

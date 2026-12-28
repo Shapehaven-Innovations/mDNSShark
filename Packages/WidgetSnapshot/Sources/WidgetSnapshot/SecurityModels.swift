@@ -4,6 +4,7 @@ extension WidgetCopy {
     public static let security = "Security"
     public static let allClear = "All clear"
     public static let noDevices = "No devices"
+    public static let notChecked = "Not checked"
     public static let issuesPerScan = "Issues per scan"
     public static let critical = "Critical"
     public static let warning = "Warning"
@@ -18,9 +19,11 @@ extension WidgetCopy {
     public static func issueUnit(_ n: Int) -> String { n == 1 ? "issue" : "issues" }
 }
 
-/// The headline state of the Security widget; pending never counts as secure.
+/// The headline state of the Security widget; pending and not checked never count as secure.
 public enum SecurityVerdict: Equatable, Sendable {
     case noDevices
+    /// Devices were found, but none of them was checked.
+    case notChecked
     case issues(Int)
     case checking(pending: Int)
     case allClear
@@ -31,7 +34,7 @@ extension StatusCounts {
         if total == 0 { return .noDevices }
         if issues > 0 { return .issues(issues) }
         if pending > 0 { return .checking(pending: pending) }
-        return .allClear
+        return secure == 0 ? .notChecked : .allClear
     }
 
     /// The first nonzero of critical, warning, pending and secure.
@@ -59,6 +62,7 @@ extension SecurityVerdict {
         case .checking: .count(0, unit: WidgetCopy.issueUnit(0))
         case .allClear: .title(WidgetCopy.allClear)
         case .noDevices: .title(WidgetCopy.noDevices)
+        case .notChecked: .title(WidgetCopy.notChecked)
         }
     }
 
@@ -69,7 +73,7 @@ extension SecurityVerdict {
         case .issues: return "exclamationmark.shield"
         case .allClear: return "checkmark.shield"
         case .checking: return "hourglass"
-        case .noDevices: return "questionmark.circle"
+        case .noDevices, .notChecked: return "questionmark.circle"
         }
     }
 }
@@ -167,6 +171,7 @@ public struct SecurityAccessoryModel: Equatable, Sendable {
         case .allClear: return WidgetCopy.allClear
         case .checking(let p): return SnapshotFormatting.issuePhrase(0) + ", " + WidgetCopy.checking(p)
         case .noDevices: return WidgetCopy.noDevices
+        case .notChecked: return WidgetCopy.notChecked
         }
     }
 }

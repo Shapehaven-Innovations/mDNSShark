@@ -17,10 +17,9 @@ struct RefusedOnlyProbeTests {
     private let host = "10.10.30.40"
     private let appleMAC = "f0:d1:a9:01:02:03"
     private let paxMAC = "00:17:6f:01:02:03"
-    private let fast = PaymentVendorGate.Timing(pollInterval: .milliseconds(10), maxWait: .milliseconds(30))
+    private let fast = ARPGate.Timing(pollInterval: .milliseconds(10), maxWait: .milliseconds(30))
 
-    private func viewModel(_ rec: Recorder, gateways: [String]? = nil, arp: ARPLookup = .hidden,
-                           triggerReply: String? = nil) -> NetworkScanViewModel {
+    private func viewModel(_ rec: Recorder, gateways: [String]? = nil, arp: ARPLookup = .hidden) -> NetworkScanViewModel {
         let subnet = LocalInterfaces.IPv4Subnet(network: LocalInterfaces.ipv4Value("10.10.30.0")!, prefixLength: 24)
         let own = LocalInterfaces.OwnAddresses(primary: [phone], all: [phone], ipv4Subnets: [subnet],
                                                gatewaysIPv4: gateways ?? [gateway])
@@ -29,8 +28,8 @@ struct RefusedOnlyProbeTests {
             probe: { ip, _ in rec.probes.append(ip) },
             descriptionFetch: { _, _ in }, googleWifi: { _ in },
             arpLookup: { _ in arp },
-            arpTrigger: { ip in rec.triggers.append(ip); return triggerReply },
-            vendorGateTiming: fast)
+            arpTrigger: { ip in rec.triggers.append(ip) },
+            arpGateTiming: fast)
     }
 
     private func sweepRow(_ ip: String, _ answer: SweepAnswer? = .refused(port: 80)) -> NetworkScanner.Device {
@@ -55,7 +54,7 @@ struct RefusedOnlyProbeTests {
         let vm = viewModel(rec)
         let device = try #require(vm.merge(raw: [sweepRow(host)]).first)
         #expect(rec.probes == [host] && rec.triggers.isEmpty)
-        #expect(!device.probesSettled && device.paymentVendorSkip == nil)
+        #expect(!device.probesSettled)
         _ = vm.merge(raw: [sweepRow(host)])
         #expect(rec.probes == [host])
         vm.ingestEnrichment(ip: host, enrichments: [])
@@ -73,23 +72,12 @@ struct RefusedOnlyProbeTests {
         #expect(rec.probes == [host])
     }
 
-    @Test func aMACFromTheTriggerReplyLetsTheGateDecide() async {
-        let rec = Recorder()
-        let vm = viewModel(rec, arp: .missing, triggerReply: appleMAC)
-        await initialPublish()
-        vm.apply(raw: [sweepRow(host)])
-        await waitUntil { !rec.probes.isEmpty }
-        #expect(rec.probes == [host])
-    }
-
-    @Test func aReadableMACIsGatedAsBefore() {
-        let clear = Recorder()
-        _ = viewModel(clear, arp: .resolved(appleMAC)).merge(raw: [sweepRow(host)])
-        #expect(clear.probes == [host])
-        let payment = Recorder()
-        let skipped = viewModel(payment, arp: .resolved(paxMAC)).merge(raw: [sweepRow(host)])
-        #expect(payment.probes.isEmpty)
-        #expect(skipped.first?.paymentVendorSkip != nil && skipped.first?.probesSettled == true)
+    @Test func aReadableMACIsProbedWhateverItsVendor() {
+        for mac in [appleMAC, paxMAC] {
+            let rec = Recorder()
+            _ = viewModel(rec, arp: .resolved(mac)).merge(raw: [sweepRow(host)])
+            #expect(rec.probes == [host])
+        }
     }
 
     /// A refused answer is as good as an open one for the gate: both sweep outcomes probe the same way.
@@ -113,6 +101,6 @@ struct RefusedOnlyProbeTests {
 
     @Test func probeConfirmationKeepsItsOffNetworkWording() {
         #expect(DeviceDetailView.probeConfirmation(ip: "10.10.10.87", phoneCIDRs: ["10.10.30.0/24"])
-                == "10.10.10.87 is outside 10.10.30.0/24. mDNSShark will send its standard probes (about 50 packets) to this one address through your router. The payment-terminal check cannot run across a router. Only probe networks you are allowed to test.")
+                == "10.10.10.87 is outside 10.10.30.0/24. mDNSShark will send its standard probes (about 50 packets) to this one address through your router. Only probe networks you are allowed to test.")
     }
 }
