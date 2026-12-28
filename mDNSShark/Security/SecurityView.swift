@@ -40,7 +40,7 @@ struct SecurityView: View {
             .task(id: vm.lastRefreshCompletedAt) { await showSuccessBriefly() }
         }
         // On the stack, away from the list's own sheet, so each presentation has its own host.
-        .exports("Share report as", formats: ExportFormat.report, kind: SecurityReportPDF.fileKind, state: $export) { shareReport(as: $0) }
+        .exports(kind: SecurityReportPDF.fileKind, state: $export)
     }
 
     // MARK: - Subviews
@@ -49,7 +49,7 @@ struct SecurityView: View {
     private var controls: some View {
         HStack(spacing: 8) {
             if vm.onScreenFindings.isEmpty { Spacer() } else { groupPicker }
-            ExportButton(label: "Share report", state: $export)
+            ExportButton(label: "Share report", title: "Share report as", formats: ExportFormat.report, state: $export) { shareReport(as: $0) }
         }
         .clearListRow()
     }

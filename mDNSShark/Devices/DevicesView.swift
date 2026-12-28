@@ -49,7 +49,7 @@ struct DevicesView: View {
             .titleRow(.devices)
         }
         // On the stable stack, away from the list's own edit sheet, so each presentation has its own host.
-        .exports("Share device list as", formats: ExportFormat.devices, kind: DeviceListExport.fileKind, state: $export) { shareDevices(as: $0) }
+        .exports(kind: DeviceListExport.fileKind, state: $export)
         .onLinkArrival {
             editingDevice = nil
             // Two screens deep (history, then a device), the screens' own dismissals close only one.
@@ -112,7 +112,7 @@ struct DevicesView: View {
             .pickerStyle(.segmented)
             .accessibilityLabel("Device filter")
             if filter == .lan {
-                ExportButton(label: "Share device list", state: $export)
+                ExportButton(label: "Share device list", title: "Share device list as", formats: ExportFormat.devices, state: $export) { shareDevices(as: $0) }
                     .disabled(scanVM.devices.isEmpty)
                     .accessibilityHint(scanVM.devices.isEmpty ? "Scan first" : "")
             }

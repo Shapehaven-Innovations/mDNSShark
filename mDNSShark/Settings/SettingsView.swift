@@ -203,7 +203,7 @@ struct SettingsView: View {
                 .disabled(installedCert == nil && !tlsEnabled)
 
                 if let cert = installedCert {
-                    CertDetailCard(cert: cert).listRowInsets(EdgeInsets())
+                    CertDetailCard(cert: cert)
                 } else {
                     Text("Install a CA certificate to enable")
                         .font(.caption)

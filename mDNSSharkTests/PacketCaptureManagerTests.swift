@@ -27,6 +27,71 @@ struct PacketCaptureManagerTests {
         #expect(try files(in: folder).isEmpty)
     }
 
+    /// Two packets as the extension writes them, plus an unfinished line.
+    private func writePackets(in folder: URL) throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        var log = Data()
+        for number in 1...2 {
+            log += try encoder.encode(PacketModel(frameNumber: number, sourceIP: "10.0.0.2", destinationIP: "192.0.2.1",
+                                                  protocolName: "TCP", length: 40, info: "", hexDump: "45")) + Data("\n".utf8)
+        }
+        try (log + Data("{\"id\":".utf8)).write(to: folder.appendingPathComponent("packets.log"))
+    }
+
+    @Test func relaunchRestoresTheLastCapture() async throws {
+        let folder = try container(days: 0); defer { try? FileManager.default.removeItem(at: folder) }
+        try writePackets(in: folder)
+        let manager = PacketCaptureManager(container: folder)
+        await manager.restoreLastCapture(tunnel: { .stopped })
+        #expect(manager.packets.map(\.frameNumber) == [1, 2])
+        #expect(manager.hasCapture && !manager.isCapturing && manager.isTunnelDisconnected)
+        #expect(manager.exportURLs() != nil)
+        manager.deleteCapture()
+        #expect(!manager.hasCapture && manager.packets.isEmpty)
+        #expect(try files(in: folder).isEmpty)
+    }
+
+    @Test func relaunchWithoutFilesShowsNoCapture() async {
+        let manager = PacketCaptureManager(container: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        await manager.restoreLastCapture(tunnel: { .stopped })
+        #expect(!manager.hasCapture)
+    }
+
+    @Test func relaunchJoinsARunningTunnel() async throws {
+        let folder = try container(days: 0); defer { try? FileManager.default.removeItem(at: folder) }
+        try writePackets(in: folder)
+        let manager = PacketCaptureManager(container: folder)
+        await manager.restoreLastCapture(tunnel: { .running })
+        #expect(manager.isCapturing && !manager.isTunnelDisconnected)
+        #expect(manager.packets.count == 2)
+        manager.stopCapture()
+        #expect(!manager.isCapturing && manager.hasCapture)
+    }
+
+    @Test func captureStartedDuringTheRestoreWins() async throws {
+        let folder = try container(days: 0); defer { try? FileManager.default.removeItem(at: folder) }
+        try writePackets(in: folder)
+        let manager = PacketCaptureManager(container: folder)
+        await manager.restoreLastCapture(tunnel: { @MainActor in
+            manager.isCapturing = true
+            return .stopped
+        })
+        #expect(manager.packets.isEmpty && manager.isCapturing)
+    }
+
+    @Test(arguments: [1, 3, 7, 1000])
+    func linesSplitAcrossReadsStayWhole(chunk: Int) throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("lines-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data("one\ntwo two\n\nfour\nunfinished".utf8).write(to: url)
+        var lines: [Data] = [], places: [UInt64] = []
+        let end = LineFile.read(url, from: 4, chunk: chunk) { lines.append($0); places.append($1) }
+        #expect(lines == ["two two\n", "\n", "four\n"].map { Data($0.utf8) })
+        #expect(places == [4, 12, 13])
+        #expect(end == 18)
+    }
+
     @Test func purgeSkippedWhileTunnelConnected() async throws {
         let folder = try container(days: 8); defer { try? FileManager.default.removeItem(at: folder) }
         let manager = PacketCaptureManager(container: folder)
