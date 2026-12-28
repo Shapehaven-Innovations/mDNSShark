@@ -34,6 +34,8 @@ final class DeviceEnrichmentCoordinator {
         let completesProbeSet: Bool
         /// The UPnP `friendlyName` from a device description, when one answered; a display-name candidate, not an enrichment field.
         var upnpName: String? = nil
+        /// The TCP ports this probe set tried, nil when it did not scan ports.
+        var probedPorts: [Int]? = nil
     }
 
     let results = PassthroughSubject<Result, Never>()
@@ -122,12 +124,12 @@ final class DeviceEnrichmentCoordinator {
             if let r = await ubiquiti {
                 enrichments.append(DeviceEnrichment(mac: r.mac, manufacturer: "Ubiquiti Networks Inc.",
                                                      inferredOS: r.model.map { "UniFi (\($0))" } ?? "UniFi OS",
-                                                     openPorts: [], source: .ubiquitiDiscovery))
+                                                     openPorts: [], source: .ubiquitiDiscovery, facts: Self.facts(ubiquiti: r)))
             }
             if let r = await asus {
                 enrichments.append(DeviceEnrichment(mac: r.mac, manufacturer: "ASUS",
                                                      inferredOS: r.model.map { "ASUS (\($0))" },
-                                                     openPorts: [], source: .asusDiscovery))
+                                                     openPorts: [], source: .asusDiscovery, facts: Self.facts(asus: r)))
             }
             if let r = await jnapHnap {
                 // Unlike UbiquitiDiscoveryProbe/ASUSDiscoveryProbe, this
@@ -136,7 +138,7 @@ final class DeviceEnrichmentCoordinator {
                 let label = r.modelName.map { m in r.vendorName.map { "\($0) \(m)" } ?? m }
                 enrichments.append(DeviceEnrichment(mac: nil, manufacturer: r.vendorName,
                                                      inferredOS: label.map { l in r.firmwareVersion.map { "\(l) (\($0))" } ?? l },
-                                                     openPorts: [], source: .jnapHnapDiscovery))
+                                                     openPorts: [], source: .jnapHnapDiscovery, facts: Self.facts(jnap: r)))
             }
             if let r = await netbios, let mac = r.mac {
                 enrichments.append(DeviceEnrichment(mac: mac, manufacturer: OUIDatabase.shared.manufacturer(for: mac), inferredOS: nil,
@@ -156,7 +158,8 @@ final class DeviceEnrichmentCoordinator {
             if let r = await ssdp {
                 upnpName = r.friendlyName
                 enrichments.append(DeviceEnrichment(mac: nil, manufacturer: r.manufacturer, inferredOS: nil,
-                                                     openPorts: Self.confirmedPorts(descriptionURL: locationURL), source: .ssdpDescription))
+                                                     openPorts: Self.confirmedPorts(descriptionURL: locationURL), source: .ssdpDescription,
+                                                     facts: Self.facts(ssdp: r)))
             }
             let scannedPorts = await ports
             if !scannedPorts.isEmpty {
@@ -168,15 +171,18 @@ final class DeviceEnrichmentCoordinator {
                     bannerManufacturer = bannerManufacturer ?? guess.manufacturer
                     bannerOS = bannerOS ?? guess.os
                 }
+                let received = Self.facts(ports: scannedPorts)
                 enrichments.append(DeviceEnrichment(mac: nil, manufacturer: bannerManufacturer, inferredOS: bannerOS,
                                                      openPorts: scannedPorts.map(\.port), source: .portBanner,
                                                      httpRedirectByPort: Dictionary(scannedPorts.compactMap { p in p.redirectLocation.map { (p.port, $0) } },
-                                                                                    uniquingKeysWith: { first, _ in first })))
+                                                                                    uniquingKeysWith: { first, _ in first }),
+                                                     facts: received.facts, certificatesByPort: received.certificates))
             }
 
             // A scan restart cancels this task; its late answer must not land in the new scan's state.
             guard !Task.isCancelled else { return }
-            results.send(Result(ip: ip, enrichments: enrichments, completesProbeSet: true, upnpName: upnpName))
+            results.send(Result(ip: ip, enrichments: enrichments, completesProbeSet: true, upnpName: upnpName,
+                                probedPorts: PortScanner.ports(cameraHint: cameraHint)))
         }
         activeTasks[taskID] = task
     }
@@ -202,7 +208,8 @@ final class DeviceEnrichmentCoordinator {
             defer { activeTasks.removeValue(forKey: taskID) }
             guard let info = await limitedSSDPFetch(locationURL: locationURL) else { return }
             let enrichment = DeviceEnrichment(mac: nil, manufacturer: info.manufacturer, inferredOS: nil,
-                                               openPorts: Self.confirmedPorts(descriptionURL: locationURL), source: .ssdpDescription)
+                                               openPorts: Self.confirmedPorts(descriptionURL: locationURL), source: .ssdpDescription,
+                                               facts: Self.facts(ssdp: info))
             guard !Task.isCancelled else { return }
             results.send(Result(ip: ip, enrichments: [enrichment], completesProbeSet: false, upnpName: info.friendlyName))
         }
@@ -223,7 +230,7 @@ final class DeviceEnrichmentCoordinator {
         let taskID = UUID()
         let task = Task {
             defer { activeTasks.removeValue(forKey: taskID) }
-            guard await limitedGoogleWifiProbe(ip: ip) != nil else { return }
+            guard let info = await limitedGoogleWifiProbe(ip: ip) else { return }
             // Deliberately NOT surfacing modelId/hardwareId as inferredOS:
             // this endpoint's real values are undocumented by Google and the
             // community-observed shape for modelId is a board codename
@@ -236,7 +243,7 @@ final class DeviceEnrichmentCoordinator {
             // number. manufacturer alone is the one field this endpoint's
             // mere presence confirms with confidence.
             let enrichment = DeviceEnrichment(mac: nil, manufacturer: "Google", inferredOS: nil,
-                                               openPorts: [], source: .googleWifiDiscovery)
+                                               openPorts: [], source: .googleWifiDiscovery, facts: Self.facts(googleWifi: info))
             guard !Task.isCancelled else { return }
             results.send(Result(ip: ip, enrichments: [enrichment], completesProbeSet: false))
         }
@@ -256,6 +263,57 @@ final class DeviceEnrichmentCoordinator {
     static func confirmedPorts(descriptionURL: URL?) -> [Int] {
         guard let descriptionURL else { return [] }
         return [descriptionURL.port ?? 80]
+    }
+
+    // MARK: received values
+
+    /// What each open port said, and the certificates the TLS ports showed.
+    static func facts(ports: [ScannedPort]) -> (facts: [DeviceFact], certificates: [Int: TLSCertificateSummary]) {
+        var facts: [DeviceFact?] = []
+        var certificates: [Int: TLSCertificateSummary] = [:]
+        for p in ports.sorted(by: { $0.port < $1.port }) {
+            func fact(_ label: String, _ value: String?) { facts.append(DeviceFact(label: label, value: value, source: .portBanner, port: p.port)) }
+            if let certificate = p.certificate { certificates[p.port] = certificate }
+            if let http = p.httpInfo {
+                fact("Status", http.statusCode.map(String.init))
+                fact("Server", http.server)
+                fact("Title", http.title)
+                fact("Realm", http.authRealm)
+            }
+            if let rtsp = p.rtsp {
+                fact("Status", rtsp.statusLine)
+                fact("Server", rtsp.server)
+                fact("Methods", rtsp.publicMethods)
+                for (index, auth) in rtsp.wwwAuthenticate.enumerated() { fact(index == 0 ? "Auth" : "Auth \(index + 1)", auth) }
+            } else {
+                fact("Banner", p.rawBanner)
+            }
+        }
+        return (facts.compactMap { $0 }, certificates)
+    }
+
+    static func facts(ubiquiti r: UbiquitiDiscoveryReply) -> [DeviceFact] {
+        facts(.ubiquitiDiscovery, [("Model", r.model), ("Firmware", r.firmware), ("Host name", r.hostname), ("Serial", r.serial)])
+    }
+
+    static func facts(asus r: ASUSDiscoveryReply) -> [DeviceFact] {
+        facts(.asusDiscovery, [("Model", r.model), ("Firmware", r.firmwareVersion), ("SSID", r.ssid)])
+    }
+
+    static func facts(jnap r: JNAPHNAPInfo) -> [DeviceFact] {
+        facts(.jnapHnapDiscovery, [("Vendor", r.vendorName), ("Model", r.modelName), ("Description", r.modelDescription), ("Firmware", r.firmwareVersion)])
+    }
+
+    static func facts(googleWifi r: GoogleWifiStatusInfo) -> [DeviceFact] {
+        facts(.googleWifiDiscovery, [("Hardware ID", r.hardwareId), ("Model ID", r.modelId), ("Software", r.softwareVersion)])
+    }
+
+    static func facts(ssdp r: SSDPDescriptionInfo) -> [DeviceFact] {
+        facts(.ssdpDescription, [("Name", r.friendlyName), ("Model", r.modelName), ("Serial", r.serialNumber)])
+    }
+
+    private static func facts(_ source: EnrichmentSource, _ values: [(String, String?)]) -> [DeviceFact] {
+        values.compactMap { DeviceFact(label: $0.0, value: $0.1, source: source) }
     }
 
     /// Cancels every in-flight `enrich`/`enrichDescription`/`enrichGoogleWifi` task and clears
