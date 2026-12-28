@@ -1,5 +1,21 @@
 import Foundation
 
+extension String {
+    /// Text from a device without the characters that could hide or reorder what is read: a line break or tab becomes a space,
+    /// other control characters and the Unicode direction marks go. Every visible character stays.
+    public var removingControls: String {
+        var out = String.UnicodeScalarView()
+        for scalar in unicodeScalars {
+            switch scalar.value {
+            case 0x09, 0x0A, 0x2028, 0x2029: out.append(" ")
+            case 0x061C, 0x200E, 0x200F, 0x202A...0x202E, 0x2066...0x2069: break
+            default: if scalar.properties.generalCategory != .control { out.append(scalar) }
+            }
+        }
+        return String(out)
+    }
+}
+
 /// One value a probe received from a device, shown as it arrived.
 public struct DeviceFact: Equatable, Hashable, Codable, Sendable {
     /// Longer values end in an ellipsis, so a hostile reply cannot fill the screen and the cut is visible.
@@ -12,9 +28,9 @@ public struct DeviceFact: Equatable, Hashable, Codable, Sendable {
     /// The port that answered, nil for a discovery protocol.
     public var port: Int?
 
-    /// Trims the value; nil when nothing is left to show.
+    /// Removes control characters and trims the value; nil when nothing is left to show.
     public init?(label: String, value: String?, source: EnrichmentSource, port: Int? = nil) {
-        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        guard let trimmed = value?.removingControls.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
         self.label = label
         self.value = trimmed.count > Self.maxValueLength ? trimmed.prefix(Self.maxValueLength) + "…" : trimmed
         self.source = source

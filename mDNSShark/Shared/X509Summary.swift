@@ -20,7 +20,8 @@ enum X509Summary {
             if tag == 0xA3, var wrapper = tbs.enter(0xA3), let extensions = wrapper.enter(0x30) { sans = subjectAltNames(extensions) } else if !tbs.skip() { break }
         }
         return TLSCertificateSummary(
-            subjectCN: commonName(subject), issuerCN: commonName(issuer), sans: sans, notBefore: notBefore, notAfter: notAfter,
+            subjectCN: commonName(subject)?.removingControls, issuerCN: commonName(issuer)?.removingControls,
+            sans: sans.map(\.removingControls), notBefore: notBefore, notAfter: notAfter,
             sha256: SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined(),
             isSelfSigned: subject == issuer, verifiedBySystem: verifiedBySystem)
     }
