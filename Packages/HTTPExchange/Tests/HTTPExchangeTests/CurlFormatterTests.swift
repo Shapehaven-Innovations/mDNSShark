@@ -56,6 +56,23 @@ import Testing
         #expect(CurlFormatter.command(for: exchange(request: requestMessage(headers: [("X", "")])))?.hasSuffix("-H 'X;'") == true)
     }
 
+    /// These are legal method characters, so a hostile app can send them.
+    @Test(arguments: ["GET|id", "`id`", "$HOME", "GET&id", "a'b"])
+    func methodNeverRunsInAShell(method: String) {
+        let quoted = "'" + method.replacingOccurrences(of: "'", with: #"'\''"#) + "'"
+        #expect(CurlFormatter.command(for: exchange(request: requestMessage(method))) == "curl -X \(quoted) 'https://api.example.com/'")
+    }
+
+    @Test func hostIsKeptOnlyWhenTheURLWouldSendAnother() {
+        func command(_ host: String, port: UInt16 = 443) -> String? {
+            CurlFormatter.command(for: exchange(port: port, request: requestMessage(headers: [("Host", host)])))
+        }
+        #expect(command("API.example.com") == "curl -X GET 'https://api.example.com/'")
+        #expect(command("api.example.com:443") == "curl -X GET 'https://api.example.com/'")
+        #expect(command("api.example.com:8443", port: 8443) == "curl -X GET 'https://api.example.com:8443/'")
+        #expect(command("other.example.net") == "curl -X GET 'https://api.example.com/' -H 'Host: other.example.net'")
+    }
+
     @Test func nilWithoutRequest() {
         #expect(CurlFormatter.command(for: exchange(request: nil)) == nil)
     }

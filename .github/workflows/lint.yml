@@ -21,3 +21,6 @@ jobs:
       - uses: actions/checkout@v4
       - name: HTTPExchange package tests
         run: swift test --package-path Packages/HTTPExchange
+      # Release builds have crashed the compiler where debug builds passed.
+      - name: HTTPExchange package tests, optimized
+        run: swift test -c release -Xswiftc -enable-testing --package-path Packages/HTTPExchange

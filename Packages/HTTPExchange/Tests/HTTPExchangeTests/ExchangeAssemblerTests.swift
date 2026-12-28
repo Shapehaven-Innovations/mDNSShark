@@ -25,6 +25,13 @@ private func ok(_ body: String) -> Data { bytes("HTTP/1.1 200 OK\r\nContent-Leng
         #expect(session.finish(reason: .deviceClosed).isEmpty)
     }
 
+    @Test func cutSecondStartLineIsNotCalledNonHTTP() {
+        let session = assembler()
+        _ = session.feedRequest(get("/a") + bytes("GET /b"))
+        #expect(session.feedResponse(ok("one")).count == 1)
+        #expect(session.finish(reason: .deviceClosed).allSatisfy { $0.protocolNote == nil })
+    }
+
     @Test func hundredContinueIsInterim() {
         let session = assembler()
         _ = session.feedRequest(bytes("POST / HTTP/1.1\r\nExpect: 100-continue\r\nContent-Length: 2\r\n\r\n"))

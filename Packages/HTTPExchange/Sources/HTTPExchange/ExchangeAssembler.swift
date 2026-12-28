@@ -104,7 +104,8 @@ public final class ExchangeAssembler {
         if !stopped {
             let time = now()
             let closedCleanly = reason == .upstreamEnded
-            let sawPartialStartLine = requestParser.hasPartialStartLine
+            // After a first request the connection is known to be HTTP, so a cut start line is only cut short.
+            let sawPartialStartLine = nextIndex == 0 && requestParser.hasPartialStartLine
             endRequest(at: time, note: sawPartialStartLine ? .notHTTP1 : nil)
             endResponse(at: time, closedCleanly: closedCleanly, note: nil)
             stopRecording()

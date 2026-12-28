@@ -28,6 +28,8 @@ import Testing
         #expect(matches("401", record, body: "code 401"))
         #expect(matches("status:401", record, body: "code 401") == false)
         #expect(matches("status:200", record))
+        #expect(matches("status:2", record))
+        #expect(matches("status:0", record) == false)
         #expect(matches("method:post host:example port:443", record))
         #expect(matches("host:users", record) == false)
         #expect(matches("header:nginx", record))

@@ -41,7 +41,7 @@ public enum ExchangeSearch {
         return lines.joined(separator: "\n").lowercased()
     }
 
-    /// Every term must match, as a substring without case.
+    /// Every term must match, as a substring without case; a status matches from its first digit, so "status:4" finds every 4xx.
     public static func matches(_ query: SearchQuery, record: HTTPExchangeRecord, indexText: String) -> Bool {
         query.terms.allSatisfy { term in
             switch term.field {
@@ -61,7 +61,7 @@ public enum ExchangeSearch {
         switch text {
         case "failed": return isFailed
         case "pending": return record.request != nil && record.response == nil && !isFailed
-        default: return record.response?.status.map { String($0).contains(text) } ?? false
+        default: return record.response?.status.map { String($0).hasPrefix(text) } ?? false
         }
     }
 
