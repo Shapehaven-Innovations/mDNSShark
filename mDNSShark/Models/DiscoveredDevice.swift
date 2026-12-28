@@ -112,6 +112,9 @@ struct DiscoveredDevice: Identifiable, Equatable {
     var isOnLocalSubnet: Bool?
     /// For a web port that answered with a redirect, the `Location` it sent, as received. Ports with no entry were not seen redirecting.
     var httpRedirectByPort: [Int: String] = [:]
+    /// Values the probes received, shown in the details.
+    var facts: [DeviceFact] = []
+    var certificatesByPort: [Int: TLSCertificateSummary] = [:]
     /// Set when the payment-vendor gate kept this host passive, so its open ports are unknown rather than none.
     var paymentVendorSkip: PaymentVendorSkip?
     /// True when probing was refused for this host's addresses (no IPv4 address, or none the coordinator accepts), so its open ports are unknown.
@@ -148,6 +151,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
             && l.bonjourServices == r.bonjourServices
             && l.probesSettled == r.probesSettled && l.addresses == r.addresses && l.ssdpServer == r.ssdpServer
             && l.isOnLocalSubnet == r.isOnLocalSubnet && l.isDefaultGateway == r.isDefaultGateway && l.httpRedirectByPort == r.httpRedirectByPort
+            && l.facts == r.facts && l.certificatesByPort == r.certificatesByPort
             && l.paymentVendorSkip == r.paymentVendorSkip && l.probeRefused == r.probeRefused && l.probeRequested == r.probeRequested
             && l.sweepOpenPorts == r.sweepOpenPorts && l.sweepRefusedPorts == r.sweepRefusedPorts
             && l.heardSSDP == r.heardSSDP && l.isAssumedGateway == r.isAssumedGateway && l.saved == r.saved

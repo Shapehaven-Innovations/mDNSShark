@@ -196,4 +196,31 @@ struct ProbesSettledTests {
         a.probesSettled = true
         #expect(a != b)
     }
+
+    @Test("received values and certificates take part in equality, so the details redraw when they land")
+    func factsAndCertificatesTakePartInEquality() {
+        let a = DiscoveredDevice(hostname: "a", ipAddress: "10.0.0.5")
+        var facts = a, certificates = a
+        facts.facts = [DeviceFact(label: "Server", value: "nginx", source: .portBanner, port: 80)].compactMap { $0 }
+        certificates.certificatesByPort = [443: TLSCertificateSummary(sha256: "aa", isSelfSigned: true)]
+        #expect(a != facts)
+        #expect(a != certificates)
+    }
+
+    @Test("a merge carries received values, and a rescan keeps them until the new answer lands")
+    func mergeCarriesFacts() {
+        let vm = viewModel()
+        let sweep = sweepRow("10.0.0.5")
+        let certificate = TLSCertificateSummary(sha256: "aa", isSelfSigned: true)
+        let answer = DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: [443], source: .portBanner,
+                                      facts: [DeviceFact(label: "Server", value: "nginx", source: .portBanner, port: 443)].compactMap { $0 },
+                                      certificatesByPort: [443: certificate])
+        _ = vm.merge(raw: [sweep])
+        vm.ingestEnrichment(ip: "10.0.0.5", enrichments: [answer])
+        #expect(vm.merge(raw: [sweep])[0].facts.map(\.value) == ["nginx"])
+        vm.resetForNewScan()
+        let carried = vm.merge(raw: [sweep])
+        #expect(carried[0].facts.map(\.value) == ["nginx"])
+        #expect(carried[0].certificatesByPort == [443: certificate])
+    }
 }

@@ -794,6 +794,8 @@ final class NetworkScanViewModel: ObservableObject {
                     newDevice.inferredOS = merged.inferredOS
                     newDevice.openPorts = merged.openPorts
                     newDevice.httpRedirectByPort = merged.httpRedirectByPort
+                    newDevice.facts = merged.facts
+                    newDevice.certificatesByPort = merged.certificatesByPort
                 }
                 byIP[ip] = newDevice
                 dispatchDescriptionFetchIfNeeded(ip: ip, locationURL: device.locationURL, allowed: onLocalSubnet != false || requested, pinHost: onLocalSubnet == false)
