@@ -8,7 +8,9 @@ struct ServiceCardView: View {
     var body: some View {
         HStack {
             Image(systemName: service.isSSDP ? "dot.radiowaves.left.and.right" : "network")
-                .font(.title2).foregroundColor(.secondary).frame(width: 32)
+                .font(.title2).foregroundColor(.secondary)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .frame(width: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text(service.name).font(.headline)
                 Text(detail).font(.footnote).foregroundColor(.secondary)

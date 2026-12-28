@@ -57,6 +57,11 @@ struct PaywallView: View {
                             finePrint
                                 .padding(.top, sectionGap)
                         }
+                        // Pinned, the links would leave the plans only a sliver at these sizes.
+                        if dynamicTypeSize.isAccessibilitySize {
+                            links
+                                .padding(.top, itemGap)
+                        }
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, topInset)
@@ -302,7 +307,9 @@ struct PaywallView: View {
             if !finePrintScrolls {
                 finePrint
             }
-            links
+            if !dynamicTypeSize.isAccessibilitySize {
+                links
+            }
         }
         .padding(.horizontal, 20)
         .padding(.top, itemGap)

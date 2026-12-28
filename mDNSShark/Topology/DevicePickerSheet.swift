@@ -84,6 +84,7 @@ struct DevicePickerSheet: View {
                     Button { toggle(device.ipAddress) } label: {
                         HStack(spacing: 12) {
                             Image(systemName: device.shownIcon)
+                                .font(.body)
                                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                                 .frame(width: 30)
                                 .foregroundColor(SecurityStatus.of(findings: findings.filter { $0.deviceID == device.id }, settled: device.probesSettled).color)
