@@ -99,6 +99,7 @@
 				PacketDirection.swift,
 				PacketParser.swift,
 				PCAPWriter.swift,
+				TeardownAckGate.swift,
 			);
 			target = 9A1C9E882D443D5300643122 /* mDNSShark */;
 		};
