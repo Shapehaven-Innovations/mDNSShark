@@ -13,9 +13,14 @@ final class PCAPWriter {
     // Listener frames carry kernel receive times and tunnel frames the handle time, so stamps are clamped to never go backwards.
     private var lastTimestamp: Date?
     private var clampedCount: Int = 0
+    private var failedWrites: Int = 0
+    /// The end of the last whole record.
+    private var writtenLength: UInt64 = 0
+    private let write: (FileHandle, Data) throws -> Void
 
-    init(fileURL: URL) {
+    init(fileURL: URL, write: @escaping (FileHandle, Data) throws -> Void = { try $0.write(contentsOf: $1) }) {
         self.fileURL = fileURL
+        self.write = write
     }
 
     // Call once before appending any packets. Creates the file and writes the global header.
@@ -25,8 +30,13 @@ final class PCAPWriter {
             guard CaptureFileProtection.create(at: fileURL) else {
                 throw CocoaError(.fileWriteUnknown)
             }
-            fileHandle = try FileHandle(forWritingTo: fileURL)
-            fileHandle?.write(globalHeader())
+            fileHandle = nil
+            let handle = try FileHandle(forWritingTo: fileURL)
+            let header = globalHeader()
+            try write(handle, header)
+            fileHandle = handle
+            writtenLength = UInt64(header.count)
+            failedWrites = 0
             packetCount = 0
             reconstructedCount = 0
             lastTimestamp = nil
@@ -41,7 +51,19 @@ final class PCAPWriter {
             var stamp = timestamp
             if let last = self.lastTimestamp, stamp < last { stamp = last; self.clampedCount += 1 }
             self.lastTimestamp = stamp
-            fh.write(self.packetRecord(rawIP, timestamp: stamp))
+            let record = self.packetRecord(rawIP, timestamp: stamp)
+            do {
+                try self.write(fh, record)
+            } catch {
+                // Full storage must not end the tunnel. A half-written record would make the rest of the file unreadable, so it is cut off.
+                self.failedWrites += 1
+                do { try fh.truncate(atOffset: self.writtenLength) } catch {
+                    try? fh.close()
+                    self.fileHandle = nil
+                }
+                return
+            }
+            self.writtenLength += UInt64(record.count)
             self.packetCount += 1
             if isReconstructed { self.reconstructedCount += 1 }
         }
@@ -56,7 +78,7 @@ final class PCAPWriter {
     func finish() -> (start: Date, total: Int, reconstructed: Int, clampedTimestamps: Int) {
         dispatchPrecondition(condition: .notOnQueue(queue))
         return queue.sync {
-            fileHandle?.closeFile()
+            try? fileHandle?.close()
             fileHandle = nil
             return (captureStartTime, packetCount, reconstructedCount, clampedCount)
         }
@@ -72,7 +94,7 @@ final class PCAPWriter {
     func stopCapture(deviceWiFiIP: String, tunnelIP: String, decryptedRequests: Int = 0,
                       lanRouteStatus: String = "n/a") -> [String: Any] {
         let result = finish()
-        return [
+        var meta: [String: Any] = [
             "captureStart": ISO8601DateFormatter().string(from: result.start),
             "deviceWiFiIP": deviceWiFiIP,
             "tunnelIP": tunnelIP,
@@ -84,6 +106,9 @@ final class PCAPWriter {
             "clampedTimestamps": result.clampedTimestamps,
             "disclaimer": "Inbound TCP packets are stream-proxied. Payload bytes are accurate. TCP sequence numbers and window sizes are approximate, so the Wireshark filter !tcp.analysis.flags can hide false warnings. This phone appears as the tunnelIP address, not its Wi-Fi IP."
         ]
+        let failed = queue.sync { failedWrites }
+        if failed > 0 { meta["failedPacketWrites"] = failed }
+        return meta
     }
 
     // MARK: - Private
