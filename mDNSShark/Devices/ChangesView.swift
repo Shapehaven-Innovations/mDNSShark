@@ -85,7 +85,7 @@ struct ChangesView: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isHeader)
                 } footer: {
-                    if entry.startedAt == entries.first?.startedAt { Text(ChangeHistoryText.footer(for: newest)) }
+                    if entry.startedAt == entries.first?.startedAt { Text(ChangeHistoryText.footer(for: entry)) }
                 }
             }
             if access.lockedCount > 0 { lockedRow(access.lockedCount) }
