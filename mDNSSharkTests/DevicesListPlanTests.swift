@@ -123,6 +123,59 @@ import DeviceFingerprint
     }
 }
 
+@Suite("Changes in the Devices list") struct DevicesListChangesTests {
+    private let device = DiscoveredDevice(hostname: "tv", ipAddress: "192.168.1.30")
+
+    private func plan(_ changes: [LANChangeEvent], devices: [DiscoveredDevice]? = nil) -> DevicesListPlan {
+        DevicesListPlan.make(filter: .lan, devices: devices ?? [device], peripherals: [], saved: [], now: Date(), changes: changes)
+    }
+
+    private func event(_ kind: LANChangeKind = .firstSeen) -> LANChangeEvent { LANChangeEvent(kind: kind, recordID: UUID(), name: "tv", ip: "192.168.1.30") }
+
+    @Test func changesComeFirstAndOnlyWhenThereAreSome() {
+        let change = event()
+        #expect(plan([change]).sections.map(\.title) == [DevicesListPlan.changesTitle, ""])
+        #expect(plan([change]).sections[0].rows == [.change(change)])
+        #expect(plan([]).sections.map(\.title) == [""])
+        #expect(plan([change], devices: []).isEmpty)
+    }
+
+    @Test func aLongListIsCutAndRowIDsStayUnique() {
+        let p = plan((0..<8).map { _ in event() })
+        #expect(p.sections[0].rows.count == DevicesListPlan.shownChanges)
+        let ids = p.sections.flatMap(\.rows).map(\.id)
+        #expect(Set(ids).count == ids.count)
+    }
+
+    @Test func rowWording() {
+        var ports = event(.portsChanged)
+        ports.opened = [5000, 5001]
+        ports.closed = [8080]
+        #expect(LANChangeRowModel(event: ports).detail == "5000, 5001 open · 8080 closed")
+        var certificate = event(.certificateChanged)
+        certificate.port = 443
+        certificate.previousSHA256 = "aa"
+        certificate.currentSHA256 = "bb"
+        #expect(LANChangeRowModel(event: certificate).detail == "Port 443")
+        #expect(LANChangeRowModel(event: certificate).hashes == ["Was aa", "Now bb"])
+        #expect(LANChangeRowModel(event: event()).detail == "192.168.1.30")
+        var missing = event(.notSeen)
+        #expect(LANChangeRowModel(event: missing).detail.isEmpty)
+        missing.lastSeen = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(LANChangeRowModel(event: missing).detail.hasPrefix("Last seen "))
+    }
+
+    @Test func theFooterSaysWhenANetworkCannotBeRecognised() {
+        var entry = LANScanEntry(startedAt: Date(), updatedAt: Date(), network: LANNetwork(subnet: "192.168.1.0/24"), wifi: nil,
+                                 bound: [], seen: [], snapshots: [:], events: [])
+        #expect(ChangeHistoryText.footer(for: entry).contains("no router ID or Wi-Fi name"))
+        entry.wifi = WiFiNetwork(ssid: "Example")
+        #expect(ChangeHistoryText.footer(for: entry) == ChangeHistoryText.addressOnly)
+        entry.network.gatewayMAC = "3c:aa:00:00:00:01"
+        #expect(ChangeHistoryText.network(entry) == "192.168.1.0/24 · Example · router 3c:aa:00:00:00:01")
+    }
+}
+
 @Suite("Bluetooth access view") struct BluetoothAccessViewTests {
     @Test func wordingAndSettingsButton() {
         #expect(BluetoothAccessView.undeterminedTitle == "Nearby Bluetooth is not set up")

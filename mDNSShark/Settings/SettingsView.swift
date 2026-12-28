@@ -600,11 +600,12 @@ struct SettingsView: View {
             Picker("View order", selection: $lanViewOrder) {
                 ForEach(LANViewOrder.allCases) { Text($0.label).tag($0.rawValue) }
             }
+            NavigationLink("Change history") { ChangesView() }
             Button("Delete all saved devices", role: .destructive) { showDeleteAllDevices = true }
         } header: {
             Text("LAN Devices")
         } footer: {
-            Text("Saved names, icons and notes stay on this device and in your device backups. Bluetooth saved devices are not affected.")
+            Text("Saved names, icons and notes stay on this device and in your device backups. Change history (ports, certificates, when a device was not seen) is stored with them. Bluetooth saved devices are not affected.")
         }
     }
 

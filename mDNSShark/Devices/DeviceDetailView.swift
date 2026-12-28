@@ -113,6 +113,7 @@ struct DeviceDetailView: View {
                             }
                             DetailRow(label: "First seen", value: when(record.firstSeen))
                             DetailRow(label: "Last seen", value: when(record.lastSeen))
+                            lastChange(record)
                             ForEach(Array(record.identifiers.enumerated()), id: \.offset) { _, id in
                                 DetailRow(label: titles[id.kind] ?? "", value: id.raw ?? id.value, selectable: true, whole: id.kind == .mac)
                             }
@@ -290,6 +291,13 @@ struct DeviceDetailView: View {
         }
     }
 
+    @ViewBuilder private func lastChange(_ record: LANRecord) -> some View {
+        if let change = lanInventory.lastChange(forRecord: record.id) {
+            DetailRow(label: "Last change", value: "\(LANChangeRowModel.title(change.event.kind)), "
+                      + change.scannedAt.formatted(date: .abbreviated, time: .omitted))
+        }
+    }
+
     /// What the saved inventory holds for this device, or the form to name it.
     private func savedCard(_ device: DiscoveredDevice, record: LANRecord?, isOwnPhone: Bool) -> some View {
         let matched: String
@@ -316,6 +324,7 @@ struct DeviceDetailView: View {
                     DetailRow(label: "First seen", value: when(record.firstSeen))
                     DetailRow(label: "Last seen", value: when(record.lastSeen))
                     Text("Last seen is the last scan that heard this device.").font(.caption).foregroundColor(.secondary)
+                    lastChange(record)
                     DetailRow(label: "Matched by", value: matched)
                     ForEach(Array(record.identifiers.enumerated()), id: \.offset) { _, id in
                         DetailRow(label: titles[id.kind] ?? "", value: id.raw ?? id.value, selectable: true, whole: id.kind == .mac)

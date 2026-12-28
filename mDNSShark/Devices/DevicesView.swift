@@ -36,6 +36,7 @@ struct DevicesView: View {
             }
             // Value-based, so an open Saved detail stays when its row leaves the list at the next scan.
             .navigationDestination(for: SavedRecordLink.self) { DeviceDetailView(savedRecordID: $0.id) }
+            .navigationDestination(for: ChangesLink.self) { _ in ChangesView() }
             .navigationDestination(item: $linkedDeviceID) { id in
                 if let device = scanVM.devices.first(where: { $0.id == id }) { DeviceDetailView(device: device) }
             }
@@ -57,10 +58,12 @@ struct DevicesView: View {
     /// The LAN filter is a List so cards can swipe right to edit. No TimelineView: LAN rows do not age.
     @ViewBuilder private var lanList: some View {
         let offline = lanInventory.offlineRecords(liveRowIDs: scanVM.devices.map(\.id), isScanning: scanVM.isScanning)
+        let latest = lanInventory.latestEntry
         let plan = DevicesListPlan.make(filter: .lan, devices: scanVM.devices, peripherals: bluetoothVM.peripherals,
                                         saved: bluetoothVM.saved, now: Date(),
                                         lanOrder: LANViewOrder(rawValue: lanOrderRaw) ?? .default, savedLAN: offline,
-                                        maybeLive: lanInventory.possiblyLiveRecordIDs(liveRowIDs: scanVM.devices.map(\.id)))
+                                        maybeLive: lanInventory.possiblyLiveRecordIDs(liveRowIDs: scanVM.devices.map(\.id)),
+                                        changes: latest?.events ?? [])
         List {
             Section {
                 filterPicker
@@ -101,13 +104,36 @@ struct DevicesView: View {
     /// The plan's sections as grouped list sections; an empty title draws no header.
     private func sections(of plan: DevicesListPlan, @ViewBuilder row: @escaping (DevicesListPlan.Row) -> some View) -> some View {
         ForEach(plan.sections) { section in
-            if !section.rows.isEmpty {
+            if section.title == DevicesListPlan.changesTitle {
+                changesSection(section)
+            } else if !section.rows.isEmpty {
                 Section {
                     ForEach(section.rows) { row($0) }
                 } header: {
                     if !section.title.isEmpty { Text(section.title).accessibilityAddTraits(.isHeader) }
                 }
             }
+        }
+    }
+
+    /// The latest scan's changes, with the way to the full history in its first row.
+    private func changesSection(_ section: DevicesListPlan.Section) -> some View {
+        let latest = lanInventory.latestEntry
+        let hidden = (latest?.events.count ?? 0) - section.rows.count
+        return Section {
+            NavigationLink(value: ChangesLink()) {
+                AdaptiveRow(spacing: 8) {
+                    Text(section.title).font(.body.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("See all").font(.subheadline).foregroundStyle(AppColors.infoText)
+                }
+                .frame(minHeight: 44)
+            }
+            ForEach(section.rows) { row in
+                if case .change(let event) = row { LANChangeLink(event: event) }
+            }
+        } footer: {
+            Text((hidden > 0 ? "\(hidden) more in See all. " : "") + ChangeHistoryText.footer(for: latest))
         }
     }
 
@@ -200,7 +226,7 @@ struct DevicesView: View {
             }
         case .saved(let entry):
             savedRow(entry)
-        case .lan, .savedLAN:
+        case .lan, .savedLAN, .change:
             EmptyView()
         }
     }
