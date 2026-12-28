@@ -445,9 +445,10 @@ final class TLSSession {
 
     // Single choke point for every synthetic packet this session sends to
     // the device; see `onPacket`'s doc comment for why this exists.
+    // Recorded before it is sent, so the device's answer can never be recorded first (#23).
     private func sendToDevice(_ packet: Data) {
-        flow.writePackets([packet], withProtocols: [NSNumber(value: AF_INET)])
         onPacket?(packet, .inbound, true)
+        flow.writePackets([packet], withProtocols: [NSNumber(value: AF_INET)])
     }
 
     // MSS option advertised in our SYN-ACK: kind=2, len=4, value=1460 (0x05B4)

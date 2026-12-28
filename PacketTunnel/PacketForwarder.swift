@@ -12,6 +12,7 @@ typealias PacketHandler = (_ rawIP: Data, _ direction: PacketDirection, _ isReco
 
 final class PacketForwarder {
     private let flow: NEPacketTunnelFlow
+    /// Called before `flow.writePackets` at every send site: the device's answer is recorded on another thread, so sending first could put it ahead of the packet it answers (#23).
     private let onPacket: PacketHandler
     private var sessions: [SessionKey: ActiveSession] = [:]
     private let queue = DispatchQueue(label: "com.mDNSShark.forwarder")
@@ -200,8 +201,8 @@ final class PacketForwarder {
                 srcPort: key.dstPort, dstPort: srcPort,
                 payload: payload
             )
-            self.flow.writePackets([responsePacket], withProtocols: [NSNumber(value: AF_INET)])
             self.onPacket(responsePacket, .inbound, false)
+            self.flow.writePackets([responsePacket], withProtocols: [NSNumber(value: AF_INET)])
             // Cache IP→hostname mappings from DNS responses for TLS bypass list
             if key.dstPort == 53 || key.srcPort == 53 {
                 self.cacheDNSResponse(payload)
@@ -554,8 +555,8 @@ final class PacketForwarder {
             seq: seq, ack: ack, flags: 0x12, payload: Data(),
             options: Self.mssOption
         )
-        flow.writePackets([packet], withProtocols: [NSNumber(value: AF_INET)])
         onPacket(packet, .inbound, true)
+        flow.writePackets([packet], withProtocols: [NSNumber(value: AF_INET)])
         logger.debug("[\(srcIP, privacy: .private(mask: .hash)):\(srcPort)→\(key.dstIP, privacy: .private(mask: .hash)):\(key.dstPort)] sendSYNACK seq=\(seq) ack=\(ack) mss=1460")
     }
 
@@ -571,8 +572,8 @@ final class PacketForwarder {
             seq: session.serverSeq, ack: session.clientSeq,
             flags: flags, payload: Data()
         )
-        flow.writePackets([packet], withProtocols: [NSNumber(value: AF_INET)])
         onPacket(packet, .inbound, true)
+        flow.writePackets([packet], withProtocols: [NSNumber(value: AF_INET)])
     }
 
     /// RFC 9293 §3.10.7.1 reset generation for a segment that has no
@@ -600,8 +601,8 @@ final class PacketForwarder {
             srcPort: key.dstPort, dstPort: srcPort,
             seq: seq, ack: ack, flags: flags, payload: Data()
         )
-        flow.writePackets([packet], withProtocols: [NSNumber(value: AF_INET)])
         onPacket(packet, .inbound, true)
+        flow.writePackets([packet], withProtocols: [NSNumber(value: AF_INET)])
     }
 
     /// Retransmission/reorder dedup on the device's own sequence numbers,
@@ -786,8 +787,8 @@ final class PacketForwarder {
                 flags: 0x18, payload: Data(chunk)
             )
             session.serverSeq &+= UInt32(truncatingIfNeeded: chunk.count)
-            flow.writePackets([packet], withProtocols: [NSNumber(value: AF_INET)])
             onPacket(packet, .inbound, true)
+            flow.writePackets([packet], withProtocols: [NSNumber(value: AF_INET)])
             offset = end
         }
         session.lastActivity = Date()
