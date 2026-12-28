@@ -1,21 +1,77 @@
 // mDNSShark/Packets/PacketCaptureView.swift
 import SwiftUI
+import HTTPExchange
 
 struct PacketCaptureView: View {
-    @EnvironmentObject var captureManager: PacketCaptureManager
+    @EnvironmentObject private var captureManager: PacketCaptureManager
     @EnvironmentObject private var coordinator: AppCoordinator
-    @State private var selectedProtocol = "All"
-    @State private var decryptedOnly = false
+
+    var body: some View {
+        PacketCaptureScreen(captureManager: captureManager, coordinator: coordinator)
+    }
+}
+
+struct PacketCaptureScreen: View {
+    @ObservedObject var captureManager: PacketCaptureManager
+    @ObservedObject private var exchanges: ExchangeStore
+    @StateObject private var actions: ExchangeActions
+    private let coordinator: AppCoordinator
+    @State private var selectedProtocol: String
+    @State private var decryptedOnly: Bool
     @State private var showWarning = false
     @State private var showExportError = false
     @State private var showDeleteConfirm = false
     @State private var showingBluetoothLog = false
     @ObservedObject private var purchase = PurchaseManager.shared
     @State private var showPaywall = false
+    @State private var showHARChoice = false
+    @State private var searchText: String
+    /// Frames that match the search; nil until the first result for this text is ready.
+    @State private var found: [PacketModel]?
     private let protocols = PacketCaptureChip.all
 
+    init(captureManager: PacketCaptureManager, coordinator: AppCoordinator, chip: String = "All", decryptedOnly: Bool = false,
+         searchText: String = "") {
+        _selectedProtocol = State(initialValue: chip)
+        _decryptedOnly = State(initialValue: decryptedOnly)
+        _searchText = State(initialValue: searchText)
+        self.captureManager = captureManager
+        self.coordinator = coordinator
+        exchanges = captureManager.exchanges
+        _actions = StateObject(wrappedValue: ExchangeActions(store: captureManager.exchanges) { coordinator.noteSuccess(.share) })
+    }
+
     private var filtered: [PacketModel] {
-        captureManager.packets.filtered(byChip: selectedProtocol, decryptedOnly: decryptedOnly)
+        if isSearching { return found ?? [] }
+        return captureManager.packets.filtered(byChip: selectedProtocol, decryptedOnly: decryptedOnly)
+    }
+
+    private var isSearching: Bool { !SearchQuery(searchText).terms.isEmpty }
+
+    /// A capture made without recording has no exchanges; its decrypted requests are then listed as entries.
+    private var showsExchanges: Bool { decryptedOnly && !exchanges.rows.isEmpty }
+
+    private var foundExchanges: [ExchangeStore.Row] { PacketSearch.exchanges(exchanges.rows, matching: searchText) }
+
+    private struct SearchKey: Equatable {
+        let text: String, chip: String, decryptedOnly: Bool, count: Int, first: UUID?
+    }
+
+    private var searchKey: SearchKey {
+        SearchKey(text: searchText, chip: selectedProtocol, decryptedOnly: decryptedOnly,
+                  count: captureManager.packets.count, first: captureManager.packets.first?.id)
+    }
+
+    private func searchPackets() async {
+        guard isSearching, !showsExchanges else { found = nil; return }
+        let packets = captureManager.packets, text = searchText, chip = selectedProtocol, decryptedOnly = decryptedOnly
+        // A short pause, so fast typing starts one search.
+        try? await Task.sleep(for: .milliseconds(150))
+        guard !Task.isCancelled else { return }
+        let result = await Task.detached(priority: .userInitiated) {
+            PacketSearch.packets(packets.filtered(byChip: chip, decryptedOnly: decryptedOnly), matching: text)
+        }.value
+        if !Task.isCancelled { found = result }
     }
 
     var body: some View {
@@ -36,13 +92,17 @@ struct PacketCaptureView: View {
                             .padding(.horizontal, 16)
                         }
                         if !purchase.hasAccess && !purchase.paywallCardDismissed { paywallCard }
-                        if filtered.isEmpty { emptyState } else { packetList }
+                        if showsExchanges { exchangeList } else { frames }
                     }
                     .padding(.vertical, 8)
                 }
             }
             .background(Color(.systemGroupedBackground))
             .titleRow(.packets)
+            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search traffic")
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.never)
+            .task(id: searchKey) { await searchPackets() }
             .sheet(isPresented: $showWarning) {
                 CaptureWarningSheet(
                     onConfirm: { captureManager.startCapture() },
@@ -64,7 +124,7 @@ struct PacketCaptureView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This permanently removes the captured packets, pcap file, and capture metadata from this device.")
+                Text("This permanently removes the captured packets, recorded requests and responses, pcap file, and capture metadata from this device.")
             }
         }
         // On the stable NavigationStack, not the card: the card disappears once access is
@@ -74,7 +134,9 @@ struct PacketCaptureView: View {
             showWarning = false
             showingBluetoothLog = false
             showPaywall = false
+            showHARChoice = false
         }
+        .modifier(ExchangeActionsHost(actions: actions))
         .sheet(isPresented: $showPaywall) {
             PaywallView(purchase: purchase)
         }
@@ -102,8 +164,7 @@ struct PacketCaptureView: View {
             .tint(captureManager.isCapturing ? AppColors.Badge.critical : AppColors.Badge.info)
             Spacer(minLength: 0)
             if captureManager.hasCapture && !captureManager.isCapturing {
-                Button { exportPCAP() } label: { Image(systemName: "square.and.arrow.up").font(.title3).tapTarget() }
-                    .accessibilityLabel("Export")
+                exportButton
                 Button { showDeleteConfirm = true } label: { Image(systemName: "trash").font(.title3).tapTarget() }
                     .foregroundStyle(captureManager.isTunnelDisconnected ? AppColors.criticalText : .secondary)
                     .accessibilityLabel("Delete Capture")
@@ -147,13 +208,78 @@ struct PacketCaptureView: View {
         .buttonStyle(.plain)
     }
 
+    // MARK: - Requests and responses
+
+    private var exchangeList: some View {
+        let shown = foundExchanges
+        return VStack(alignment: .leading, spacing: 8) {
+            caption(PacketSearch.exchangeCaption(shown: shown.count, of: exchanges.rows.count, isSearching: isSearching))
+            if shown.isEmpty {
+                ContentUnavailableView("No entries match.", systemImage: "waveform")
+            } else {
+                LazyVStack(spacing: 0) {
+                    ForEach(shown) { row in
+                        NavigationLink(destination: ExchangeDetailView(row: row, store: exchanges, actions: actions)) { ExchangeRowView(model: row.model) }
+                            .buttonStyle(.plain)
+                            .contextMenu { ExchangeMenu(row: row, actions: actions) }
+                        Divider().padding(.leading, 16)
+                    }
+                }
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+                .padding(.horizontal, 16)
+            }
+        }
+    }
+
+    private func caption(_ text: String) -> some View {
+        Text(verbatim: text).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 32)
+    }
+
+    @ViewBuilder private var exportButton: some View {
+        let label = Image(systemName: "square.and.arrow.up").font(.title3).tapTarget()
+        if exchanges.rows.isEmpty {
+            Button { exportPCAP() } label: { label }.accessibilityLabel("Export")
+        } else {
+            Menu {
+                Button("Export PCAP") { exportPCAP() }
+                Button(purchase.hasAccess ? "Export HAR…" : "Export HAR, TLS plan") {
+                    if purchase.hasAccess { showHARChoice = true } else { showPaywall = true }
+                }
+            } label: { label }
+            .accessibilityLabel("Export")
+            // An alert, because iOS 27 opens a confirmation dialog away from the button.
+            .alert("Export HAR", isPresented: $showHARChoice) {
+                Button("Full (headers, cookies and bodies)") { exportHAR(.full) }
+                Button("Metadata only (no header values or bodies)") { exportHAR(.metadataOnly) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                let count = harRows.count
+                Text("\(count) \(count == 1 ? "request" : "requests"). A full HAR contains cookies and tokens from the captured apps. Share it only with people you trust.")
+            }
+        }
+    }
+
+    /// What the list shows during a search, else everything.
+    private var harRows: [ExchangeStore.Row] { showsExchanges && isSearching ? foundExchanges : exchanges.rows }
+
+    private func exportHAR(_ detail: HARDetail) { actions.exportHAR(harRows, detail: detail, name: "requests") }
+
     // MARK: - Packets
+
+    @ViewBuilder private var frames: some View {
+        if isSearching && found == nil {
+            ProgressView().frame(maxWidth: .infinity).padding(.top, 40).accessibilityLabel("Searching")
+        } else if filtered.isEmpty {
+            if isSearching { ContentUnavailableView("No entries match.", systemImage: "waveform") } else { emptyState }
+        } else {
+            packetList
+        }
+    }
 
     private var packetList: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(verbatim: "\(captureManager.isCapturing ? "Capturing" : "Capture stopped") · \(filtered.count) \(filtered.count == 1 ? "packet" : "packets")")
-                .font(.footnote).foregroundStyle(.secondary)
-                .padding(.horizontal, 32)
+            caption(isSearching ? "\(filtered.count) of \(captureManager.packets.count) entries match"
+                    : "\(captureManager.isCapturing ? "Capturing" : "Capture stopped") · \(filtered.count) \(filtered.count == 1 ? "packet" : "packets")")
             // Lazy, because a capture can hold thousands of packets.
             LazyVStack(spacing: 0) {
                 ForEach(filtered) { packet in
@@ -188,7 +314,10 @@ struct PacketCaptureView: View {
                                        listenerStatus: SharedSettings.mdnsListenerStatus)
         }
         if decryptedOnly {
-            return "Decrypted HTTPS requests appear here only while TLS Inspection is enabled in Settings and the mDNSShark CA certificate is installed and trusted on this device. Domains on the Bypass List are relayed without decryption."
+            if captureManager.isCapturing, purchase.hasAccess {
+                return "Waiting for HTTPS connections… Only traffic from now on is decrypted; earlier rows stay encrypted."
+            }
+            return "Decrypted requests and responses appear here while TLS Inspection is on in Settings and the mDNSShark CA is installed and trusted. Hosts on the Bypass List are relayed without decryption."
         }
         return captureManager.isCapturing ? nil : "Start a capture to see this iPhone's traffic."
     }

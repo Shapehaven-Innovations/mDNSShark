@@ -11,6 +11,9 @@ final class PacketCaptureManager: ObservableObject {
     // True only once the tunnel reports .disconnected, so deletion can't race the extension's final meta write.
     @Published private(set) var isTunnelDisconnected: Bool = true
 
+    /// The paired requests and responses of the same capture.
+    let exchanges: ExchangeStore
+
     private var tunnelManager: NETunnelProviderManager?
     private var fileReadTimer: Timer?
     private var statusObserver: NSObjectProtocol?
@@ -39,6 +42,7 @@ final class PacketCaptureManager: ObservableObject {
             .containerURL(forSecurityApplicationGroupIdentifier: "group.beta.mDNSShark")
             ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         self.container = folder
+        exchanges = ExchangeStore(container: folder)
         sharedFileURL = folder.appendingPathComponent("packets.log")
         pcapFileURL = folder.appendingPathComponent("capture.pcap")
         metaFileURL = folder.appendingPathComponent("capture-meta.json")
@@ -123,6 +127,7 @@ final class PacketCaptureManager: ObservableObject {
         generation += 1
         packets.removeAll()
         logOffset = 0
+        exchanges.clear()
         hasCapture = false
     }
 
@@ -133,7 +138,7 @@ final class PacketCaptureManager: ObservableObject {
         let isActive = if let tunnelActive { await tunnelActive() } else { await isTunnelActive() }
         // Checked again, because a capture can start while the system answers.
         guard !isActive, isTunnelDisconnected, !isCapturing else { return }
-        CaptureFileProtection.purgeExpiredExchanges(in: container)
+        if CaptureFileProtection.purgeExpiredExchanges(in: container) { exchanges.clear() }
     }
 
     /// Authoritative check for whether the capture tunnel is (or is about
@@ -176,6 +181,7 @@ final class PacketCaptureManager: ObservableObject {
                     self.generation += 1
                     self.logOffset = 0
                     self.packets.removeAll()
+                    self.exchanges.clear()
                     self.startPolling()
                 case .disconnected, .invalid:
                     self.isTunnelDisconnected = true
@@ -303,6 +309,7 @@ final class PacketCaptureManager: ObservableObject {
         isReading = true
         defer { isReading = false }
         let started = generation, offset = logOffset, url = sharedFileURL
+        await exchanges.readNew()
         let (newPackets, end) = await Task.detached(priority: .userInitiated) { Self.readPackets(url, from: offset) }.value
         guard started == generation else { return }
         logOffset = end
