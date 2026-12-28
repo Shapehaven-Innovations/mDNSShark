@@ -10,7 +10,6 @@ struct DevicesView: View {
     @EnvironmentObject var securityVM: SecurityViewModel
     @EnvironmentObject var deepLinks: DeepLinkRouter
     @EnvironmentObject var bluetoothVM: BluetoothViewModel
-    @EnvironmentObject var coordinator: AppCoordinator
     @EnvironmentObject var lanInventory: LANInventory
     @State private var filter: DevicesFilter = .lan
     @State private var editingDevice: DiscoveredDevice?
