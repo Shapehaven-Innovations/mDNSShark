@@ -9,29 +9,17 @@ struct ContentView: View {
     @AppStorage("hasShownOnboarding")   private var hasShownOnboarding: Bool = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.requestReview) private var requestReview
-    @State private var showBanner = false
     @State private var showSplash = !UIAccessibility.isVoiceOverRunning
-    @State private var tlsError: String = ""
     @State private var launchCounted = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            AppHeaderView()
-            TabBarView(selectedTab: $coordinator.navigation.selected)
-            if showBanner {
-                OnboardingBannerView(isVisible: $showBanner).padding(.top, 4)
+        TabView(selection: $coordinator.navigation.selected) {
+            ForEach(AppTab.allCases, id: \.self) { tab in
+                root(of: tab)
+                    .id(coordinator.navigation.generation(tab))
+                    .tabItem { Label(tab.rawValue, systemImage: tab.icon) }
+                    .tag(tab)
             }
-            if scanVM.isLocalNetworkDenied {
-                LocalNetworkDeniedBanner().padding(.horizontal, 16).padding(.top, 4)
-            }
-            if !tlsError.isEmpty {
-                TLSErrorBanner(message: tlsError, onDismiss: {
-                    SharedSettings.tlsInterceptorLastError = ""
-                    tlsError = ""
-                })
-                .padding(.horizontal, 16).padding(.top, 4)
-            }
-            tabContent.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .accessibilityHidden(showSplash)
         .overlay {
@@ -69,19 +57,19 @@ struct ContentView: View {
             if phase == .active {
                 Task { await PurchaseManager.shared.refreshEntitlements() }
                 let reason = SharedSettings.tlsInterceptorLastError
-                tlsError = SharedSettings.userFacingTLSDropMessage(reason) ?? ""
+                coordinator.tlsError = SharedSettings.userFacingTLSDropMessage(reason) ?? ""
             }
         }
         .onAppear {
             // With no splash (VoiceOver) the banner shows right away instead of after the splash.
             if !showSplash { showOnboardingIfNeeded() }
             let reason = SharedSettings.tlsInterceptorLastError
-            tlsError = SharedSettings.userFacingTLSDropMessage(reason) ?? ""
+            coordinator.tlsError = SharedSettings.userFacingTLSDropMessage(reason) ?? ""
         }
     }
 
     private var canAskForReview: Bool {
-        scenePhase == .active && !showSplash && !showBanner && !scanVM.isLocalNetworkDenied && !isPresentingModal
+        scenePhase == .active && !showSplash && !coordinator.showsOnboarding && !scanVM.isLocalNetworkDenied && !isPresentingModal
     }
 
     /// True while any sheet, alert or other modal is up (e.g. the paywall or a Settings sheet).
@@ -108,53 +96,17 @@ struct ContentView: View {
     }
 
     private func showOnboardingIfNeeded() {
-        guard !hasShownOnboarding else { return }
-        withAnimation { showBanner = true }
-        hasShownOnboarding = true
+        if !hasShownOnboarding { coordinator.showsOnboarding = true }
     }
 
     @ViewBuilder
-    private var tabContent: some View {
-        switch coordinator.navigation.selected {
+    private func root(of tab: AppTab) -> some View {
+        switch tab {
         case .topology: TopologyView()
         case .devices:  DevicesView()
         case .security: SecurityView()
         case .packets:  PacketCaptureView()
         case .analysis: AnalysisView()
         }
-    }
-}
-
-private struct LocalNetworkDeniedBanner: View {
-    var body: some View {
-        HStack {
-            Image(systemName: "wifi.exclamationmark").foregroundColor(AppColors.warning)
-            Text("Local Network access is off, so scans can only find your router. Turn it on in Settings.")
-                .font(.caption).foregroundColor(.primary)
-            Spacer()
-            Button("Open Settings") {
-                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-            }
-            .font(.caption)
-        }
-        .padding(10)
-        .background(AppColors.warning.opacity(0.15))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-    }
-}
-
-private struct TLSErrorBanner: View {
-    let message: String
-    let onDismiss: () -> Void
-    var body: some View {
-        HStack {
-            Image(systemName: "exclamationmark.shield.fill").foregroundColor(AppColors.warning)
-            Text(message).font(.caption).foregroundColor(.primary)
-            Spacer()
-            Button("Dismiss", action: onDismiss).font(.caption)
-        }
-        .padding(10)
-        .background(AppColors.warning.opacity(0.15))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 }

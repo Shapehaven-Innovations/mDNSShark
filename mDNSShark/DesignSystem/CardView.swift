@@ -33,3 +33,12 @@ struct TitledCard<Content: View>: View {
         }
     }
 }
+
+extension View {
+    /// A pushed screen: the system bar with its back button, over the grouped background.
+    func detailScreen(_ title: String) -> some View {
+        background(Color(.systemGroupedBackground))
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+    }
+}

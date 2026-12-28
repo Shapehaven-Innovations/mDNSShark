@@ -60,8 +60,10 @@ struct TabNavigation: Equatable {
 @MainActor
 final class AppCoordinator: ObservableObject {
     @Published var navigation = TabNavigation()
-    /// Set by `showDevices(filter:)`; the Devices tab consumes it.
-    @Published var devicesFilterRequest: DevicesFilter?
+    /// The first-launch note, shown on Devices until it is closed.
+    @Published var showsOnboarding = false
+    /// Why the last TLS session dropped, in plain words; empty when there is nothing to show.
+    @Published var tlsError = ""
 
     let networkScanViewModel: NetworkScanViewModel
     let securityViewModel: SecurityViewModel
@@ -107,17 +109,10 @@ final class AppCoordinator: ObservableObject {
             bluetooth: bluetoothViewModel.widgetUpdate())
     }
 
-    func showDevices(filter: DevicesFilter) {
-        devicesFilterRequest = filter
-        navigation.selected = .devices
-    }
-
     /// The header Scan is the LAN scan only; Bluetooth scans only from its own button in Devices.
     func startHeaderScan() {
         networkScanViewModel.startScan()
     }
-
-    var isAnyScanRunning: Bool { networkScanViewModel.isScanning || bluetoothViewModel.isScanning }
 
     func open(_ url: URL) {
         if let destination = deepLinkRouter.open(url, devices: networkScanViewModel.devices, isScanning: networkScanViewModel.isScanning) {
