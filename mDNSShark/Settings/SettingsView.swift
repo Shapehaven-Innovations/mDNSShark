@@ -279,17 +279,20 @@ struct SettingsView: View {
         }
     }
 
-    /// Two rows, so each link has a full-width tap target.
+    /// One row each, so each link has a full-width tap target.
     @ViewBuilder
     private var legalLinks: some View {
         Link("Terms of Use", destination: Self.termsURL)
+            .font(.footnote)
+        Link("Support", destination: Self.supportURL)
             .font(.footnote)
         Link("Privacy Policy", destination: Self.privacyURL)
             .font(.footnote)
     }
 
     static let termsURL = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
-    static let privacyURL = URL(string: "https://shapehaveninnovations.com/privacy.html")!
+    static let privacyURL = URL(string: "https://shapehaveninnovations.com/privacy")!
+    static let supportURL = URL(string: "https://shapehaveninnovations.com/support")!
 
     // MARK: - Sheets
 
