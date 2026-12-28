@@ -15,25 +15,25 @@ struct CertDetailCard: View {
         return d.timeIntervalSinceNow < 30 * 86400
     }
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var copied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            LabeledContent("Subject") {
+            field("Subject") {
                 Text(subject).lineLimit(1).truncationMode(.middle)
             }
             if let d = expiry {
-                LabeledContent("Expires") {
+                field("Expires") {
                     Text(d, style: .date)
                         .foregroundColor(isExpiringSoon ? .red : .primary)
                 }
             }
-            HStack {
+            AdaptiveRow {
                 // Middle truncation keeps both ends of the hash visible without overflowing the card.
-                LabeledContent("Fingerprint") {
+                field("Fingerprint") {
                     Text(fingerprint).lineLimit(1).truncationMode(.middle)
                 }
-                Spacer()
                 Button(copied ? "Copied" : "Copy") {
                     UIPasteboard.general.string = fingerprint
                     copied = true
@@ -44,5 +44,14 @@ struct CertDetailCard: View {
             }
         }
         .font(.subheadline)
+    }
+
+    /// The value sits under its label at accessibility sizes.
+    private func field(_ label: String, @ViewBuilder value: () -> some View) -> some View {
+        AdaptiveRow {
+            Text(label).fixedSize()
+            value().foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+        }
+        .accessibilityElement(children: .combine)
     }
 }

@@ -4,6 +4,7 @@ import HTTPExchange
 
 /// One request and its response: headers and bodies exactly as recorded.
 struct ExchangeDetailView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let row: ExchangeStore.Row
     let store: ExchangeStore
     let actions: ExchangeActions
@@ -69,7 +70,7 @@ struct ExchangeDetailView: View {
     private var summary: some View {
         CardView {
             VStack(alignment: .leading, spacing: 10) {
-                Text(verbatim: (record.url ?? record.host).wrappingWithoutHyphens(longerThan: 8))
+                Text(verbatim: (record.url ?? record.host).wrappingAsAddress(longerThan: dynamicTypeSize.isAccessibilitySize ? 8 : 24))
                     .font(.system(.subheadline, design: .monospaced).weight(.semibold))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityLabel(Text(verbatim: record.url ?? record.host))
@@ -90,6 +91,10 @@ struct ExchangeDetailView: View {
                     note("The app relayed this private address without checking who it was.")
                 }
                 if let explanation = record.explanation { note(explanation) }
+                if record.request == nil, case .failed = record.closeReason, !BypassRule.covers(record.host, in: SharedSettings.tlsBypassList) {
+                    Button("Bypass this host", systemImage: "hand.raised.fill") { actions.bypass(record.host) }
+                        .font(.subheadline.weight(.semibold)).buttonStyle(.borderless).frame(minHeight: 44)
+                }
                 if bodies?.isMissing == true { note("The recording of this request is no longer on this device.") }
             }
         }
@@ -127,7 +132,7 @@ struct ExchangeDetailView: View {
 
     private func headers(_ message: HTTPMessageRecord) -> some View {
         LazyVStack(alignment: .leading, spacing: 10) {
-            Text(verbatim: startLine(message)).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+            mono(startLine(message))
             ForEach(Array(message.headers.enumerated()), id: \.offset) { _, field in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: field.name).font(.footnote).foregroundStyle(.secondary)
@@ -163,7 +168,7 @@ struct ExchangeDetailView: View {
                     .font(.footnote.weight(.semibold)).buttonStyle(.borderless).frame(minHeight: 44)
                     ForEach(Array(shown.pieces.enumerated()), id: \.offset) { _, piece in mono(piece) }
                 case .hex(let dump):
-                    ScrollView(.horizontal) { mono(dump).fixedSize() }
+                    ScrollView(.horizontal) { Text(verbatim: dump).font(.system(.caption, design: .monospaced)).fixedSize() }
                 }
             }
         } else if bodies == nil {
@@ -173,9 +178,12 @@ struct ExchangeDetailView: View {
         }
     }
 
+    /// Not selectable, because a selection would copy the invisible break points; press and hold copies the exact text.
     private func mono(_ text: String) -> some View {
-        Text(verbatim: text).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+        Text(verbatim: text.wrappingWithoutHyphens(longerThan: 8)).font(.system(.caption, design: .monospaced))
             .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel(Text(verbatim: text))
+            .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text } }
     }
 
     private func note(_ text: String) -> some View {

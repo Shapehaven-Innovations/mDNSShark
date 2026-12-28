@@ -42,7 +42,7 @@ struct ExchangeRowView: View {
     }
 
     private var address: some View {
-        Text(verbatim: model.address.wrappingWithoutHyphens(longerThan: 8))
+        Text(verbatim: model.address.wrappingAsAddress(longerThan: dynamicTypeSize.isAccessibilitySize ? 8 : 24))
             .font(.system(.subheadline, design: .monospaced).weight(.semibold))
             .lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
             .multilineTextAlignment(.leading)
