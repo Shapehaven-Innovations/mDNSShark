@@ -14,6 +14,11 @@ package enum HTTP1Syntax {
         return text.utf8.elementsEqual(bytes) ? text : nil
     }
 
+    /// For text cut at a byte limit, where the last character may be broken.
+    package static func lossyUTF8(_ bytes: some Collection<UInt8>) -> String {
+        String(decoding: bytes, as: UTF8.self)
+    }
+
     package static func isTokenByte(_ byte: UInt8) -> Bool {
         switch byte {
         case 0x30...0x39, 0x41...0x5A, 0x61...0x7A: return true
