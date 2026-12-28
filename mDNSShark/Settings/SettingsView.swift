@@ -243,7 +243,7 @@ struct SettingsView: View {
             if let status = accessStatusText {
                 Text(status)
                     .font(.caption)
-                    .foregroundColor(purchase.subscriptionState == .billingRetry ? AppColors.warning : .secondary)
+                    .foregroundColor(purchase.subscriptionState == .billingRetry ? AppColors.warningText : .secondary)
             }
             if purchase.subscriptionState != .none {
                 Button("Manage Subscription") { showManageSubscriptions = true }

@@ -32,7 +32,7 @@ struct BluetoothAccessView: View {
         case .undetermined:
             CardView {
                 VStack(spacing: 12) {
-                    Image(systemName: BluetoothSymbol.name).font(.system(size: 40)).foregroundColor(AppColors.info)
+                    Image(systemName: BluetoothSymbol.name).font(.largeTitle).foregroundColor(AppColors.info)
                         .accessibilityHidden(true)
                     Text(Self.undeterminedTitle).font(.headline).accessibilityAddTraits(.isHeader)
                     Text(Self.undeterminedBody).font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.center)

@@ -104,7 +104,7 @@ struct DevicesView: View {
             .plainListRow()
         } else if case .lan(let device) = row {
             let findings = securityVM.findings.filter { $0.deviceID == device.id }
-            let badgeColor = SecurityStatus.of(findings: findings, settled: device.probesSettled).color
+            let badgeColor = SecurityStatus.of(findings: findings, settled: device.probesSettled).badgeColor
             ZStack {
                 DeviceCardView(device: device, issueCount: findings.count, badgeColor: badgeColor,
                                isOwnPhone: device.isOwnPhone(ownKeys: scanVM.ownAddressMatchKeys))
@@ -263,7 +263,7 @@ struct DevicesView: View {
         switch filter {
         case .lan:
             VStack(spacing: 12) {
-                Image(systemName: "magnifyingglass").font(.system(size: 48)).foregroundColor(.secondary)
+                Image(systemName: "magnifyingglass").font(.largeTitle).foregroundColor(.secondary)
                 Text("No devices discovered yet.").foregroundColor(.secondary)
             }.frame(maxWidth: .infinity).padding(scanVM.unattachedServices.isEmpty ? 40 : 20)
         case .bluetooth:

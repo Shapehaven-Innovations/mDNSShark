@@ -1,8 +1,8 @@
 // mDNSShark/DesignSystem/CardView.swift
 import SwiftUI
 
+/// A grouped surface for screens that are not a List; it matches an inset grouped section.
 struct CardView<Content: View>: View {
-    @Environment(\.colorScheme) private var colorScheme
     let padding: CGFloat
     let content: Content
 
@@ -14,11 +14,22 @@ struct CardView<Content: View>: View {
     var body: some View {
         content
             .padding(padding)
-            .background(Color(.secondarySystemBackground))
+            .background(Color(.secondarySystemGroupedBackground))
             .clipShape(RoundedRectangle(cornerRadius: 12))
-            .shadow(
-                color: colorScheme == .light ? .black.opacity(0.06) : .clear,
-                radius: 4, x: 0, y: 2
-            )
+    }
+}
+
+/// A card with its title above it, like a grouped list section header.
+struct TitledCard<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.headline).padding(.horizontal, 16).accessibilityAddTraits(.isHeader)
+            CardView {
+                content.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
     }
 }

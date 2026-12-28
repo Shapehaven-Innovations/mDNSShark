@@ -8,15 +8,7 @@ struct FindingRowView: View {
     @State private var expandedTierID: String?
     @State private var showAllInExpandedTier = false
 
-    private var color: Color { Self.severityColor(for: finding.severity) }
-
-    private static func severityColor(for severity: Severity) -> Color {
-        switch severity {
-        case .critical:      return AppColors.critical
-        case .warning:       return AppColors.warning
-        case .informational: return AppColors.info
-        }
-    }
+    private var color: Color { finding.severity.textColor }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -37,7 +29,7 @@ struct FindingRowView: View {
                             .lineLimit(expanded ? nil : 2)
                     }
                     Spacer()
-                    AppBadge(text: finding.source.rawValue, color: Color(.systemGray))
+                    AppBadge(text: finding.source.rawValue, color: AppColors.Badge.neutral)
                 }
             }
             .buttonStyle(.plain)
@@ -77,7 +69,7 @@ struct FindingRowView: View {
         VStack(alignment: .leading, spacing: 6) {
             FlowLayout(spacing: 6) {
                 ForEach(finding.cveTiers) { tier in
-                    let tierColor = Self.severityColor(for: tier.severity)
+                    let tierColor = tier.severity.textColor
                     Button {
                         withAnimation(.easeInOut(duration: 0.15)) {
                             expandedTierID = (expandedTierID == tier.id) ? nil : tier.id

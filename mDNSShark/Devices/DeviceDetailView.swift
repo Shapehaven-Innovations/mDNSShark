@@ -72,21 +72,21 @@ struct DeviceDetailView: View {
                     CardView {
                         VStack(alignment: .leading, spacing: 12) {
                             HStack(spacing: 16) {
-                                Image(systemName: record.offlineIcon).font(.system(size: 40)).foregroundColor(AppColors.info)
+                                Image(systemName: record.offlineIcon).font(.largeTitle).foregroundColor(AppColors.info)
                                     .opacity(LANSavedRowView.dimmedIconOpacity)
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(verbatim: record.offlineTitle).font(.title2.bold())
                                     if let host = record.offlineRawHost {
                                         Text(verbatim: host).font(.caption).foregroundColor(.secondary)
                                     }
-                                    if record.known == false { AppBadge(text: "Unrecognized", color: AppColors.critical) }
+                                    if record.known == false { AppBadge(text: "Unrecognized", color: AppColors.Badge.critical) }
                                     Text(lanInventory.possiblyLiveRecordIDs(liveRowIDs: scanVM.devices.map(\.id)).contains(record.id)
                                          ? LANSavedRowView.maybeLiveText : BLESavedDeviceRowView.notSeenText).foregroundColor(.secondary)
                                 }
                                 Spacer()
                             }
                             HStack(spacing: 16) {
-                                AppBadge(text: "Saved", color: AppColors.info)
+                                AppBadge(text: "Saved", color: AppColors.Badge.info)
                                 Spacer()
                                 Button("Edit") { editing = true }.disabled(savedOnlyAvailability != .available)
                                 Button("Reset", role: .destructive) { confirmingForget = true }.disabled(!lanInventory.isWritable)
@@ -177,7 +177,7 @@ struct DeviceDetailView: View {
                 CardView {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(spacing: 16) {
-                            Image(systemName: device.shownIcon).font(.system(size: 40))
+                            Image(systemName: device.shownIcon).font(.largeTitle)
                                 .foregroundColor(SecurityStatus.of(findings: device.securityFindings, settled: device.probesSettled).color)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(device.shownName).font(.title2.bold())
@@ -185,14 +185,14 @@ struct DeviceDetailView: View {
                                     Text(verbatim: device.hostname).font(.caption).foregroundColor(.secondary)
                                 }
                                 Text(device.ipAddress).foregroundColor(.secondary)
-                                if device.isMarkedUnrecognized { AppBadge(text: "Unrecognized", color: AppColors.critical) }
+                                if device.isMarkedUnrecognized { AppBadge(text: "Unrecognized", color: AppColors.Badge.critical) }
                                 if device.isOnLocalSubnet == false {
-                                    AppBadge(text: "Other network", color: AppColors.pending)
+                                    AppBadge(text: "Other network", color: AppColors.Badge.neutral)
                                     Text("Not on the network you are connected to, so it may not be reachable directly.")
                                         .font(.caption).foregroundColor(.secondary)
                                 }
                                 if let skip = device.paymentVendorSkip {
-                                    AppBadge(text: skip.badgeText, color: AppColors.pending)
+                                    AppBadge(text: skip.badgeText, color: AppColors.Badge.neutral)
                                     Text(PaymentVendorSkip.detail).font(.caption).foregroundColor(.secondary)
                                 }
                                 if let os = device.displayInferredOS { Text(os).font(.caption).foregroundColor(.secondary) }
@@ -213,7 +213,7 @@ struct DeviceDetailView: View {
                             Text(note).font(.caption).foregroundColor(.secondary)
                         }
                         DetailRow(label: "Manufacturer", value: device.manufacturer ?? "Unknown")
-                        if device.isApplianceMaker { AppBadge(text: "Appliance maker (vendor name is on the appliance list)", color: AppColors.pending) }
+                        if device.isApplianceMaker { AppBadge(text: "Appliance maker (vendor name is on the appliance list)", color: AppColors.Badge.neutral) }
                         DetailRow(label: "Inferred OS", value: device.displayInferredOS ?? "Unknown")
                         if let server = device.ssdpServer { DetailRow(label: "Server header", value: server, selectable: true) }
                         if let skip = device.paymentVendorSkip {
@@ -289,7 +289,7 @@ struct DeviceDetailView: View {
     @ViewBuilder private func savedControls(_ device: DiscoveredDevice) -> some View {
         let availability = lanInventory.editAvailability(forRow: device.id)
         HStack(spacing: 16) {
-            if device.saved?.isEdited == true { AppBadge(text: "Saved", color: AppColors.info) }
+            if device.saved?.isEdited == true { AppBadge(text: "Saved", color: AppColors.Badge.info) }
             Spacer()
             Button("Edit") { editing = true }.disabled(availability != .available)
             if device.saved != nil {

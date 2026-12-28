@@ -15,7 +15,7 @@ struct ServiceCardView: View {
                     Text(detail).font(.subheadline).foregroundColor(.secondary).lineLimit(1)
                 }
                 Spacer()
-                AppBadge(text: "No device", color: Color(.systemGray))
+                AppBadge(text: "No device", color: AppColors.Badge.neutral)
             }
         }
     }

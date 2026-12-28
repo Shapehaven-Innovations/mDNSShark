@@ -14,17 +14,17 @@ struct ServicesGroupNodeView: View {
         VStack(spacing: 4) {
             ZStack {
                 RoundedRectangle(cornerRadius: 12)
-                    .fill(Color(.secondarySystemBackground))
+                    .fill(Color(.tertiarySystemGroupedBackground))
                     .frame(width: 52, height: 52)
                     .overlay(RoundedRectangle(cornerRadius: 12)
                         .stroke(Color(.systemGray), style: StrokeStyle(lineWidth: 2, dash: [4, 3])))
                 Image(systemName: "network").font(.title2).foregroundColor(.secondary)
             }
             Text("\(count) \(count == 1 ? "service" : "services")")
-                .font(.system(size: 9, weight: .medium))
-                .lineLimit(1).frame(maxWidth: 72)
+                .font(.caption2.weight(.medium))
+                .lineLimit(1).frame(maxWidth: 84)
             Text("no device")
-                .font(.system(size: 8))
+                .font(.caption2)
                 .foregroundColor(.secondary)
         }
         .accessibilityElement(children: .combine)
@@ -41,7 +41,7 @@ struct TopologyNodeView: View {
         VStack(spacing: 4) {
             ZStack {
                 RoundedRectangle(cornerRadius: 12)
-                    .fill(Color(.secondarySystemBackground))
+                    .fill(Color(.tertiarySystemGroupedBackground))
                     .frame(width: 52, height: 52)
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(borderColor, lineWidth: 2))
                 Image(systemName: node.device.shownIcon)
@@ -50,7 +50,7 @@ struct TopologyNodeView: View {
             .overlay(alignment: .topTrailing) {
                 if node.device.securityFindings.hasVendorAdvisory {
                     Image(systemName: "info.circle.fill")
-                        .font(.system(size: 20, weight: .bold))
+                        .font(.title3.weight(.bold))
                         .symbolRenderingMode(.palette)
                         .foregroundStyle(.white, AppColors.info)
                         .background(Circle().fill(Color(.systemBackground)).padding(-2))
@@ -60,18 +60,18 @@ struct TopologyNodeView: View {
             .overlay(alignment: .bottomLeading) {
                 if node.device.isOnLocalSubnet == false {
                     Image(systemName: "arrow.triangle.branch")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.caption2.weight(.bold))
                         .foregroundColor(.white)
                         .padding(3)
-                        .background(Circle().fill(AppColors.pending))
+                        .background(Circle().fill(AppColors.Badge.neutral))
                         .offset(x: -6, y: 6)
                 }
             }
             Text(node.displayName)
-                .font(.system(size: 9, weight: .medium))
-                .lineLimit(1).frame(maxWidth: 72)
+                .font(.caption2.weight(.medium))
+                .lineLimit(1).frame(maxWidth: 84)
             Text(node.device.ipAddress)
-                .font(.system(size: 8))
+                .font(.caption2)
                 .foregroundColor(.secondary)
         }
         .accessibilityElement(children: .combine)

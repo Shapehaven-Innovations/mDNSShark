@@ -255,7 +255,7 @@ struct TopologyView: View {
 
     private func secChip(_ status: SecurityStatus?, _ label: String) -> some View {
         let active: Bool = status == nil ? securityFilters.isEmpty : securityFilters.contains(status!)
-        let color: Color = status?.color ?? AppColors.info
+        let color: Color = status?.badgeColor ?? AppColors.Badge.info
         return Button {
             if let s = status {
                 if securityFilters.contains(s) { securityFilters.remove(s) }
@@ -267,8 +267,8 @@ struct TopologyView: View {
             Text(label)
                 .font(.caption.weight(.medium))
                 .padding(.horizontal, 10).padding(.vertical, 4)
-                .background(active ? color : Color(.secondarySystemBackground))
-                .foregroundColor(active ? .white : .secondary)
+                .background(active ? color : Color(.tertiarySystemFill))
+                .foregroundColor(active ? .white : .primary)
                 .clipShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -293,8 +293,8 @@ struct TopologyView: View {
             Text(label)
                 .font(.caption.weight(.medium))
                 .padding(.horizontal, 10).padding(.vertical, 4)
-                .background(active ? AppColors.info : Color(.secondarySystemBackground))
-                .foregroundColor(active ? .white : .secondary)
+                .background(active ? AppColors.Badge.info : Color(.tertiarySystemFill))
+                .foregroundColor(active ? .white : .primary)
                 .clipShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -332,7 +332,7 @@ struct TopologyView: View {
     private var emptyState: some View {
         VStack(spacing: 12) {
             Image(systemName: "point.3.connected.trianglepath.dotted")
-                .font(.system(size: 48)).foregroundColor(.secondary)
+                .font(.largeTitle).foregroundColor(.secondary)
             Text("No devices yet. Tap Scan to discover your network.")
                 .foregroundColor(.secondary).multilineTextAlignment(.center)
         }.padding(40)

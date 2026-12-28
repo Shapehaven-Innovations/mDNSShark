@@ -143,7 +143,7 @@ struct SecurityView: View {
     private var emptyState: some View {
         VStack(spacing: 12) {
             Image(systemName: "checkmark.shield.fill")
-                .font(.system(size: 48))
+                .font(.largeTitle)
                 .foregroundColor(AppColors.secure)
             Text("No vulnerabilities found. Run a scan to assess your network.")
                 .foregroundColor(.secondary)
@@ -199,13 +199,13 @@ struct SecurityView: View {
             Text(" \n ").font(.caption2).hidden().accessibilityHidden(true)
             if let message = footerErrorText {
                 Text(message)
-                    .foregroundColor(AppColors.warning)
+                    .foregroundColor(AppColors.warningText)
             } else if showRefreshSuccess, let done = vm.lastRefreshCompletedAt {
                 Text("Refreshed successfully at \(done.formatted(date: .omitted, time: .shortened))")
-                    .foregroundColor(AppColors.secure)
+                    .foregroundColor(AppColors.secureText)
             } else if let status = vm.threatDataStatus {
                 Text(status.shortSummary())
-                    .foregroundColor(status.summary().isStale ? AppColors.warning : .secondary)
+                    .foregroundColor(status.summary().isStale ? AppColors.warningText : .secondary)
             }
         }
         .font(.caption2)
@@ -238,7 +238,7 @@ struct SecurityView: View {
 
     private func stat(_ value: Int, _ label: String, _ color: Color) -> some View {
         VStack(spacing: 4) {
-            Text("\(value)").font(.system(size: 36, weight: .bold)).foregroundColor(color)
+            Text("\(value)").font(.largeTitle.weight(.bold)).foregroundColor(color)
             Text(label).font(.caption).foregroundColor(.secondary).multilineTextAlignment(.center)
         }.frame(maxWidth: .infinity)
     }
@@ -288,7 +288,7 @@ private struct DeviceFindingsSectionView: View {
                         Image(systemName: deviceIcon).foregroundColor(worstColor)
                         Text(deviceName).font(.headline).foregroundColor(.primary)
                         Spacer()
-                        AppBadge(text: "\(findings.count)", color: worstColor)
+                        AppBadge(text: "\(findings.count)", color: SecurityStatus.of(findings: findings, settled: true).badgeColor)
                         Image(systemName: expanded ? "chevron.up" : "chevron.down")
                             .foregroundColor(.secondary)
                     }

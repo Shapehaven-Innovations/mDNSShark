@@ -40,7 +40,7 @@ struct LegalAdvisoriesView: View {
                     let summary = status.summary()
                     Text(summary.text)
                         .font(.subheadline)
-                        .foregroundColor(summary.isStale ? AppColors.warning : .primary)
+                        .foregroundColor(summary.isStale ? AppColors.warningText : .primary)
                 } else {
                     Text("CISA exploit data: not yet loaded.")
                         .font(.subheadline)

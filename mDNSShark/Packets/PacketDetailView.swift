@@ -33,14 +33,14 @@ struct PacketDetailView: View {
                                 if packet.captureSource == .mdnsListener {
                                     Label("Headers Reconstructed", systemImage: "info.circle")
                                         .font(.caption.weight(.semibold))
-                                        .foregroundColor(.orange)
+                                        .foregroundColor(AppColors.warningText)
                                     Text("Received by the mDNS listener in the capture extension. " + MDNSListenerMeta.disclaimerSentence)
                                         .font(.caption)
                                         .foregroundColor(.secondary)
                                 } else {
                                     Label("Reconstructed Inbound", systemImage: "info.circle")
                                         .font(.caption.weight(.semibold))
-                                        .foregroundColor(.orange)
+                                        .foregroundColor(AppColors.warningText)
                                     Text("Inbound TCP payload is accurate. Sequence numbers and window size are approximate (stream-proxied, not wire-captured).")
                                         .font(.caption)
                                         .foregroundColor(.secondary)
@@ -75,7 +75,7 @@ struct PacketDetailView: View {
                                 if packet.isDecryptedRequest {
                                     Label("Decrypted by TLS Inspection - hex shows plaintext.", systemImage: "lock.open.fill")
                                         .font(.caption.weight(.semibold))
-                                        .foregroundColor(.green)
+                                        .foregroundColor(AppColors.secureText)
                                 } else {
                                     Label("TLS payload is encrypted - hex shows ciphertext.", systemImage: "lock.fill")
                                         .font(.caption.weight(.semibold))

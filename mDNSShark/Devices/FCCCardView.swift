@@ -26,7 +26,7 @@ struct FCCCardView: View {
                 header
                 if let fccID { saved(fccID) } else { empty }
                 if let disabledReason { caption(disabledReason) }
-                if let errorMessage { Text(errorMessage).font(.caption).foregroundStyle(AppColors.critical) }
+                if let errorMessage { Text(errorMessage).font(.caption).foregroundStyle(AppColors.criticalText) }
             }
         }
         .contextMenu { if fccID != nil, disabledReason == nil { editButtons } }

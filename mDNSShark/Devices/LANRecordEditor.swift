@@ -118,7 +118,7 @@ struct LANRecordEditor: View {
             .pickerStyle(.inline)
         } label: {
             HStack(spacing: 6) {
-                if followsScan { AppBadge(text: "Detected", color: AppColors.pending) }
+                if followsScan { AppBadge(text: "Detected", color: AppColors.Badge.neutral) }
                 Image(systemName: chosenType.symbol).foregroundStyle(.secondary)
                 Text(chosenType.label).foregroundStyle(.primary)
                 Image(systemName: "chevron.up.chevron.down")
@@ -172,9 +172,9 @@ struct LANRecordEditor: View {
                         Image(systemName: "checkmark").font(.caption.weight(.semibold))
                         Text("Saved as ") + Text(normalized).monospaced() + Text(".")
                     }
-                    .foregroundStyle(AppColors.secure)
+                    .foregroundStyle(AppColors.secureText)
                 } else {
-                    Text(LANEditError.forMAC(typed).message).foregroundStyle(AppColors.critical)
+                    Text(LANEditError.forMAC(typed).message).foregroundStyle(AppColors.criticalText)
                 }
             }
             Text(Self.macHelp)
@@ -296,7 +296,7 @@ struct LANRecordEditSheet: View {
                     Section {
                     } footer: {
                         Label { Text(errorMessage) } icon: { Image(systemName: "exclamationmark.circle") }
-                            .foregroundStyle(AppColors.critical)
+                            .foregroundStyle(AppColors.criticalText)
                     }
                 }
             }

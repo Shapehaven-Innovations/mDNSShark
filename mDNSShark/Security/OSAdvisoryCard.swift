@@ -4,7 +4,6 @@ import SwiftUI
 /// One tappable row at the top of Security while this device's iOS is missing the CVE-2026-114015 fix.
 struct OSAdvisoryCard: View {
     let advisory: OSAdvisoryRule.Advisory
-    @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 18
     @State private var showDetails = false
 
     var body: some View {
@@ -12,7 +11,7 @@ struct OSAdvisoryCard: View {
             CardView(padding: 0) {
                 HStack(spacing: 12) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: min(iconSize, 34)))
+                        .font(.body).dynamicTypeSize(...DynamicTypeSize.accessibility2)
                         .foregroundStyle(AppColors.warning)
                         .frame(minWidth: 28)
                         .accessibilityHidden(true)

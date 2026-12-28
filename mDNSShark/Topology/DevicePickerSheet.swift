@@ -74,7 +74,7 @@ struct DevicePickerSheet: View {
                     HStack {
                         Spacer()
                         Button("Clear All") { pinnedIPsRaw = "" }
-                            .foregroundColor(.red)
+                            .foregroundColor(AppColors.criticalText)
                             .font(.subheadline)
                     }
                     .padding(.horizontal)

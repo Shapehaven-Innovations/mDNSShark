@@ -57,7 +57,7 @@ struct PacketCaptureView: View {
                 if filtered.isEmpty {
                     Spacer()
                     VStack(spacing: 12) {
-                        Image(systemName: "waveform").font(.system(size: 48)).foregroundColor(.secondary)
+                        Image(systemName: "waveform").font(.largeTitle).foregroundColor(.secondary)
                         Text(captureManager.isCapturing
                              ? "Waiting for packets…"
                              : "Tap Start to begin capturing.")

@@ -19,9 +19,9 @@ struct DeviceCardView: View {
                         }
                         HStack(spacing: 6) {
                             Text(device.ipAddress).font(.subheadline).foregroundColor(.secondary)
-                            if device.isMarkedUnrecognized { AppBadge(text: "Unrecognized", color: AppColors.critical) }
-                            if device.isOnLocalSubnet == false { AppBadge(text: "Other network", color: AppColors.pending) }
-                            if let skip = device.paymentVendorSkip { AppBadge(text: skip.badgeText, color: AppColors.pending) }
+                            if device.isMarkedUnrecognized { AppBadge(text: "Unrecognized", color: AppColors.Badge.critical) }
+                            if device.isOnLocalSubnet == false { AppBadge(text: "Other network", color: AppColors.Badge.neutral) }
+                            if let skip = device.paymentVendorSkip { AppBadge(text: skip.badgeText, color: AppColors.Badge.neutral) }
                         }
                     }
                     Spacer()

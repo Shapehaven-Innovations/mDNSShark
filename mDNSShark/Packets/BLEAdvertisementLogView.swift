@@ -28,7 +28,7 @@ struct BLEAdvertisementLogView: View {
                 if bluetooth.log.isEmpty {
                     Spacer()
                     VStack(spacing: 12) {
-                        Image(systemName: BluetoothSymbol.name).font(.system(size: 48)).foregroundColor(.secondary)
+                        Image(systemName: BluetoothSymbol.name).font(.largeTitle).foregroundColor(.secondary)
                         Text("No advertisements yet. Scan for Bluetooth devices on the Devices tab.")
                             .foregroundColor(.secondary)
                             .multilineTextAlignment(.center)

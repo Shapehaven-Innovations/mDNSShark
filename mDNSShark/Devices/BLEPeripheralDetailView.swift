@@ -50,7 +50,7 @@ struct BLEPeripheralDetailView: View {
         CardView {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 16) {
-                    Image(systemName: p.icon).font(.system(size: 40)).foregroundColor(AppColors.info)
+                    Image(systemName: p.icon).font(.largeTitle).foregroundColor(AppColors.info)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(p.displayName).font(.title2.bold())
@@ -76,7 +76,7 @@ struct BLEPeripheralDetailView: View {
     @ViewBuilder private func savedControls(_ savedID: UUID, isLive: Bool) -> some View {
         let others = bluetoothVM.saved.filter { $0.id != savedID }
         HStack(spacing: 12) {
-            AppBadge(text: "Saved", color: AppColors.info)
+            AppBadge(text: "Saved", color: AppColors.Badge.info)
                 .accessibilityLabel("Saved in Devices")
             Spacer()
             if isLive, !others.isEmpty {

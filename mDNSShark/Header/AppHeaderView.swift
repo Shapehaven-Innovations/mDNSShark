@@ -63,13 +63,13 @@ struct AppHeaderView: View {
                     statusBadge(icon: "wifi",
                                 text: scanVM.networkCIDR,
                                 color: Color(.systemGray2))
-                    AppBadge(text: "\(devices.count) devices", color: Color(.systemGray))
+                    AppBadge(text: "\(devices.count) devices", color: AppColors.Badge.neutral)
                     if serviceCount > 0 {
-                        AppBadge(text: "\(serviceCount) \(serviceCount == 1 ? "service" : "services")", color: AppColors.info)
+                        AppBadge(text: "\(serviceCount) \(serviceCount == 1 ? "service" : "services")", color: AppColors.Badge.info)
                     }
                     if let text = BluetoothHeaderChip.text(nearby: bluetoothVM.nearbyCount, isScanning: bluetoothVM.isScanning) {
                         Button { coordinator.showDevices(filter: .bluetooth) } label: {
-                            AppBadge(text: text, color: AppColors.info)
+                            AppBadge(text: text, color: AppColors.Badge.info)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(BluetoothHeaderChip.accessibilityLabel(nearby: bluetoothVM.nearbyCount))
@@ -78,11 +78,11 @@ struct AppHeaderView: View {
                     }
                     // One chip per non-empty status, in the same colour as the node, badge and legend. Pending has its own chip below.
                     ForEach([SecurityStatus.secure, .warning, .critical], id: \.self) { status in
-                        if let n = counts[status], n > 0 { AppBadge(text: "\(n) \(status.label.lowercased())", color: status.color) }
+                        if let n = counts[status], n > 0 { AppBadge(text: "\(n) \(status.label.lowercased())", color: status.badgeColor) }
                     }
                     // One badge whose text changes, so the view keeps its identity instead of being swapped when a scan starts or ends.
                     if scanVM.isScanning || pendingCount > 0 {
-                        AppBadge(text: scanVM.isScanning ? "Scanning…" : "\(pendingCount) pending", color: AppColors.pending)
+                        AppBadge(text: scanVM.isScanning ? "Scanning…" : "\(pendingCount) pending", color: AppColors.Badge.neutral)
                             .accessibilityLabel(scanVM.isScanning ? "Scanning for devices"
                                 : "\(pendingCount) \(pendingCount == 1 ? "device" : "devices") still being probed")
                     }

@@ -22,3 +22,8 @@ disabled_rules:
   - large_tuple
   - nesting
   - todo
+custom_rules:
+  fixed_font_size:
+    excluded: "mDNSSharkWidgets/.*" # widgets are drawn at fixed sizes
+    regex: 'font\(\.system\(size'
+    message: "Use a text style so the text follows the user's size setting."

@@ -5,13 +5,7 @@ struct RecommendationCardView: View {
     let rec: SecurityRecommendation
     @EnvironmentObject var coordinator: AppCoordinator
 
-    private var color: Color {
-        switch rec.severity {
-        case .critical:      return AppColors.critical
-        case .warning:       return AppColors.warning
-        case .informational: return AppColors.info
-        }
-    }
+    private var color: Color { rec.severity.color }
     private var icon: String {
         switch rec.severity {
         case .critical:      return "exclamationmark.triangle.fill"
@@ -25,7 +19,7 @@ struct RecommendationCardView: View {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: icon).foregroundColor(color).font(.title3)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(rec.title).font(.subheadline.weight(.semibold)).foregroundColor(color)
+                    Text(rec.title).font(.subheadline.weight(.semibold)).foregroundColor(rec.severity.textColor)
                     Text(rec.description).font(.caption).foregroundColor(.secondary)
                 }
                 Spacer()
