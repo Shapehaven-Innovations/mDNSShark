@@ -3,6 +3,7 @@ import Foundation
 import Security
 import Network
 import NetworkExtension
+import HTTPExchange
 import os
 
 // MARK: - SNI Parser
@@ -303,6 +304,8 @@ enum TLSInterceptorError: Error, LocalizedError {
 // MARK: - TLSSession
 
 final class TLSSession {
+    /// Unique within the tunnel process and rising, so no two connections of a capture share one.
+    let sessionNumber: UInt64
     let key: SessionKey
     let srcIP: String
     let dstIP: String
@@ -402,6 +405,15 @@ final class TLSSession {
         get { stageLock.lock(); defer { stageLock.unlock() }; return _drainingToDevice }
         set { stageLock.lock(); defer { stageLock.unlock() }; _drainingToDevice = newValue }
     }
+    // Set on runSession's thread and read by the receive chains and close(), hence the same stageLock.
+    private var _meta: TLSSessionMeta?
+    private var meta: TLSSessionMeta? {
+        get { stageLock.lock(); defer { stageLock.unlock() }; return _meta }
+        set { stageLock.lock(); defer { stageLock.unlock() }; _meta = newValue }
+    }
+    private var _closeReason: CloseReason?
+    private var closeReason: CloseReason? { stageLock.lock(); defer { stageLock.unlock() }; return _closeReason }
+    private let events: TLSSessionEvents
     private let t0 = Date()
     private var elapsedMs: Int { Int(Date().timeIntervalSince(t0) * 1000) }
     private lazy var tag = "\(srcIP):\(key.srcPort)→\(dstIP):\(dstPort)"
@@ -432,8 +444,11 @@ final class TLSSession {
     // exist to catch.
     var onClosed: (() -> Void)?
 
-    init(key: SessionKey, srcIP: String, dstIP: String, dstPort: UInt16,
-         clientISN: UInt32, flow: NEPacketTunnelFlow, certCache: LeafCertCache) {
+    init(sessionNumber: UInt64, key: SessionKey, srcIP: String, dstIP: String, dstPort: UInt16,
+         clientISN: UInt32, flow: NEPacketTunnelFlow, certCache: LeafCertCache,
+         events: TLSSessionEvents) {
+        self.sessionNumber = sessionNumber
+        self.events    = events
         self.key       = key
         self.srcIP     = srcIP
         self.dstIP     = dstIP
@@ -561,9 +576,17 @@ final class TLSSession {
     // on-device Console access has repeatedly been unreliable for reading
     // the per-guard debug log lines below. This makes the last failure
     // visible from the app itself.
-    private func dropSession(_ reason: String) {
+    // `isFailure` is false for a drop that is counted here but is not why the connection ended.
+    private func dropSession(_ reason: String, isFailure: Bool = true) {
+        if isFailure { setCloseReason(.failed(reason)) }
         SharedSettings.tlsInterceptorLastError = reason
         SharedSettings.incrementDropCount()
+    }
+
+    /// The first reason wins, because a close makes both receive chains end with errors of their own.
+    func setCloseReason(_ reason: CloseReason) {
+        stageLock.lock(); defer { stageLock.unlock() }
+        if _closeReason == nil { _closeReason = reason }
     }
 
     // The two receive chains (receiveFromTLS / receiveFromUpstream) are the
@@ -588,7 +611,9 @@ final class TLSSession {
         // silently never responded."
         if error == nil && upstreamRespondedWithData { return }
         let failure = lastBridgeFailure.map { " last=\($0)" } ?? ""
-        dropSession("\(side) ended at stage=\(stage): isDone=\(isDone) error=\(error.map { String(describing: $0) } ?? "none") state=\(state)\(failure) respondedWithData=\(upstreamRespondedWithData)")
+        // "bridged" without an error is a connection opened ahead of need and never used, which is not a failure.
+        dropSession("\(side) ended at stage=\(stage): isDone=\(isDone) error=\(error.map { String(describing: $0) } ?? "none") state=\(state)\(failure) respondedWithData=\(upstreamRespondedWithData)",
+                    isFailure: error != nil || stage != "bridged")
     }
 
     /// `deviceFINSeq`: when the device itself initiated the close (a FIN
@@ -640,6 +665,7 @@ final class TLSSession {
 
         guard !alreadyClosed else { return }
         onClosed?()
+        events.closed(sessionNumber, meta, closeReason)
 
         logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms close() at stage=\(self.stage, privacy: .public) chunksReceived=\(self.receiveCount) wroteToDevice=\(self.wroteFirstToDevice)")
 
@@ -728,13 +754,13 @@ final class TLSSession {
         }
     }
 
-    func start(onDecryptedRequest: @escaping (Data, String) -> Void) {
-        Thread.detachNewThread { self.runSession(onDecryptedRequest: onDecryptedRequest) }
+    func start() {
+        Thread.detachNewThread { self.runSession() }
     }
 
     // MARK: - Session runner
 
-    private func runSession(onDecryptedRequest: @escaping (Data, String) -> Void) {
+    private func runSession() {
         // Wait for ClientHello bytes to parse SNI
         condition.lock()
         let deadline = Date().addingTimeInterval(10)
@@ -747,6 +773,7 @@ final class TLSSession {
 
         let parsedSNI = parseSNI(from: snapshot)
         let sni = parsedSNI ?? dstIP
+        meta = TLSSessionMeta(sni: sni, dstIP: dstIP, dstPort: dstPort, openedAt: t0)
         // Empty snapshot here == the 10s wait expired with nothing from the
         // device: the SYN-ACK was never accepted (or Safari never sent a
         // ClientHello). Note the session still proceeds with sni=dstIP, so a
@@ -990,7 +1017,8 @@ final class TLSSession {
             || (privateOctets[0] == 169 && privateOctets[1] == 254))
         let lowerSNI = parsedSNI?.lowercased()
         let isLocalSNI = lowerSNI.map { $0 == dstIP || $0.hasSuffix(".local") || !$0.contains(".") } ?? true
-        if isPrivateDst && isLocalSNI {
+        let skipsVerification = isPrivateDst && isLocalSNI
+        if skipsVerification {
             logger.debug("[\(self.tag, privacy: .private(mask: .hash))] upstream verification bypassed for private destination \(self.dstIP, privacy: .private(mask: .hash))")
             sec_protocol_options_set_verify_block(upstreamTLS.securityProtocolOptions, { _, _, complete in
                 complete(true)
@@ -1064,6 +1092,7 @@ final class TLSSession {
             dropSession("Upstream to \(dstIP):\(dstPort) (sni \(sni)) not ready (\(upstreamConn.state))")
             close(); return
         }
+        meta?.upstreamVerified = !skipsVerification
 
         // Start the NWListener-accepted connection (triggers TLS handshake with POSIX client)
         // This is the device-facing TLS *server*. `.ready` here means the
@@ -1099,8 +1128,7 @@ final class TLSSession {
         Thread.detachNewThread { self.proxyToDevice(fd: fd) }
 
         // Async receive chains (independent directions, both started before returning)
-        receiveFromTLS(tlsConn: tlsConn, sni: sni, upstream: upstreamConn,
-                       onDecryptedRequest: onDecryptedRequest)
+        receiveFromTLS(tlsConn: tlsConn, sni: sni, upstream: upstreamConn)
         receiveFromUpstream(upstream: upstreamConn, tlsConn: tlsConn)
     }
 
@@ -1213,9 +1241,7 @@ final class TLSSession {
     }
 
     // NWListener plaintext → callback + upstream send
-    private func receiveFromTLS(tlsConn: NWConnection, sni: String,
-                                upstream: NWConnection,
-                                onDecryptedRequest: @escaping (Data, String) -> Void) {
+    private func receiveFromTLS(tlsConn: NWConnection, sni: String, upstream: NWConnection) {
         tlsConn.receive(minimumIncompleteLength: 1, maximumLength: 65535) { [weak self] data, _, isDone, error in
             guard let self else { return }
             if let data, !data.isEmpty {
@@ -1225,7 +1251,7 @@ final class TLSSession {
                 } else {
                     self.logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms decrypted request chunk from device: \(data.count) bytes for \(sni, privacy: .private(mask: .hash))")
                 }
-                onDecryptedRequest(data, sni)
+                if let meta = self.meta { self.events.decrypted(self.sessionNumber, .request, data, meta) }
                 upstream.send(content: data, completion: .contentProcessed { [weak self] sendError in
                     if let sendError {
                         self?.logger.debug("[\(self?.tag ?? "?", privacy: .private(mask: .hash))] upstream.send failed: \(String(describing: sendError), privacy: .public)")
@@ -1233,11 +1259,11 @@ final class TLSSession {
                 })
             }
             if !isDone && !self.sessionClosed {
-                self.receiveFromTLS(tlsConn: tlsConn, sni: sni, upstream: upstream,
-                                    onDecryptedRequest: onDecryptedRequest)
+                self.receiveFromTLS(tlsConn: tlsConn, sni: sni, upstream: upstream)
             } else {
                 self.logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms device-facing TLS receive ended: isDone=\(isDone) error=\(String(describing: error), privacy: .public)")
                 self.recordBridgeEnd(side: "Device-facing TLS for \(sni)", isDone: isDone, error: error, state: tlsConn.state)
+                if isDone, error == nil { self.setCloseReason(.deviceClosed) }
                 // The drain's cancel() completes this receive before proxyToDevice has read the last records, so that thread owns the close.
                 if !self.drainingToDevice { self.close() }
             }
@@ -1255,6 +1281,7 @@ final class TLSSession {
                 } else {
                     self.logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms response chunk from upstream: \(data.count) bytes")
                 }
+                if let meta = self.meta { self.events.decrypted(self.sessionNumber, .response, data, meta) }
                 tlsConn.send(content: data, completion: .contentProcessed { [weak self] sendError in
                     if let sendError {
                         self?.logger.debug("[\(self?.tag ?? "?", privacy: .private(mask: .hash))] tlsConn.send (to device) failed: \(String(describing: sendError), privacy: .public)")
@@ -1268,6 +1295,7 @@ final class TLSSession {
                 self.recordBridgeEnd(side: "Upstream TLS to \(self.dstIP):\(self.dstPort)", isDone: isDone, error: error, state: upstream.state)
                 if error == nil && self.upstreamRespondedWithData && !self.sessionClosed {
                     // finalMessage alone puts nothing on the wire over TLS, so cancel() in its completion, which runs after every queued response send, emits close_notify and the loopback FIN.
+                    self.setCloseReason(.upstreamEnded)
                     self.drainingToDevice = true
                     tlsConn.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { [weak self] sendError in
                         if sendError != nil { self?.close() } else { tlsConn.cancel() }
@@ -1369,6 +1397,8 @@ final class TLSInterceptor {
     // Forwarded to every TLSSession so its synthetic replies reach the same
     // pcap capture as the plain-relay path's; see TLSSession.onPacket.
     private let onPacket: PacketHandler?
+    // Static because PacketForwarder replaces the interceptor when the plan lapses and returns within one capture.
+    private static let lastSessionNumber = OSAllocatedUnfairLock<UInt64>(initialState: 0)
 
     init(onPacket: PacketHandler? = nil) {
         self.onPacket = onPacket
@@ -1376,10 +1406,11 @@ final class TLSInterceptor {
 
     func openSession(key: SessionKey, srcIP: String, dstIP: String,
                      clientISN: UInt32, flow: NEPacketTunnelFlow,
-                     onDecryptedRequest: @escaping (Data, String) -> Void) {
+                     events: TLSSessionEvents) {
+        let number = Self.lastSessionNumber.withLock { $0 += 1; return $0 }
         let session = TLSSession(
-            key: key, srcIP: srcIP, dstIP: dstIP, dstPort: key.dstPort,
-            clientISN: clientISN, flow: flow, certCache: certCache
+            sessionNumber: number, key: key, srcIP: srcIP, dstIP: dstIP, dstPort: key.dstPort,
+            clientISN: clientISN, flow: flow, certCache: certCache, events: events
         )
         session.onPacket = onPacket
         session.onClosed = { [weak self] in
@@ -1394,7 +1425,7 @@ final class TLSInterceptor {
         }
         lock.lock(); sessions[key] = session; lock.unlock()
         session.sendSYNACK()
-        session.start(onDecryptedRequest: onDecryptedRequest)
+        session.start()
     }
 
     func hasSession(for key: SessionKey) -> Bool {
@@ -1425,12 +1456,13 @@ final class TLSInterceptor {
 
     func closeSession(for key: SessionKey, deviceFINSeq: UInt32? = nil) {
         lock.lock(); let s = sessions.removeValue(forKey: key); lock.unlock()
+        s?.setCloseReason(.deviceClosed)
         s?.close(deviceFINSeq: deviceFINSeq)
     }
 
     func stop() {
         lock.lock(); let all = Array(sessions.values); sessions.removeAll(); lock.unlock()
-        all.forEach { $0.close() }
+        all.forEach { $0.setCloseReason(.tunnelStopped); $0.close() }
         certCache.purge()
     }
 }

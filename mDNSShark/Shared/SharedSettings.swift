@@ -61,6 +61,18 @@ enum SharedSettings {
         }
     }
 
+    /// Records paired requests and responses to exchanges.log; off keeps only the decrypted request entries. Read once at tunnel start.
+    static var exchangeRecordingEnabled: Bool {
+        get { suite.object(forKey: "exchangeRecordingEnabled") as? Bool ?? true }
+        set { suite.set(newValue, forKey: "exchangeRecordingEnabled") }
+    }
+
+    /// Off until the extension's memory use with bodies on has been measured on a phone.
+    static var exchangeResponseBodies: Bool {
+        get { suite.bool(forKey: "exchangeResponseBodies") }
+        set { suite.set(newValue, forKey: "exchangeResponseBodies") }
+    }
+
     static var dnsPrimary: String {
         get { suite.string(forKey: "dnsPrimary") ?? "8.8.8.8" }
         set { suite.set(newValue, forKey: "dnsPrimary") }

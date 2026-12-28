@@ -45,6 +45,10 @@ public struct HTTP1MessageParser: Sendable {
     private var bodyLength = 0
     private var bodyTruncated = false
     private var bodyDiscarded = false
+    /// The current message began while `headsOnly` was on.
+    private var bodySkipped = false
+    /// While on, messages whose head ends now keep no body; a body already being read is not affected.
+    package var headsOnly = false
 
     public init(role: Role, limits: ExchangeLimits) {
         self.role = role
@@ -261,6 +265,7 @@ public struct HTTP1MessageParser: Sendable {
     private mutating func endHead(requestMethod: String?, _ events: inout [Event]) -> Bool {
         guard let startLine else { return false }
         sectionBytes = 0
+        bodySkipped = headsOnly
         if let head = snapshot(complete: false) { events.append(.head(head)) }
         if case .response(let status, _, _) = startLine {
             let method = requestMethod?.uppercased()
@@ -294,7 +299,7 @@ public struct HTTP1MessageParser: Sendable {
         // Saturates, because a close-delimited body has no upper bound.
         let sum = bodyLength.addingReportingOverflow(bytes.count)
         bodyLength = sum.overflow ? Int.max : sum.partialValue
-        guard capturesBodies, !bodyDiscarded else { return }
+        guard capturesBodies, !bodySkipped, !bodyDiscarded else { return }
         let kept = min(bytes.count, maxBody - body.count)
         if kept > 0 { body.append(contentsOf: UnsafeRawBufferPointer(rebasing: bytes[..<kept])) }
         if kept < bytes.count { bodyTruncated = true }
@@ -302,7 +307,7 @@ public struct HTTP1MessageParser: Sendable {
 
     private func snapshot(complete: Bool) -> HTTPMessageRecord? {
         guard let startLine else { return nil }
-        return HTTPMessageRecord(startLine: startLine, headers: headers, body: capturesBodies ? body : nil, bodyLength: bodyLength,
+        return HTTPMessageRecord(startLine: startLine, headers: headers, body: capturesBodies && !bodySkipped ? body : nil, bodyLength: bodyLength,
                                  bodyTruncated: bodyTruncated, complete: complete)
     }
 
@@ -322,6 +327,7 @@ public struct HTTP1MessageParser: Sendable {
         bodyLength = 0
         bodyTruncated = false
         bodyDiscarded = false
+        bodySkipped = false
     }
 
     private mutating func stop(_ note: ProtocolNote, _ events: inout [Event]) {

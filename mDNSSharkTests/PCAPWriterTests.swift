@@ -40,6 +40,29 @@ struct PCAPWriterTests {
         #expect(data.count == 24 + 3 * (16 + packet.count))
     }
 
+    @Test func aFailedWriteLosesOnlyThatPacket() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).pcap")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var writes = 0
+        let writer = PCAPWriter(fileURL: url) { handle, data in
+            writes += 1
+            // The third write is the second packet: half of it lands, then storage is full.
+            if writes == 3 {
+                try handle.write(contentsOf: data.prefix(10))
+                throw CocoaError(.fileWriteOutOfSpace)
+            }
+            try handle.write(contentsOf: data)
+        }
+        try writer.startCapture()
+        for byte in UInt8(1)...3 { writer.appendPacket(Data(repeating: byte, count: 20), at: Date()) }
+        let meta = writer.stopCapture(deviceWiFiIP: "", tunnelIP: "")
+        #expect(meta["totalPackets"] as? Int == 2)
+        #expect(meta["failedPacketWrites"] as? Int == 1)
+        let file = try Data(contentsOf: url)
+        #expect(file.count == 24 + 2 * 36)
+        #expect(file.suffix(20) == Data(repeating: 3, count: 20))
+    }
+
     @Test func existingTunnelStopCaptureStillReturnsSameKeys() throws {
         let url = tempURL(); defer { try? FileManager.default.removeItem(at: url) }
         let writer = PCAPWriter(fileURL: url)

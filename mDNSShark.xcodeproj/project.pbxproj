@@ -10,6 +10,8 @@
 		9AAE4AF43058B7B30047E703 /* Configuration.storekit in Resources */ = {isa = PBXBuildFile; fileRef = 9AAE4AF33058B7B30047E703 /* Configuration.storekit */; };
 		3173238BF83DA8A145886A53 /* NetworkExtension.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F0ABF2194E516D286205B0E3 /* NetworkExtension.framework */; };
 		6F66EB2AE45E51C94930BC24 /* WidgetSnapshot in Frameworks */ = {isa = PBXBuildFile; productRef = B355E033E63FAB8144FFE3DB /* WidgetSnapshot */; };
+		4D1F0A7730E1C5A200B3E001 /* HTTPExchange in Frameworks */ = {isa = PBXBuildFile; productRef = 4D1F0A7730E1C5A200B3E003 /* HTTPExchange */; };
+		4D1F0A7730E1C5A200B3E002 /* HTTPExchange in Frameworks */ = {isa = PBXBuildFile; productRef = 4D1F0A7730E1C5A200B3E004 /* HTTPExchange */; };
 		9A5CC49930609B7900425B38 /* DeviceFingerprint in Frameworks */ = {isa = PBXBuildFile; productRef = 2C183D20A8B0785BAA01DD06 /* DeviceFingerprint */; };
 		9A8F66FF2D4F069100A033B5 /* ScanX-Bridging-Header.m in Sources */ = {isa = PBXBuildFile; fileRef = 9A8F66FE2D4F069100A033B5 /* ScanX-Bridging-Header.m */; };
 		9AC2AB6C2D4F1F3B004A9F66 /* libmdns.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 9AC2AB6B2D4F1F3B004A9F66 /* libmdns.tbd */; };
@@ -96,12 +98,14 @@
 				CaptureFileProtection.swift,
 				ChecksumHelpers.swift,
 				ConnectionRefusal.swift,
+				ExchangeRecorder.swift,
 				MDNSFrameBuilder.swift,
 				MDNSListener.swift,
 				PacketDirection.swift,
 				PacketParser.swift,
 				PCAPWriter.swift,
 				TeardownAckGate.swift,
+				TLSSessionEvents.swift,
 			);
 			target = 9A1C9E882D443D5300643122 /* mDNSShark */;
 		};
@@ -184,6 +188,7 @@
 				9AC2AB6C2D4F1F3B004A9F66 /* libmdns.tbd in Frameworks */,
 				3173238BF83DA8A145886A53 /* NetworkExtension.framework in Frameworks */,
 				6F66EB2AE45E51C94930BC24 /* WidgetSnapshot in Frameworks */,
+				4D1F0A7730E1C5A200B3E001 /* HTTPExchange in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -199,6 +204,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				9AEA1A2D2FABF80F00D8F38C /* NetworkExtension.framework in Frameworks */,
+				4D1F0A7730E1C5A200B3E002 /* HTTPExchange in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -276,6 +282,7 @@
 			packageProductDependencies = (
 				2C183D20A8B0785BAA01DD06 /* DeviceFingerprint */,
 				B355E033E63FAB8144FFE3DB /* WidgetSnapshot */,
+				4D1F0A7730E1C5A200B3E003 /* HTTPExchange */,
 			);
 			productName = ScanX;
 			productReference = 9A1C9E892D443D5300643122 /* mDNSShark.app */;
@@ -318,6 +325,9 @@
 				9AEA1A2E2FABF80F00D8F38C /* PacketTunnel */,
 			);
 			name = PacketTunnel;
+			packageProductDependencies = (
+				4D1F0A7730E1C5A200B3E004 /* HTTPExchange */,
+			);
 			productName = PacketTunnel;
 			productReference = 9AEA1A2C2FABF80F00D8F38C /* PacketTunnel.appex */;
 			productType = "com.apple.product-type.app-extension";
@@ -380,6 +390,7 @@
 			packageReferences = (
 				CA37C4E49D3D42CAACBB3CA9 /* XCLocalSwiftPackageReference "Packages/DeviceFingerprint" */,
 				0C02829CC03C294249120026 /* XCLocalSwiftPackageReference "Packages/WidgetSnapshot" */,
+				4D1F0A7730E1C5A200B3E005 /* XCLocalSwiftPackageReference "Packages/HTTPExchange" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 9A1C9E8A2D443D5300643122 /* Products */;
@@ -931,6 +942,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/DeviceFingerprint;
 		};
+		4D1F0A7730E1C5A200B3E005 /* XCLocalSwiftPackageReference "Packages/HTTPExchange" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/HTTPExchange;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -945,6 +960,14 @@
 		B355E033E63FAB8144FFE3DB /* WidgetSnapshot */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = WidgetSnapshot;
+		};
+		4D1F0A7730E1C5A200B3E003 /* HTTPExchange */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = HTTPExchange;
+		};
+		4D1F0A7730E1C5A200B3E004 /* HTTPExchange */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = HTTPExchange;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

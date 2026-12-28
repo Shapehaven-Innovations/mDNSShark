@@ -56,6 +56,7 @@ struct ContentView: View {
             coordinator.bluetoothViewModel.scenePhaseChanged(isActive: phase == .active)
             if phase == .active {
                 Task { await PurchaseManager.shared.refreshEntitlements() }
+                Task { await coordinator.packetCaptureManager.purgeExpiredExchangesIfIdle() }
                 let reason = SharedSettings.tlsInterceptorLastError
                 coordinator.tlsError = SharedSettings.userFacingTLSDropMessage(reason) ?? ""
             }
@@ -63,6 +64,7 @@ struct ContentView: View {
         .onAppear {
             // With no splash (VoiceOver) the banner shows right away instead of after the splash.
             if !showSplash { showOnboardingIfNeeded() }
+            Task { await coordinator.packetCaptureManager.purgeExpiredExchangesIfIdle() }
             let reason = SharedSettings.tlsInterceptorLastError
             coordinator.tlsError = SharedSettings.userFacingTLSDropMessage(reason) ?? ""
         }
