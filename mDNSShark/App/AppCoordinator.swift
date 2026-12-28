@@ -103,7 +103,7 @@ final class AppCoordinator: ObservableObject {
         if ScanRequestFlag.consume(from: defaults, now: now), gateSettled { restart() }
     }
 
-    /// True when nothing the system rating alert could interrupt is running and the app is active; shared by the Settings and post-scan triggers.
+    /// True when nothing the system rating alert could interrupt is running and the app is active; read right before the post-scan ask.
     func reviewQuietFlags() async -> Bool {
         let capture = packetCaptureManager
         let scan = networkScanViewModel

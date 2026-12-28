@@ -81,6 +81,7 @@ struct PaywallView: View {
             .padding(12)
         }
         .presentationDragIndicator(.visible)
+        .onAppear { ReviewAskGuard.shared.notePaywallShown() }
         // The launch-time fetch can fail (offline, sandbox); retry so prices are never missing.
         .task { await reload(reportErrors: false) }
         // Close once a purchase lands. A current subscriber already has access, so

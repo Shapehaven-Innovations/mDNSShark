@@ -3,8 +3,8 @@ import Foundation
 
 /// Decides when the App Store rating prompt may be requested. Holds no UI and no platform types, so the view layer only calls StoreKit.
 struct ReviewRequestPolicy {
-    static let launchesNeeded = 5
-    static let minimumDaysBetweenAsks = 120
+    static let launchesNeeded = 2
+    static let minimumDaysBetweenAsks = 30
     /// A scan counts as a success moment only when it found at least this many devices.
     static let minimumDevicesForSuccessfulScan = 2
     static let successfulScansNeeded = 3
@@ -76,13 +76,6 @@ struct ReviewRequestPolicy {
     }
 
     /// True when a prompt may be requested now; a true result is recorded as this version's ask.
-    func consumeRequest(isQuiet: Bool, now: Date = Date()) -> Bool {
-        guard isQuiet, isDue(now: now) else { return false }
-        recordAsk(now: now)
-        return true
-    }
-
-    /// Like `consumeRequest`, for the post-scan trigger, which also needs `successfulScansNeeded` good scans.
     func consumeScanRequest(isQuiet: Bool, now: Date = Date()) -> Bool {
         guard isQuiet, isDueAfterScan(now: now) else { return false }
         recordAsk(now: now)
@@ -95,7 +88,18 @@ struct ReviewRequestPolicy {
     }
 }
 
-/// Where "Could be better" and the About "Send feedback" row send people, so unhappy users have a direct path that is not a review.
+/// Per-launch facts the policy cannot see: a paywall was shown, or this device's iOS warning is up. Either one blocks the ask for this launch.
+@MainActor
+final class ReviewAskGuard {
+    static let shared = ReviewAskGuard()
+    private var paywallShown = false
+
+    func notePaywallShown() { paywallShown = true }
+
+    func mayAsk(iosWarningPresent: Bool) -> Bool { !paywallShown && !iosWarningPresent }
+}
+
+/// Where the About "Send feedback" row sends people, so unhappy users have a direct path that is not a review.
 enum ReviewPrompt {
     static let feedbackURL = URL(string: "https://github.com/Shapehaven-Innovations/mDNSShark/issues/new")!
 }
