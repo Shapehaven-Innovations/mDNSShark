@@ -2,69 +2,63 @@
 import SwiftUI
 
 struct SecurityView: View {
+    /// One sheet at a time, so a single item-driven sheet on the List.
+    private enum ActiveSheet: String, Identifiable {
+        case share, advisory
+        var id: String { rawValue }
+    }
+
     @EnvironmentObject var securityVM: SecurityViewModel
     @EnvironmentObject var captureManager: PacketCaptureManager
-    @State private var criticalExpanded = true
-    @State private var warningExpanded  = true
-    @State private var infoExpanded     = false
-    @State private var sharePresented   = false
+    /// Section ids the user closed or opened; informational notices start closed.
+    @State private var collapsed: Set<String> = [Severity.informational.sectionTitle]
+    @State private var activeSheet: ActiveSheet?
     @State private var showRefreshSuccess = false
 
     private var vm: SecurityViewModel { securityVM }
 
     var body: some View {
-        NavigationView {
-            ScrollView {
-                VStack(spacing: 16) {
-                    if let advisory = vm.osAdvisory {
-                        OSAdvisoryCard(advisory: advisory)
-                    }
-                    overviewCard
-                    if !vm.onScreenFindings.isEmpty {
-                        groupPicker
-                        findingsContent
-                    } else {
-                        emptyState
-                    }
-                    footerButtons
+        NavigationStack {
+            List {
+                TabBanners(tab: .security)
+                if let advisory = vm.osAdvisory {
+                    Section { OSAdvisoryRow(advisory: advisory) { activeSheet = .advisory } }
                 }
-                .padding(.horizontal)
-                .padding(.top, 8)
+                Section { SecurityStatsView(stats: SecurityStats(findings: vm.findings, vulnerableDevices: vm.vulnerableDeviceCount)) }
+                if !vm.findings.isEmpty { controls }
+                if vm.onScreenFindings.isEmpty {
+                    ScanEmptyState(symbol: "checkmark.shield", title: "No findings", text: "Run a scan to assess your network.")
+                        .clearListRow()
+                } else {
+                    findingsContent
+                }
+                refreshSection
             }
-            .navigationBarHidden(false)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if !vm.findings.isEmpty {
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        Button {
-                            sharePresented = true
-                        } label: {
-                            Image(systemName: "square.and.arrow.up")
-                        }
-                    }
+            .listStyle(.insetGrouped)
+            .contentMargins(.top, 8, for: .scrollContent)
+            .listSectionSpacing(.compact)
+            .titleRow(.security)
+            .sheet(item: $activeSheet) { sheet in
+                switch sheet {
+                case .share: ShareSheet(items: [vm.exportText])
+                case .advisory: if let advisory = vm.osAdvisory { OSAdvisoryDetailsView(advisory: advisory) }
                 }
             }
-            .sheet(isPresented: $sharePresented) {
-                ShareSheet(items: [vm.exportText])
-            }
+            .task(id: vm.lastRefreshCompletedAt) { await showSuccessBriefly() }
         }
     }
 
     // MARK: - Subviews
 
-    private var overviewCard: some View {
-        CardView {
-            VStack(spacing: 16) {
-                Text("Security Overview")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                HStack {
-                    stat(vm.onScreenFindings.count, "Findings", AppColors.info)
-                    Divider().frame(height: 40)
-                    stat(vm.vulnerableDeviceCount, "Vulnerable Devices",    SecurityStatus.warning.color)
-                }
-            }
+    /// How the findings are grouped, and the text report.
+    private var controls: some View {
+        HStack(spacing: 8) {
+            if vm.onScreenFindings.isEmpty { Spacer() } else { groupPicker }
+            Button { activeSheet = .share } label: { Image(systemName: "square.and.arrow.up").font(.title3).tapTarget() }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Share report")
         }
+        .clearListRow()
     }
 
     private var groupPicker: some View {
@@ -82,136 +76,93 @@ struct SecurityView: View {
     @ViewBuilder
     private var findingsContent: some View {
         switch vm.groupMode {
-        case .severity: severityContent
-        case .device:   deviceContent
-        case .all:      allContent
-        }
-    }
-
-    private var severityContent: some View {
-        VStack(spacing: 16) {
-            if !vm.criticalFindings.isEmpty {
-                findingSection(title: "Critical Security Issues",
-                               icon: "exclamationmark.triangle.fill",
-                               color: AppColors.critical,
-                               findings: vm.criticalFindings,
-                               expanded: $criticalExpanded,
-                               showDeviceName: true)
-            }
-            if !vm.warningFindings.isEmpty {
-                findingSection(title: "Security Warnings",
-                               icon: "shield.fill",
-                               color: AppColors.warning,
-                               findings: vm.warningFindings,
-                               expanded: $warningExpanded,
-                               showDeviceName: true)
-            }
-            if !vm.informationalFindings.isEmpty {
-                findingSection(title: "Informational Notices",
-                               icon: "info.circle.fill",
-                               color: AppColors.info,
-                               findings: vm.informationalFindings,
-                               expanded: $infoExpanded,
-                               showDeviceName: true)
-            }
-        }
-    }
-
-    private var deviceContent: some View {
-        VStack(spacing: 16) {
-            ForEach(vm.findingsByDevice, id: \.deviceName) { group in
-                DeviceFindingsSectionView(
-                    deviceName: group.deviceName,
-                    deviceIcon: group.deviceIcon,
-                    findings: group.findings
-                )
-            }
-        }
-    }
-
-    private var allContent: some View {
-        CardView {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(vm.allFindingsSorted) { f in
-                    FindingRowView(finding: f, showDeviceName: true)
-                    if f.id != vm.allFindingsSorted.last?.id { Divider() }
+        case .severity:
+            ForEach([Severity.critical, .warning, .informational], id: \.self) { severity in
+                let findings = vm.onScreenFindings.filter { $0.severity == severity }
+                if !findings.isEmpty {
+                    findingSection(severity.sectionTitle, findings: findings, groupedBySeverity: true)
                 }
             }
+        case .device:
+            ForEach(vm.findingsByDevice, id: \.deviceName) { group in
+                findingSection(group.deviceName, findings: group.findings, groupedBySeverity: false)
+            }
+        case .all:
+            Section { ForEach(vm.allFindingsSorted) { FindingRowView(finding: $0) } }
         }
     }
 
-    private var emptyState: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "checkmark.shield.fill")
-                .font(.largeTitle)
-                .foregroundColor(AppColors.secure)
-            Text("No vulnerabilities found. Run a scan to assess your network.")
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-        }.padding(40)
+    /// A list section whose header opens and closes it.
+    private func findingSection(_ title: String, findings: [SecurityFinding], groupedBySeverity: Bool) -> some View {
+        let isOpen = !collapsed.contains(title)
+        return Section {
+            if isOpen { ForEach(findings) { FindingRowView(finding: $0, showDeviceName: groupedBySeverity, showSeverity: !groupedBySeverity) } }
+        } header: {
+            Button {
+                withAnimation { if isOpen { collapsed.insert(title) } else { collapsed.remove(title) } }
+            } label: {
+                HStack {
+                    Text(verbatim: "\(title)  \(findings.count)").multilineTextAlignment(.leading)
+                    Spacer()
+                    Image(systemName: isOpen ? "chevron.up" : "chevron.down").accessibilityHidden(true)
+                }
+                .tapTarget()
+            }
+            .buttonStyle(.plain)
+            .textCase(nil)
+            .font(.subheadline.weight(.semibold))
+            .accessibilityLabel("\(title), \(findings.count) \(findings.count == 1 ? "finding" : "findings")")
+            .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+            .accessibilityAddTraits(.isHeader)
+        }
     }
 
     private var isCapturing: Bool { captureManager.isCapturing }
 
-    private var footerButtons: some View {
-        VStack(spacing: 8) {
-            Button {
-                vm.startThreatDataRefresh()
-            } label: {
-                HStack(spacing: 6) {
-                    // Icon and spinner share one fixed slot, and both titles are laid out, so the button never resizes.
+    private var refreshSection: some View {
+        Section {
+            Button { vm.startThreatDataRefresh() } label: {
+                HStack(spacing: 8) {
+                    // Icon and spinner share one slot, so the row never resizes.
                     ZStack {
                         Image(systemName: "arrow.clockwise").opacity(vm.isRefreshing ? 0 : 1)
                         if vm.isRefreshing { ProgressView().controlSize(.small) }
                     }
-                    .frame(width: 18, height: 18)
-                    ZStack {
-                        Text("Refresh CISA Data").opacity(vm.isRefreshing ? 0 : 1)
-                        Text("Refreshing…").opacity(vm.isRefreshing ? 1 : 0)
-                    }
+                    Text(vm.isRefreshing ? "Refreshing…" : "Refresh CISA Data")
                 }
-                .font(.subheadline)
             }
-            .buttonStyle(.bordered)
             .disabled(vm.isRefreshing || isCapturing)
             .accessibilityLabel(vm.isRefreshing ? "Refreshing CISA Data" : "Refresh CISA Data")
-
-            footerStatusLine
+        } footer: {
+            refreshStatus
         }
-        .task(id: vm.lastRefreshCompletedAt) {
-            // Show the success line for 4 s only for a refresh that just finished, not on reappearance.
-            guard let done = vm.lastRefreshCompletedAt, Date().timeIntervalSince(done) < 4 else {
-                showRefreshSuccess = false
-                return
-            }
-            showRefreshSuccess = true
-            try? await Task.sleep(for: .seconds(4))
-            if !Task.isCancelled { showRefreshSuccess = false }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 8)
-        .padding(.bottom, 16)
     }
 
-    /// Fixed two-line slot, so swapping between the status and an error never shifts the layout.
-    private var footerStatusLine: some View {
-        ZStack {
-            Text(" \n ").font(.caption2).hidden().accessibilityHidden(true)
+    /// Two hidden lines hold the space, so swapping between the status and an error never shifts the layout.
+    private var refreshStatus: some View {
+        ZStack(alignment: .topLeading) {
+            Text(" \n ").hidden().accessibilityHidden(true)
             if let message = footerErrorText {
-                Text(message)
-                    .foregroundColor(AppColors.warningText)
+                Text(message).foregroundStyle(AppColors.warningText)
             } else if showRefreshSuccess, let done = vm.lastRefreshCompletedAt {
                 Text("Refreshed successfully at \(done.formatted(date: .omitted, time: .shortened))")
-                    .foregroundColor(AppColors.secureText)
+                    .foregroundStyle(AppColors.secureText)
             } else if let status = vm.threatDataStatus {
                 Text(status.shortSummary())
-                    .foregroundColor(status.summary().isStale ? AppColors.warningText : .secondary)
+                    .foregroundStyle(status.summary().isStale ? AppColors.warningText : .secondary)
             }
         }
-        .font(.caption2)
-        .lineLimit(2)
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
+    }
+
+    /// Shows the success line for 4 s, only for a refresh that just finished and not on reappearance.
+    private func showSuccessBriefly() async {
+        guard let done = vm.lastRefreshCompletedAt, Date().timeIntervalSince(done) < 4 else {
+            showRefreshSuccess = false
+            return
+        }
+        showRefreshSuccess = true
+        try? await Task.sleep(for: .seconds(4))
+        if !Task.isCancelled { showRefreshSuccess = false }
     }
 
     private var footerErrorText: String? {
@@ -233,75 +184,14 @@ struct SecurityView: View {
             return "Couldn't save the update. Your existing threat data was kept."
         }
     }
-
-    // MARK: - Helpers
-
-    private func stat(_ value: Int, _ label: String, _ color: Color) -> some View {
-        VStack(spacing: 4) {
-            Text("\(value)").font(.largeTitle.weight(.bold)).foregroundColor(color)
-            Text(label).font(.caption).foregroundColor(.secondary).multilineTextAlignment(.center)
-        }.frame(maxWidth: .infinity)
-    }
-
-    private func findingSection(title: String, icon: String, color: Color,
-                                 findings: [SecurityFinding], expanded: Binding<Bool>,
-                                 showDeviceName: Bool) -> some View {
-        CardView {
-            VStack(alignment: .leading, spacing: 0) {
-                Button { expanded.wrappedValue.toggle() } label: {
-                    HStack {
-                        Image(systemName: icon).foregroundColor(color)
-                        Text(title).font(.headline).foregroundColor(color)
-                        Spacer()
-                        Image(systemName: expanded.wrappedValue ? "chevron.up" : "chevron.down")
-                            .foregroundColor(.secondary)
-                    }
-                }
-                .buttonStyle(.plain)
-                if expanded.wrappedValue {
-                    Divider().padding(.top, 8)
-                    ForEach(findings) { f in
-                        FindingRowView(finding: f, showDeviceName: showDeviceName)
-                        if f.id != findings.last?.id { Divider() }
-                    }
-                }
-            }
-        }
-    }
 }
 
-// MARK: - Device section card
-
-private struct DeviceFindingsSectionView: View {
-    let deviceName: String
-    let deviceIcon: String
-    let findings: [SecurityFinding]
-    @State private var expanded = true
-
-    private var worstColor: Color { SecurityStatus.of(findings: findings, settled: true).color }
-
-    var body: some View {
-        CardView {
-            VStack(alignment: .leading, spacing: 0) {
-                Button { expanded.toggle() } label: {
-                    HStack {
-                        Image(systemName: deviceIcon).foregroundColor(worstColor)
-                        Text(deviceName).font(.headline).foregroundColor(.primary)
-                        Spacer()
-                        AppBadge(text: "\(findings.count)", color: SecurityStatus.of(findings: findings, settled: true).badgeColor)
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                            .foregroundColor(.secondary)
-                    }
-                }
-                .buttonStyle(.plain)
-                if expanded {
-                    Divider().padding(.top, 8)
-                    ForEach(findings) { f in
-                        FindingRowView(finding: f, showDeviceName: false)
-                        if f.id != findings.last?.id { Divider() }
-                    }
-                }
-            }
+private extension Severity {
+    var sectionTitle: String {
+        switch self {
+        case .critical:      return "Critical"
+        case .warning:       return "Warnings"
+        case .informational: return "Informational"
         }
     }
 }

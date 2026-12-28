@@ -5,6 +5,14 @@ enum Severity: Int, Comparable, Codable {
     case informational = 0, warning = 1, critical = 2
     static func < (l: Severity, r: Severity) -> Bool { l.rawValue < r.rawValue }
 
+    var label: String {
+        switch self {
+        case .critical:      return "Critical"
+        case .warning:       return "Warning"
+        case .informational: return "Informational"
+        }
+    }
+
     var exportLabel: String {
         switch self {
         case .critical:      return "CRITICAL"

@@ -1,17 +1,16 @@
-// mDNSShark/Security/OSAdvisoryCard.swift
+// mDNSShark/Security/OSAdvisoryRow.swift
 import SwiftUI
 
 /// One tappable row at the top of Security while this device's iOS is missing the CVE-2026-114015 fix.
-struct OSAdvisoryCard: View {
+struct OSAdvisoryRow: View {
     let advisory: OSAdvisoryRule.Advisory
-    @State private var showDetails = false
+    let onOpen: () -> Void
 
     var body: some View {
-        Button { showDetails = true } label: {
-            CardView(padding: 0) {
-                HStack(spacing: 12) {
+        Button(action: onOpen) {
+            HStack(spacing: 12) {
+                AdaptiveRow(spacing: 12) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.body).dynamicTypeSize(...DynamicTypeSize.accessibility2)
                         .foregroundStyle(AppColors.warning)
                         .frame(minWidth: 28)
                         .accessibilityHidden(true)
@@ -19,26 +18,23 @@ struct OSAdvisoryCard: View {
                         Text(advisory.title).font(.body).foregroundStyle(.primary)
                         Text(advisory.subtitle).font(.footnote).foregroundStyle(.secondary)
                     }
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                        .accessibilityHidden(true)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .contentShape(Rectangle())
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .sheet(isPresented: $showDetails) { OSAdvisoryDetailsView(advisory: advisory) }
     }
 }
 
 /// The full explanation, with the CVE number, every fixed version and Apple's own page.
-private struct OSAdvisoryDetailsView: View {
+struct OSAdvisoryDetailsView: View {
     let advisory: OSAdvisoryRule.Advisory
     @Environment(\.dismiss) private var dismiss
 
