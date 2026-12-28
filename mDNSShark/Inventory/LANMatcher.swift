@@ -1,5 +1,16 @@
 import Foundation
 
+/// What this scan's TCP probes found on one device.
+struct LANProbeSnapshot: Codable, Equatable {
+    var open: [Int]
+    /// Every port the probe set tried, so a port tried for the first time is not mistaken for one that opened.
+    var probedPorts: [Int]
+    /// Port to the SHA-256 of the certificate it showed.
+    var certificates: [Int: String]
+    /// True when a port was open or refused. Without it silence may only mean the device was asleep, so no port is called closed.
+    var tcpAnswered: Bool
+}
+
 /// One row of the current scan, reduced to the evidence matching needs.
 struct LANObservation: Equatable {
     var rowID: UUID
@@ -15,10 +26,12 @@ struct LANObservation: Equatable {
     var seenAt: Date
     var isOwnPhone: Bool
     var isGateway: Bool
+    /// Nil when this scan did not probe the device.
+    var probed: LANProbeSnapshot?
 
     init(rowID: UUID = UUID(), name: String? = nil, ip: String? = nil, ipv4s: [String] = [], macs: [String] = [],
          hostNames: [String] = [], manufacturer: String? = nil, type: String? = nil, settled: Bool = true,
-         answered: Bool = true, seenAt: Date, isOwnPhone: Bool = false, isGateway: Bool = false) {
+         answered: Bool = true, seenAt: Date, isOwnPhone: Bool = false, isGateway: Bool = false, probed: LANProbeSnapshot? = nil) {
         self.rowID = rowID
         self.name = name
         self.ip = ip
@@ -32,6 +45,7 @@ struct LANObservation: Equatable {
         self.seenAt = seenAt
         self.isOwnPhone = isOwnPhone
         self.isGateway = isGateway
+        self.probed = probed
     }
 }
 
@@ -140,6 +154,15 @@ enum LANMatcher {
         if let x = a.gatewayMAC.flatMap(normalizeMAC), let y = b.gatewayMAC.flatMap(normalizeMAC) { return x == y }
         if !a.gatewayUDNs.isEmpty, !b.gatewayUDNs.isEmpty { return !Set(a.gatewayUDNs).isDisjoint(with: b.gatewayUDNs) }
         return a.subnet == b.subnet
+    }
+
+    /// Whether two scans were surely on one network: the same router ID, else the same Wi-Fi name and subnet. A shared subnet alone
+    /// proves nothing, since most home networks use the same few.
+    static func anchored(_ a: LANNetwork, _ wifiA: WiFiNetwork?, _ b: LANNetwork, _ wifiB: WiFiNetwork?) -> Bool {
+        if let x = a.gatewayMAC.flatMap(normalizeMAC), let y = b.gatewayMAC.flatMap(normalizeMAC) { return x == y }
+        if !a.gatewayUDNs.isEmpty, !b.gatewayUDNs.isEmpty { return !Set(a.gatewayUDNs).isDisjoint(with: b.gatewayUDNs) }
+        guard let x = wifiA?.ssid, let y = wifiB?.ssid else { return false }
+        return x == y && a.subnet == b.subnet
     }
 
     // MARK: evidence

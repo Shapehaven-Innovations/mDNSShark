@@ -109,6 +109,11 @@ final class PacketCaptureManager: ObservableObject {
         }
     }
 
+    /// True once the user has installed the capture profile, connected or not. Only reads; it never installs or asks.
+    func isTunnelInstalled() async -> Bool {
+        !((try? await NETunnelProviderManager.loadAllFromPreferences()) ?? []).isEmpty
+    }
+
     // MARK: - VPN status observation
 
     private func observeVPNStatus() {

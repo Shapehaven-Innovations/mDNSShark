@@ -740,4 +740,21 @@ struct LANMatcherTests {
         let again = run([obs(macs: ["3C-22-FB-00-00-01"], hosts: ["Lamp.local."])], r.records)
         #expect(again.records == r.records)
     }
+
+    // MARK: anchored networks
+
+    @Test func onlyARouterIDOrWiFiNameAnchorsANetwork() {
+        let bare = LANNetwork(subnet: "192.168.1.0/24")
+        let udn = LANNetwork(subnet: "192.168.1.0/24", gatewayUDNs: ["uuid:a", "uuid:b"])
+        let home = WiFiNetwork(ssid: "Home", bssid: "02:00:00:00:00:01"), homeOtherPoint = WiFiNetwork(ssid: "Home", bssid: "02:00:00:00:00:02")
+        #expect(LANMatcher.anchored(net, nil, net, nil))
+        #expect(LANMatcher.anchored(udn, nil, LANNetwork(subnet: "192.168.1.0/24", gatewayUDNs: ["uuid:b"]), nil))
+        #expect(LANMatcher.anchored(bare, home, bare, homeOtherPoint))
+        #expect(!LANMatcher.anchored(bare, nil, bare, nil))
+        #expect(!LANMatcher.anchored(bare, home, bare, nil))
+        #expect(!LANMatcher.anchored(bare, home, bare, WiFiNetwork(ssid: "Cafe")))
+        #expect(!LANMatcher.anchored(bare, home, LANNetwork(subnet: "10.0.0.0/24"), home))
+        // A different router outweighs an equal Wi-Fi name.
+        #expect(!LANMatcher.anchored(net, home, LANNetwork(subnet: "192.168.1.0/24", gatewayMAC: "3c:aa:00:00:00:09"), home))
+    }
 }

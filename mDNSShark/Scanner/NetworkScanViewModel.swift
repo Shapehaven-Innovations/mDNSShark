@@ -66,6 +66,12 @@ final class NetworkScanViewModel: ObservableObject {
     private(set) var rawEnrichmentsByIP: [String: [DeviceEnrichment]] = [:]
     // Addresses whose full probe set answered this scan, or that the coordinator would refuse; a partial result alone never settles one.
     private(set) var settledIPsThisScan = Set<String>()
+    /// The ports this scan's probe set tried, by probed address. An address that was refused or skipped has no entry.
+    private(set) var probedPortsByIP: [String: [Int]] = [:]
+    /// The Wi-Fi network this scan started on, when the app may read it.
+    private(set) var wifiThisScan: WiFiNetwork?
+    /// Set by the coordinator; nil in tests, so they never read this Mac's Wi-Fi.
+    var wifiProvider: (() async -> WiFiNetwork?)?
     // The previous scan's results, shown for an address until this scan's probe of it answers, so a rescan does not blank enrichment.
     private var carriedEnrichmentsByIP: [String: Stamped<[DeviceEnrichment]>] = [:]
     // UPnP friendly names by probed address, kept like `identityByIP` so a TV that is off during a rescan keeps its name for three scans.
@@ -183,7 +189,8 @@ final class NetworkScanViewModel: ObservableObject {
         enrichmentCoordinator.results
             .receive(on: DispatchQueue.main)
             .sink { [weak self] result in
-                self?.ingestEnrichment(ip: result.ip, enrichments: result.enrichments, completesProbeSet: result.completesProbeSet, upnpName: result.upnpName)
+                self?.ingestEnrichment(ip: result.ip, enrichments: result.enrichments, completesProbeSet: result.completesProbeSet,
+                                       upnpName: result.upnpName, probedPorts: result.probedPorts)
             }
             .store(in: &cancellables)
     }
@@ -206,6 +213,12 @@ final class NetworkScanViewModel: ObservableObject {
         scanPermissionDecision = nil
         let generation = scanGeneration
         scanner.scanNetwork(duration: duration)
+        if let wifiProvider {
+            Task {
+                let wifi = await wifiProvider()
+                if scanGeneration == generation { noteWiFi(wifi) }
+            }
+        }
         // Runs alongside the scan, never ahead of it, so a denied permission can explain the near-empty result.
         Task {
             let decision = await LocalNetworkPermissionGate.waitForDecision(timeout: 10)
@@ -213,6 +226,8 @@ final class NetworkScanViewModel: ObservableObject {
             if scanGeneration == generation { scanPermissionDecision = decision }
         }
     }
+
+    func noteWiFi(_ wifi: WiFiNetwork?) { wifiThisScan = wifi }
 
     /// Per-scan state reset. `knownIDs` persists so rows keep their identity; remembered identities and carried enrichment persist until
     /// their address goes unseen for three whole scans, so a recycled DHCP address does not inherit a long-gone host.
@@ -235,6 +250,8 @@ final class NetworkScanViewModel: ObservableObject {
         for (ip, raw) in rawEnrichmentsByIP { carriedEnrichmentsByIP[ip] = Stamped(value: raw, generation: scanGeneration) }
         rawEnrichmentsByIP.removeAll()
         settledIPsThisScan.removeAll()
+        probedPortsByIP.removeAll()
+        wifiThisScan = nil
         scanGeneration += 1
         let oldest = scanGeneration - Self.rememberedScans
         identityByIP = identityByIP.filter { $0.value.generation >= oldest }
@@ -473,7 +490,9 @@ final class NetworkScanViewModel: ObservableObject {
 
     /// Stores a probe result under the address it probed and rebuilds the rows; only a full probe set settles the address and retires
     /// its carried result. While the scan start still holds the previous list, the result is stored without rebuilding last scan's rows.
-    func ingestEnrichment(ip: String, enrichments: [DeviceEnrichment], completesProbeSet: Bool = true, upnpName: String? = nil) {
+    func ingestEnrichment(ip: String, enrichments: [DeviceEnrichment], completesProbeSet: Bool = true, upnpName: String? = nil,
+                          probedPorts: [Int]? = nil) {
+        if let probedPorts { probedPortsByIP[ip] = probedPorts }
         if let upnpName { upnpNameByIP[ip] = Stamped(value: upnpName, generation: scanGeneration) }
         store(ip: ip, enrichments: enrichments, completesProbeSet: completesProbeSet)
         guard !holdingUntilFirstResult else { return }

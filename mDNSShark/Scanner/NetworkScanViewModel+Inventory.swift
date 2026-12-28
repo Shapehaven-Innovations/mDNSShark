@@ -8,6 +8,7 @@ struct LANScanInput: Equatable {
     var network: LANNetwork?
     /// True when the ARP table hides MACs this scan, so no ARP MAC or gateway MAC was offered.
     var macsHidden: Bool
+    var wifi: WiFiNetwork?
 }
 
 extension NetworkScanViewModel {
@@ -34,15 +35,15 @@ extension NetworkScanViewModel {
                                                entries: entries, hidden: hidden, seenAt: seenAt,
                                                isOwnPhone: !ownKeys.isDisjoint(with: group.map(LocalInterfaces.addressMatchKey))))
         }
-        return LANScanInput(observations: observations, network: network, macsHidden: hidden)
+        return LANScanInput(observations: observations, network: network, macsHidden: hidden, wifi: wifiThisScan)
     }
 
     private func lanObservation(row: DiscoveredDevice, rows: [NetworkScanner.Device], group: Set<String>, hostName: String?,
                                 entries: [ARPTableEntry], hidden: Bool, seenAt: Date, isOwnPhone: Bool) -> LANObservation {
         // A host-less row adopted onto a host (its address differs from the row's) does not lend its sweep address's probe results.
-        let ownAddresses = rows.filter { $0.hostKey != nil || $0.resolvedIPAddress == row.ipAddress }
-            .flatMap { $0.resolvedAddresses.union([$0.resolvedIPAddress].compactMap { $0 }) }
-        let enrichments = Set(ownAddresses).sorted().flatMap { address in (rawEnrichmentsByIP[address] ?? []).map { (address, $0) } }
+        let ownRows = rows.filter { $0.hostKey != nil || $0.resolvedIPAddress == row.ipAddress }
+        let ownAddresses = Set(ownRows.flatMap { $0.resolvedAddresses.union([$0.resolvedIPAddress].compactMap { $0 }) })
+        let enrichments = ownAddresses.sorted().flatMap { address in (rawEnrichmentsByIP[address] ?? []).map { (address, $0) } }
 
         let answeredTCPOrSSDP = rows.contains { $0.sweepAnswer != nil || $0.serviceDomain == "ssdp" }
             || enrichments.contains { !$0.1.openPorts.isEmpty }
@@ -79,7 +80,20 @@ extension NetworkScanViewModel {
         return LANObservation(rowID: row.id, name: name, ip: row.ipAddress, ipv4s: group.filter { !$0.contains(":") }.sorted(),
                               macs: macs, hostNames: hostNames, manufacturer: row.manufacturer, type: row.deviceType.rawValue,
                               settled: group.contains { settledIPsThisScan.contains($0) }, answered: answered, seenAt: seenAt,
-                              isOwnPhone: isOwnPhone, isGateway: row.isDefaultGateway == true)
+                              isOwnPhone: isOwnPhone, isGateway: row.isDefaultGateway == true,
+                              probed: probeSnapshot(rows: ownRows, addresses: ownAddresses, enrichments: enrichments.map(\.1)))
+    }
+
+    /// Nil unless a probe set ran on one of `addresses` this scan; carried results and skipped devices never count.
+    private func probeSnapshot(rows: [NetworkScanner.Device], addresses: Set<String>, enrichments: [DeviceEnrichment]) -> LANProbeSnapshot? {
+        let probed = addresses.compactMap { probedPortsByIP[$0] }
+        guard !probed.isEmpty else { return nil }
+        var open = Set(enrichments.flatMap(\.openPorts))
+        for case .open(let port)? in rows.map(\.sweepAnswer) { open.insert(port) }
+        var certificates: [Int: String] = [:]
+        for e in enrichments { certificates.merge(e.certificatesByPort.mapValues(\.sha256)) { first, _ in first } }
+        return LANProbeSnapshot(open: open.sorted(), probedPorts: Set(probed.joined()).sorted(), certificates: certificates,
+                                tcpAnswered: !open.isEmpty || rows.contains { $0.sweepAnswer != nil })
     }
 
     /// Decided once per scan from the gateway lookup: hidden, or an empty table with no resolved MAC. Without a gateway it stays undecided.

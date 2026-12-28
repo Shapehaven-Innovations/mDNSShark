@@ -53,8 +53,9 @@ struct LANFixture {
         return d
     }
 
-    func settle(_ ip: String, _ enrichments: [DeviceEnrichment] = []) {
-        vm.ingestEnrichment(ip: ip, enrichments: enrichments, completesProbeSet: true)
+    /// `probed` is the port list of a probe set that ran; nil stands for an address that was settled without probing.
+    func settle(_ ip: String, _ enrichments: [DeviceEnrichment] = [], probed: [Int]? = nil) {
+        vm.ingestEnrichment(ip: ip, enrichments: enrichments, completesProbeSet: true, probedPorts: probed)
     }
 
     func observation(_ ip: String) -> LANObservation? {
@@ -318,5 +319,58 @@ struct LANScanEvidenceTests {
         var withMAC = phone
         withMAC.macAddress = "aa:bb:cc:dd:ee:ff"
         #expect(withMAC.macDisplay(isOwnPhone: true) == "aa:bb:cc:dd:ee:ff")
+    }
+
+    // MARK: probe snapshots
+
+    private func banner(_ ports: [Int], certificates: [Int: TLSCertificateSummary] = [:]) -> DeviceEnrichment {
+        DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: ports, source: .portBanner, certificatesByPort: certificates)
+    }
+
+    @Test func probeSnapshotHoldsThisScansPortsAndCertificates() {
+        let f = LANFixture()
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
+        #expect(f.observation("192.168.1.30")?.probed == nil)
+        f.settle("192.168.1.30", [banner([443, 22], certificates: [443: TLSCertificateSummary(sha256: "aa", isSelfSigned: true)])], probed: [22, 80, 443])
+        #expect(f.observation("192.168.1.30")?.probed == LANProbeSnapshot(open: [22, 443], probedPorts: [22, 80, 443], certificates: [443: "aa"], tcpAnswered: true))
+    }
+
+    @Test func aDeviceSettledWithoutProbingHasNoSnapshot() {
+        let f = LANFixture()
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "terminal.local.")])
+        f.settle("192.168.1.30", [mac("a4:77:33:00:00:01")])   // what the payment-vendor gate stores
+        #expect(f.observation("192.168.1.30")?.settled == true)
+        #expect(f.observation("192.168.1.30")?.probed == nil)
+    }
+
+    @Test func allTimeoutsGiveAnEmptySnapshotWithNoTCPAnswer() {
+        let f = LANFixture()
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
+        f.settle("192.168.1.30", probed: [22])
+        #expect(f.observation("192.168.1.30")?.probed == LANProbeSnapshot(open: [], probedPorts: [22], certificates: [:], tcpAnswered: false))
+    }
+
+    @Test func aSweepAnswerCountsAsATCPAnswer() {
+        let f = LANFixture()
+        f.vm.apply(raw: [LANFixture.sweep("192.168.1.30", answer: .refused(port: 80)), LANFixture.sweep("192.168.1.31", answer: .open(port: 80))])
+        f.settle("192.168.1.30", probed: [22, 80])
+        f.settle("192.168.1.31", probed: [22, 80])
+        #expect(f.observation("192.168.1.30")?.probed?.tcpAnswered == true)
+        #expect(f.observation("192.168.1.30")?.probed?.open == [])
+        #expect(f.observation("192.168.1.31")?.probed?.open == [80])
+    }
+
+    @Test func probeSnapshotNeverComesFromTheLastScan() {
+        let f = LANFixture()
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
+        f.settle("192.168.1.30", [banner([22])], probed: [22])
+        f.vm.noteWiFi(WiFiNetwork(ssid: "Example"))
+        #expect(f.vm.lanScanInput()?.wifi?.ssid == "Example")
+        f.vm.resetForNewScan()
+        f.vm.seedScanStart(f.start)
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
+        #expect(f.vm.devices.first?.openPorts == [22])   // still shown
+        #expect(f.observation("192.168.1.30")?.probed == nil)
+        #expect(f.vm.lanScanInput()?.wifi == nil)
     }
 }
