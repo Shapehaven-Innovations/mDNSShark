@@ -105,7 +105,9 @@ struct PacketDetailView: View {
     }
 
     private func formattedHexDump(_ raw: String) -> String {
-        let tokens = raw.split(separator: " ").map { String($0) }
+        // A capped dump ends with a line that counts the bytes left out; it is shown as is.
+        let parts = raw.split(separator: "\n", maxSplits: 1)
+        let tokens = (parts.first ?? "").split(separator: " ").map { String($0) }
         guard !tokens.isEmpty else { return raw }
         var lines: [String] = []
         var i = 0
@@ -122,6 +124,7 @@ struct PacketDetailView: View {
             lines.append("\(offset)  \(padded)  \(ascii)")
             i += 8
         }
+        if parts.count > 1 { lines.append(String(parts[1])) }
         return lines.joined(separator: "\n")
     }
 

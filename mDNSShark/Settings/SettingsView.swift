@@ -9,8 +9,6 @@ struct SettingsView: View {
     @EnvironmentObject var bluetoothVM: BluetoothViewModel
     // The coordinator publishes only the tab and the Devices filter request, so reading scan and capture state through it adds no scan or packet re-renders.
     @EnvironmentObject private var coordinator: AppCoordinator
-    @Environment(\.requestReview) private var requestReview
-    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var purchase = PurchaseManager.shared
     @State private var showManageSubscriptions = false
 
@@ -82,7 +80,6 @@ struct SettingsView: View {
                 purchase.lastError = nil
                 lastTLSError = SharedSettings.tlsInterceptorLastError
             }
-            .task { await requestReviewIfAllowed() }
             .alert("Import Error", isPresented: Binding(
                 get: { showImportError != nil },
                 set: { if !$0 { showImportError = nil } }
@@ -282,17 +279,20 @@ struct SettingsView: View {
         }
     }
 
-    /// Two rows, so each link has a full-width tap target.
+    /// One row each, so each link has a full-width tap target.
     @ViewBuilder
     private var legalLinks: some View {
         Link("Terms of Use", destination: Self.termsURL)
+            .font(.footnote)
+        Link("Support", destination: Self.supportURL)
             .font(.footnote)
         Link("Privacy Policy", destination: Self.privacyURL)
             .font(.footnote)
     }
 
     static let termsURL = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
-    static let privacyURL = URL(string: "https://shapehaveninnovations.com/privacy.html")!
+    static let privacyURL = URL(string: "https://shapehaveninnovations.com/privacy")!
+    static let supportURL = URL(string: "https://shapehaveninnovations.com/support")!
 
     // MARK: - Sheets
 
@@ -599,18 +599,6 @@ struct SettingsView: View {
     // MARK: - About
 
     private static let writeReviewURL = URL(string: "https://apps.apple.com/app/id6741874026?action=write-review")!
-
-    /// Asks for a rating when Settings opens, only with nothing running; `ReviewRequestPolicy` holds the launch and throttle rules.
-    private func requestReviewIfAllowed() async {
-        let policy = ReviewRequestPolicy()
-        // Checked first so the tunnel status lookup below runs only on the rare visit that could ask.
-        guard policy.isDue(), scenePhase == .active else { return }
-        let isQuiet = await coordinator.reviewQuietFlags()
-        // Every flag is read after the await, and leaving Settings cancels the task.
-        guard !Task.isCancelled else { return }
-        guard policy.consumeRequest(isQuiet: isQuiet) else { return }
-        requestReview()
-    }
 
     private var aboutSection: some View {
         Section("About") {

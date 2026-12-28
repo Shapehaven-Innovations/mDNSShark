@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import StoreKit
 @testable import mDNSShark
 
 @Suite("Paywall pricing rules")
@@ -152,11 +153,25 @@ struct PaywallPricingTests {
         #expect(!PaywallPricing.purchasingDisabled(currentPlan: nil))
     }
 
+    // MARK: - Trial length
+
+    @Test("trial lengths in weeks read in days", arguments: [
+        (1, Product.SubscriptionPeriod.Unit.week, 1, "7-day free trial"),
+        (3, .day, 1, "3-day free trial"),
+        (2, .week, 1, "14-day free trial"),
+        (1, .week, 2, "14-day free trial"),
+        (1, .month, 1, "1-month free trial")
+    ])
+    @MainActor
+    func trialLength(value: Int, unit: Product.SubscriptionPeriod.Unit, periodCount: Int, expected: String) {
+        #expect(PurchaseManager.freeTrialText(value: value, unit: unit, periodCount: periodCount) == expected)
+    }
+
     // MARK: - Trial gating and wording
 
     private let trial = "3-day free trial"
     private let yearlyBilled = "$14.99/year"
-    private let monthlyBilled = "$1.99/month"
+    private let monthlyBilled = "$2.99/month"
     private let lifetime = "$29.99"
 
     @Test("trial wording never shows for anyone on a plan")
@@ -180,7 +195,7 @@ struct PaywallPricingTests {
         #expect(PaywallPricing.rowSubtitle(for: .yearly, trialText: trial, billed: yearlyBilled, lifetimePrice: lifetime)
                 == "3-day free trial, then $14.99/year")
         #expect(PaywallPricing.rowSubtitle(for: .monthly, trialText: nil, billed: monthlyBilled, lifetimePrice: lifetime)
-                == "Billed $1.99/month")
+                == "Billed $2.99/month")
         #expect(PaywallPricing.rowSubtitle(for: .lifetime, trialText: trial, billed: nil, lifetimePrice: lifetime)
                 == "$29.99 one-time purchase")
         #expect(PaywallPricing.rowSubtitle(for: .yearly, trialText: trial, billed: nil, lifetimePrice: lifetime) == nil)
@@ -191,7 +206,7 @@ struct PaywallPricingTests {
         #expect(PaywallPricing.offerLine(for: .yearly, currentPlan: nil, trialText: trial, billed: yearlyBilled, lifetimePrice: lifetime)
                 == "3-day free trial, then $14.99/year")
         #expect(PaywallPricing.offerLine(for: .monthly, currentPlan: nil, trialText: nil, billed: monthlyBilled, lifetimePrice: lifetime)
-                == "Billed $1.99/month, auto-renews")
+                == "Billed $2.99/month, auto-renews")
         #expect(PaywallPricing.offerLine(for: .lifetime, currentPlan: .yearly, trialText: nil, billed: nil, lifetimePrice: lifetime)
                 == "$29.99 one-time purchase")
         #expect(PaywallPricing.offerLine(for: .yearly, currentPlan: .lifetime, trialText: nil, billed: yearlyBilled, lifetimePrice: lifetime) == nil)

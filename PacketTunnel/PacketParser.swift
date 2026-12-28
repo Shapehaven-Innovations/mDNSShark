@@ -7,7 +7,7 @@ enum PacketParser {
     static func parse(_ data: Data, frameNumber: Int, timestamp: Date = Date(),
                       direction: PacketDirection, isReconstructed: Bool,
                       captureSource: PacketModel.CaptureSource = .tunnel) -> PacketModel {
-        let hex   = data.map { String(format: "%02x", $0) }.joined(separator: " ")
+        let hex   = hexDump(data)
         let bytes = [UInt8](data)
 
         let header: (src: String, dst: String, ipProto: UInt8, payload: [UInt8])?
@@ -86,6 +86,17 @@ enum PacketParser {
             hexDump: hex, payloadText: payloadText,
             direction: direction, isReconstructed: isReconstructed, captureSource: captureSource
         )
+    }
+
+    /// The dump costs three characters per byte, so only the first 4 KB are kept; the pcap still has the whole frame.
+    static let hexDumpLimit = 4096
+
+    /// Space-separated hex bytes, with a last line counting any bytes past the limit.
+    static func hexDump(_ data: Data) -> String {
+        let hex = data.prefix(hexDumpLimit).map { String(format: "%02x", $0) }.joined(separator: " ")
+        let rest = data.count - hexDumpLimit
+        guard rest > 0 else { return hex }
+        return hex + "\n… \(rest.formatted(.number.locale(Locale(identifier: "en_US")))) more bytes"
     }
 
     // MARK: - Private

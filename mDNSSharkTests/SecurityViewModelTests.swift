@@ -22,7 +22,8 @@ struct SecurityViewModelTests {
     private func makeViewModel(
         cacheStore: ThreatCacheStoring = MockThreatCacheStore(),
         fetchFeed: @escaping KEVFeedFetcher = { throw StubError() },
-        isTunnelActive: @escaping @Sendable () async -> Bool = { false }
+        isTunnelActive: @escaping @Sendable () async -> Bool = { false },
+        osVersion: OperatingSystemVersion = OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 1)
     ) -> SecurityViewModel {
         let db = ThreatDatabase(
             bundledKEVData: Fixture.bundledKEVJSON,
@@ -30,7 +31,8 @@ struct SecurityViewModelTests {
             cacheStore: cacheStore,
             fetchFeed: fetchFeed
         )
-        return SecurityViewModel(threatDatabase: db, isTunnelActive: isTunnelActive)
+        return SecurityViewModel(threatDatabase: db, isTunnelActive: isTunnelActive,
+                                 osVersion: osVersion, isPad: false, machine: "iPhone12,1")
     }
 
     // 13. Capture active: fetcher never called, .captureActive, isRefreshing resets
@@ -283,6 +285,63 @@ struct SecurityViewModelTests {
 
         #expect(publishCount == 0)
         #expect(vm.findings.map(\.id) == firstIDs)
+    }
+
+    // MARK: - This device's iOS warning
+
+    private let unpatched = OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0)
+
+    @Test func thisPhoneAdvisoryAppearsForAnAffectedVersion() {
+        let vm = makeViewModel(osVersion: unpatched)
+        vm.assess(devices: [])
+        #expect(vm.osAdvisory?.title == "Update to iOS 27.3.1")
+        #expect(vm.findings.count == 1)
+        #expect(vm.findings.first?.source == .thisPhone)
+    }
+
+    @Test func noThisPhoneAdvisoryWhenFixed() {
+        let vm = makeViewModel()
+        vm.assess(devices: [])
+        #expect(vm.osAdvisory == nil)
+        #expect(vm.findings.isEmpty)
+    }
+
+    @Test func thisPhoneFindingIsExcludedFromVulnerableDeviceCount() {
+        let vm = makeViewModel(osVersion: unpatched)
+        vm.assess(devices: [])
+        #expect(vm.vulnerableDeviceCount == 0)
+    }
+
+    @Test func thisPhoneFindingIsNotInOnScreenSections() {
+        let vm = makeViewModel(osVersion: unpatched)
+        vm.assess(devices: [])
+        #expect(vm.findings.contains { $0.source == .thisPhone })
+        #expect(vm.onScreenFindings.isEmpty)
+        #expect(vm.warningFindings.isEmpty)
+        #expect(vm.allFindingsSorted.isEmpty)
+        #expect(vm.findingsByDevice.isEmpty)
+    }
+
+    @Test func exportTextIncludesThisPhoneParagraph() {
+        let vm = makeViewModel(osVersion: unpatched)
+        vm.assess(devices: [])
+        let text = vm.exportText
+        #expect(text.contains("[This iPhone]"))
+        #expect(text.contains("CVE-2026-114015"))
+        #expect(text.contains("Total findings: 1  |  Vulnerable devices: 0"))
+        #expect(text.contains("Critical: 0  |  Warning: 1  |  Informational: 0"))
+    }
+
+    @Test func thisPhoneFindingSurvivesAScanWithDevices() {
+        let vm = makeViewModel(osVersion: unpatched)
+        let device = DiscoveredDevice(hostname: "old-switch", ipAddress: "192.168.1.61", openPorts: [23])
+        vm.assess(devices: [])
+        let id = vm.findings.first { $0.source == .thisPhone }?.id
+        vm.assess(devices: [device])
+        #expect(vm.findings.contains { $0.title == "Telnet Exposed" })
+        #expect(id != nil)
+        #expect(vm.findings.first { $0.source == .thisPhone }?.id == id)
+        #expect(vm.vulnerableDeviceCount == 1)
     }
 }
 

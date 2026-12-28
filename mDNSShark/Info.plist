@@ -2,6 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- LAN probes (SSDP description, JNAP, HNAP, Google Wifi) use plain HTTP to IP addresses, which App Transport Security can block from iOS 17. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Used to read the FCC ID printed on a device label. Text is read on this iPhone and no image is saved.</string>
 	<key>NSBonjourServices</key>

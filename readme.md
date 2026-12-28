@@ -35,7 +35,7 @@ Every scan runs on your phone, with **no external servers**. The one exception i
 - **Saved LAN devices**: Name devices, pick an icon, add notes, a type and a status (Known or Unrecognized), and choose the list order. Devices you saved but that are not in the current scan appear under Saved in the LAN list. Saved on the device only, in backups, and deletable in Settings, LAN Devices.
 - **Bluetooth LE nearby devices**: Lists nearby Bluetooth Low Energy devices from their advertisements inside Devices (filter LAN, Bluetooth; Bluetooth scans only when you tap its scan button), guesses their type from public Bluetooth SIG, Matter, Eddystone, Fast Pair, Swift Pair and Apple Continuity tables. Bluetooth devices are never matched to devices on your Wi-Fi: no MAC addresses are available to apps, so any link would be a guess. Company names and service owners come from the Bluetooth SIG assigned numbers, Apple model names from AppleDB (MIT), and product patterns from Home Assistant (Apache-2.0) and xiaomi-ble (Apache-2.0); service names come from Nordic Semiconductor's bluetooth-numbers-database (BSD-3-Clause). All of it is bundled and read on the device, and `scripts/update_ble_data.py` (run monthly by `.github/workflows/update-ble-data.yml`, which opens a pull request) refreshes it. During a read, a Heart Rate device also reports one heart rate measurement.
 - **Security Assessment**: Flags risky exposed services and checks each manufacturer against CISA's Known Exploited Vulnerabilities (KEV) catalog and the NVD.
-- **TLS Inspection**: A local HTTPS proxy, built on a PacketTunnel extension, that decrypts and logs HTTPS traffic for analysis. Available as a monthly subscription with a free 3-day trial.
+- **TLS Inspection**: A local HTTPS proxy, built on a PacketTunnel extension, that decrypts and logs HTTPS traffic for analysis. Available as a monthly subscription with a free trial.
 
 ## Security Assessment
 
@@ -93,7 +93,7 @@ In every mode, the router's own traffic and other devices' traffic are never see
 
 ### Pricing
 
-Discovery, subnet scans, and OUI lookups are free. TLS Inspection is the one paid feature: a **monthly subscription** with a **free 3-day trial**, cancelable any time in Settings > Apple Account > Subscriptions. Prices are set in App Store Connect and shown live in Settings. The subscription funds safe maintenance of an on-device certificate-generating proxy. If you'd rather contribute code, see [Contribute and Collaborate](#contribute-and-collaborate).
+Discovery, subnet scans, and OUI lookups are free. TLS Inspection is the one paid feature: a **monthly subscription** with a **free trial**, cancelable any time in Settings > Apple Account > Subscriptions. Prices are set in App Store Connect and shown live in Settings. The subscription funds safe maintenance of an on-device certificate-generating proxy. If you'd rather contribute code, see [Contribute and Collaborate](#contribute-and-collaborate).
 
 <details>
 <summary>How it works, and diagnostics (for contributors)</summary>
@@ -122,8 +122,8 @@ Implementation notes:
 Console access to a network extension on a real iPhone is unreliable, so the extension reports on itself. These are intentional; do not remove them as dead code.
 
 - **Error banner** (`tlsInterceptorLastError`): the app shows the extension's last non-benign drop reason in a dismissible banner. `tlsInterceptorDropCount` still counts drops, but its Settings line is disabled.
-- **Unified log:** `log stream --level debug --predicate 'subsystem == "com.mDNSShark.PacketTunnel"'`. Key lines: `sendSYNACK to ...`, `device-facing TLS READY` (the device trusted the leaf), and `first write to device`.
-- **Packet capture:** the `.pcap` export includes the extension's own synthetic packets, tagged `[reconstructed]` in the capture view. Decrypted HTTPS requests are numbered `D-1`, `D-2`, ... on their own sequence and are neither written to the pcap nor counted in `totalPackets` (they appear as `decryptedRequests` in `capture-meta.json`), so frame N in the app is frame N in Wireshark. mDNS frames come from the extension's multicast listener and are counted in `totalPackets` and `reconstructedPackets`; `capture-meta.json` has an `mdnsListener` object with the listener status, interface, frame counts and whether TTLs and timestamps came from the kernel.
+- **Unified log:** `log stream --level debug --predicate 'subsystem == "com.mDNSShark.PacketTunnel"'`. Key lines: `sendSYNACK to ...`, `device-facing TLS READY` (the device trusted the leaf), and `first write to device`. Hosts and addresses are logged as hashes, so lines of one flow can be matched without naming the site.
+- **Packet capture:** the `.pcap` export includes the extension's own synthetic packets, tagged `[reconstructed]` in the capture view. Decrypted HTTPS requests are numbered `D-1`, `D-2`, ... on their own sequence and are neither written to the pcap nor counted in `totalPackets` (they appear as `decryptedRequests` in `capture-meta.json`), so frame N in the app is frame N in Wireshark. mDNS frames come from the extension's multicast listener and are counted in `totalPackets` and `reconstructedPackets`; `capture-meta.json` has an `mdnsListener` object with the listener status, interface, frame counts and whether TTLs and timestamps came from the kernel. Its `state` is `running` from the start of a capture and `complete` once the capture stopped normally, so `running` in an export means the extension was still going or was ended early. `availableMemoryAtStart` and `availableMemoryAtStop` are the bytes the extension could still use.
 - **Phone address in captures:** this phone appears as `100.64.0.1`, the capture tunnel's own address, not its Wi-Fi IP. `capture-meta.json` records both as `tunnelIP` and `deviceWiFiIP`.
 - **Wireshark TCP warnings:** inbound TCP sequence numbers and window sizes are approximate, so Wireshark can report retransmissions and uncaptured ACKs that did not happen on the network. The display filter `!tcp.analysis.flags` hides the flagged packets.
 - **Signposts:** each plain relay flow is an `OSSignposter` interval (`relayFlow`) in Instruments.
@@ -207,6 +207,8 @@ CA and leaf material is stored in the iOS Keychain under the shared access group
 | CA private key (`SecKey`)         | `kSecClassKey`                            |
 | Per-domain leaf private keys      | `kSecClassKey` (tag `mdns.leaf.<domain>`) |
 | Per-domain leaf certificates      | `kSecClassCertificate`                    |
+
+Every item uses `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`: the extension can mint leaves while the phone is locked, and the CA private key is not included in backups. The first launch of 2.0 moves an existing CA to that class in place; it never deletes the CA, and tries again at the next launch if a step fails.
 
 **Remove Certificate** in Settings asks for confirmation, then purges all CA items and disables inspection. It cannot remove the iOS profile, so an alert offers an Open Settings button (iOS opens the app's own Settings page); delete "mDNSShark CA" under Settings > General > VPN & Device Management yourself. Stopping the tunnel calls `LeafCertCache.purge()`, which deletes leaf items.
 

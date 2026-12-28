@@ -179,6 +179,8 @@ final class LeafCertCache {
             kSecPrivateKeyAttrs as String: [
                 kSecAttrIsPermanent as String:    true,
                 kSecAttrAccessGroup as String:    KeychainStore.accessGroup,
+                // Without this the key cannot be created or read while the phone is locked, and new hosts are dropped.
+                kSecAttrAccessible as String: KeychainStore.accessClass,
                 kSecAttrApplicationTag as String: tag
             ]
         ]
@@ -443,9 +445,10 @@ final class TLSSession {
 
     // Single choke point for every synthetic packet this session sends to
     // the device; see `onPacket`'s doc comment for why this exists.
+    // Recorded before it is sent, so the device's answer can never be recorded first (#23).
     private func sendToDevice(_ packet: Data) {
-        flow.writePackets([packet], withProtocols: [NSNumber(value: AF_INET)])
         onPacket?(packet, .inbound, true)
+        flow.writePackets([packet], withProtocols: [NSNumber(value: AF_INET)])
     }
 
     // MSS option advertised in our SYN-ACK: kind=2, len=4, value=1460 (0x05B4)
@@ -481,7 +484,7 @@ final class TLSSession {
             flags: 0x12, payload: Data(),
             options: Self.mssOption
         )
-        logger.debug("sendSYNACK to \(self.srcIP, privacy: .public):\(self.key.srcPort) for \(self.dstIP, privacy: .public):\(self.dstPort) seq=\(seq) ack=\(self.clientSeq) mss=1460")
+        logger.debug("sendSYNACK to \(self.srcIP, privacy: .private(mask: .hash)):\(self.key.srcPort) for \(self.dstIP, privacy: .private(mask: .hash)):\(self.dstPort) seq=\(seq) ack=\(self.clientSeq) mss=1460")
         sendToDevice(packet)
     }
 
@@ -524,7 +527,7 @@ final class TLSSession {
                 let delta = Int32(bitPattern: expected &- seq)
                 label = delta > 0 ? "DROP (retransmit, \(delta) bytes behind)" : "DROP (gap, \(-delta) bytes ahead)"
             }
-            logger.debug("[\(self.tag, privacy: .public)] +\(self.elapsedMs)ms \(label, privacy: .public) seq=\(seq) expected=\(expected) len=\(data.count) → ack=\(self.clientSeq)")
+            logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms \(label, privacy: .public) seq=\(seq) expected=\(expected) len=\(data.count) → ack=\(self.clientSeq)")
         }
         sendToDevice(ackPacket)
         seqLock.unlock()
@@ -543,12 +546,12 @@ final class TLSSession {
         // checksum fix didn't work, this never fires for this session.
         if !loggedFirstReceive {
             loggedFirstReceive = true
-            logger.debug("first device bytes received for \(self.srcIP, privacy: .public):\(self.key.srcPort) → \(self.dstIP, privacy: .public):\(self.dstPort) (\(data.count) bytes): handshake completed")
+            logger.debug("first device bytes received for \(self.srcIP, privacy: .private(mask: .hash)):\(self.key.srcPort) → \(self.dstIP, privacy: .private(mask: .hash)):\(self.dstPort) (\(data.count) bytes): handshake completed")
         }
         receiveCount += 1
         if receiveCount <= 6 {
             let head = data.prefix(6).map { String(format: "%02x", $0) }.joined(separator: " ")
-            logger.debug("[\(self.tag, privacy: .public)] +\(self.elapsedMs)ms device chunk #\(self.receiveCount): \(data.count) bytes head=\(head, privacy: .public) buffered=\(buffered) stage=\(self.stage, privacy: .public)")
+            logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms device chunk #\(self.receiveCount): \(data.count) bytes head=\(head, privacy: .public) buffered=\(buffered) stage=\(self.stage, privacy: .public)")
         }
     }
 
@@ -638,7 +641,7 @@ final class TLSSession {
         guard !alreadyClosed else { return }
         onClosed?()
 
-        logger.debug("[\(self.tag, privacy: .public)] +\(self.elapsedMs)ms close() at stage=\(self.stage, privacy: .public) chunksReceived=\(self.receiveCount) wroteToDevice=\(self.wroteFirstToDevice)")
+        logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms close() at stage=\(self.stage, privacy: .public) chunksReceived=\(self.receiveCount) wroteToDevice=\(self.wroteFirstToDevice)")
 
         // Tell the device we're done. Previously sent nothing here; on
         // device, that showed up as Safari's own ~30s connect timeout
@@ -716,7 +719,7 @@ final class TLSSession {
             // never saw it.
             if first, !wroteFirstToDevice {
                 wroteFirstToDevice = true
-                logger.debug("[\(self.tag, privacy: .public)] +\(self.elapsedMs)ms first write to device: \(data.count) bytes seq=\(self.serverSeq) ack=\(self.clientSeq)")
+                logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms first write to device: \(data.count) bytes seq=\(self.serverSeq) ack=\(self.clientSeq)")
             }
             first = false
             serverSeq = serverSeq &+ UInt32(truncatingIfNeeded: chunk.count)
@@ -749,7 +752,7 @@ final class TLSSession {
         // ClientHello). Note the session still proceeds with sni=dstIP, so a
         // cert gets minted for a bare IP and the upstream connect still runs.
         stage = "clientHelloWait"
-        logger.debug("[\(self.tag, privacy: .public)] +\(self.elapsedMs)ms ClientHello wait done: \(snapshot.count) bytes buffered, sni=\(parsedSNI ?? "<none, using dstIP>", privacy: .public), closedDuringWait=\(closedDuringWait)")
+        logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms ClientHello wait done: \(snapshot.count) bytes buffered, sni=\(parsedSNI ?? "<none, using dstIP>", privacy: .private(mask: .hash)), closedDuringWait=\(closedDuringWait)")
 
         let lowerHost = sni.lowercased()
         if SharedSettings.tlsBypassList.contains(where: {
@@ -757,7 +760,7 @@ final class TLSSession {
             return lowerHost == d || lowerHost.hasSuffix(".\(d)")
         }) {
             stage = "bypassed"
-            logger.debug("[\(self.tag, privacy: .public)] sni=\(sni, privacy: .public) is on the bypass list; relaying untouched")
+            logger.debug("[\(self.tag, privacy: .private(mask: .hash))] sni=\(sni, privacy: .private(mask: .hash)) is on the bypass list; relaying untouched")
             runPassthrough(sni: sni)
             return
         }
@@ -767,16 +770,16 @@ final class TLSSession {
         do {
             identity = try certCache.identity(for: sni)
         } catch {
-            logger.debug("[\(self.tag, privacy: .public)] +\(self.elapsedMs)ms DROP: leaf identity for \(sni, privacy: .public) failed: \(String(describing: error), privacy: .public)")
+            logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms DROP: leaf identity for \(sni, privacy: .private(mask: .hash)) failed: \(String(describing: error), privacy: .public)")
             dropSession("Leaf certificate for \(sni) failed: \(error.localizedDescription)")
             close(); return
         }
-        logger.debug("[\(self.tag, privacy: .public)] +\(self.elapsedMs)ms leaf identity ready for \(sni, privacy: .public)")
+        logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms leaf identity ready for \(sni, privacy: .private(mask: .hash))")
 
         // Build NWListener with the per-domain leaf identity
         let tlsOpts = NWProtocolTLS.Options()
         guard let secIdent = sec_identity_create(identity) else {
-            logger.debug("[\(self.tag, privacy: .public)] DROP: sec_identity_create returned nil")
+            logger.debug("[\(self.tag, privacy: .private(mask: .hash))] DROP: sec_identity_create returned nil")
             dropSession("sec_identity_create returned nil for \(sni)")
             close(); return
         }
@@ -812,7 +815,7 @@ final class TLSSession {
         stage = "listenerCreate"
         let lst: NWListener
         do { lst = try NWListener(using: listenerParams) } catch {
-            logger.debug("[\(self.tag, privacy: .public)] DROP: NWListener init threw: \(String(describing: error), privacy: .public)")
+            logger.debug("[\(self.tag, privacy: .private(mask: .hash))] DROP: NWListener init threw: \(String(describing: error), privacy: .public)")
             dropSession("NWListener init threw: \(error.localizedDescription)")
             close(); return
         }
@@ -826,17 +829,17 @@ final class TLSSession {
             switch state {
             case .ready:
                 listenerPort = lst.port?.rawValue ?? 0
-                self?.logger.debug("[\(self?.tag ?? "?", privacy: .public)] +\(self?.elapsedMs ?? -1)ms NWListener ready on 127.0.0.1:\(listenerPort)")
+                self?.logger.debug("[\(self?.tag ?? "?", privacy: .private(mask: .hash))] +\(self?.elapsedMs ?? -1)ms NWListener ready on 127.0.0.1:\(listenerPort)")
                 listenerSem.signal()
             case .failed(let err):
-                self?.logger.debug("[\(self?.tag ?? "?", privacy: .public)] NWListener FAILED: \(String(describing: err), privacy: .public)")
+                self?.logger.debug("[\(self?.tag ?? "?", privacy: .private(mask: .hash))] NWListener FAILED: \(String(describing: err), privacy: .public)")
                 listenerSem.signal()
             case .cancelled:
                 listenerSem.signal()
             case .waiting(let err):
                 // Never signals the semaphore; if this is the last line for
                 // a session, runSession's thread is parked on listenerSem.
-                self?.logger.debug("[\(self?.tag ?? "?", privacy: .public)] NWListener waiting (thread stays blocked): \(String(describing: err), privacy: .public)")
+                self?.logger.debug("[\(self?.tag ?? "?", privacy: .private(mask: .hash))] NWListener waiting (thread stays blocked): \(String(describing: err), privacy: .public)")
             default: break
             }
         }
@@ -857,13 +860,13 @@ final class TLSSession {
         // would then sit unacknowledged until its own connect timeout (seen
         // on-device: Safari gives up after ~30s with nothing from us).
         if listenerSem.wait(timeout: .now() + 5) == .timedOut {
-            logger.debug("[\(self.tag, privacy: .public)] +\(self.elapsedMs)ms DROP: NWListener never became ready within 5s (stuck in .waiting or never signaled)")
+            logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms DROP: NWListener never became ready within 5s (stuck in .waiting or never signaled)")
             dropSession("NWListener never became ready within 5s")
             close(); return
         }
 
         guard listenerPort > 0, !sessionClosed else {
-            logger.debug("[\(self.tag, privacy: .public)] DROP: listener not usable: port=\(listenerPort) sessionClosed=\(self.sessionClosed)")
+            logger.debug("[\(self.tag, privacy: .private(mask: .hash))] DROP: listener not usable: port=\(listenerPort) sessionClosed=\(self.sessionClosed)")
             dropSession("Listener not usable (port=\(listenerPort) sessionClosed=\(sessionClosed))")
             close(); return
         }
@@ -872,7 +875,7 @@ final class TLSSession {
         stage = "posixConnect"
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else {
-            logger.debug("[\(self.tag, privacy: .public)] DROP: socket() failed errno=\(errno)")
+            logger.debug("[\(self.tag, privacy: .private(mask: .hash))] DROP: socket() failed errno=\(errno)")
             dropSession("socket() failed errno=\(errno)")
             close(); return
         }
@@ -924,7 +927,7 @@ final class TLSSession {
 
         guard connectErrno == 0 else {
             let desc = String(cString: strerror(connectErrno))
-            logger.debug("[\(self.tag, privacy: .public)] +\(self.elapsedMs)ms DROP: connect(127.0.0.1:\(listenerPort)) failed errno=\(connectErrno) (\(desc, privacy: .public))")
+            logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms DROP: connect(127.0.0.1:\(listenerPort)) failed errno=\(connectErrno) (\(desc, privacy: .public))")
             Darwin.close(fd)
             dropSession("connect(127.0.0.1:\(listenerPort)) failed errno=\(connectErrno) (\(desc))")
             close(); return
@@ -937,17 +940,17 @@ final class TLSSession {
         // thread forever.
         stage = "acceptWait"
         if acceptSem.wait(timeout: .now() + 5) == .timedOut {
-            logger.debug("[\(self.tag, privacy: .public)] +\(self.elapsedMs)ms DROP: loopback accept never happened within 5s")
+            logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms DROP: loopback accept never happened within 5s")
             dropSession("Loopback accept never happened within 5s")
             close(); return
         }
         guard let tlsConn = acceptedConn, !sessionClosed else {
-            logger.debug("[\(self.tag, privacy: .public)] DROP: no accepted connection: accepted=\(acceptedConn != nil) sessionClosed=\(self.sessionClosed)")
+            logger.debug("[\(self.tag, privacy: .private(mask: .hash))] DROP: no accepted connection: accepted=\(acceptedConn != nil) sessionClosed=\(self.sessionClosed)")
             dropSession("No accepted loopback connection (accepted=\(acceptedConn != nil))")
             close(); return
         }
         deviceTLSConn = tlsConn
-        logger.debug("[\(self.tag, privacy: .public)] +\(self.elapsedMs)ms loopback bridge accepted")
+        logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms loopback bridge accepted")
 
         // Connect to the real upstream TLS server.
         //
@@ -988,7 +991,7 @@ final class TLSSession {
         let lowerSNI = parsedSNI?.lowercased()
         let isLocalSNI = lowerSNI.map { $0 == dstIP || $0.hasSuffix(".local") || !$0.contains(".") } ?? true
         if isPrivateDst && isLocalSNI {
-            logger.debug("[\(self.tag, privacy: .public)] upstream verification bypassed for private destination \(self.dstIP, privacy: .public)")
+            logger.debug("[\(self.tag, privacy: .private(mask: .hash))] upstream verification bypassed for private destination \(self.dstIP, privacy: .private(mask: .hash))")
             sec_protocol_options_set_verify_block(upstreamTLS.securityProtocolOptions, { _, _, complete in
                 complete(true)
             }, DispatchQueue.global())
@@ -1020,11 +1023,11 @@ final class TLSSession {
             }
             switch state {
             case .ready:
-                self?.logger.debug("[\(self?.tag ?? "?", privacy: .public)] +\(self?.elapsedMs ?? -1)ms upstream TLS to \(self?.dstIP ?? "?", privacy: .public) READY")
+                self?.logger.debug("[\(self?.tag ?? "?", privacy: .private(mask: .hash))] +\(self?.elapsedMs ?? -1)ms upstream TLS to \(self?.dstIP ?? "?", privacy: .private(mask: .hash)) READY")
                 upstreamSem.signal()
             case .failed(let err):
                 self?.lastBridgeFailure = "upstream failed: \(err)"
-                self?.logger.debug("[\(self?.tag ?? "?", privacy: .public)] +\(self?.elapsedMs ?? -1)ms upstream TLS to \(self?.dstIP ?? "?", privacy: .public) FAILED: \(String(describing: err), privacy: .public)")
+                self?.logger.debug("[\(self?.tag ?? "?", privacy: .private(mask: .hash))] +\(self?.elapsedMs ?? -1)ms upstream TLS to \(self?.dstIP ?? "?", privacy: .private(mask: .hash)) FAILED: \(String(describing: err), privacy: .public)")
                 upstreamSem.signal()
             case .waiting(.tls(let status)):
                 // A TLS-layer error (trust, protocol) is terminal in
@@ -1032,13 +1035,13 @@ final class TLSSession {
                 // certificate match), but it arrives as `.waiting`, not
                 // `.failed` (see above). Signal so the guard below reports
                 // the real reason at once instead of after the 10s wait.
-                self?.logger.debug("[\(self?.tag ?? "?", privacy: .public)] +\(self?.elapsedMs ?? -1)ms upstream TLS to \(self?.dstIP ?? "?", privacy: .public) waiting on TLS error (treated as failed): \(status)")
+                self?.logger.debug("[\(self?.tag ?? "?", privacy: .private(mask: .hash))] +\(self?.elapsedMs ?? -1)ms upstream TLS to \(self?.dstIP ?? "?", privacy: .private(mask: .hash)) waiting on TLS error (treated as failed): \(status)")
                 upstreamSem.signal()
             case .waiting(let err):
                 self?.lastBridgeFailure = "upstream waiting: \(err)"
-                self?.logger.debug("[\(self?.tag ?? "?", privacy: .public)] +\(self?.elapsedMs ?? -1)ms upstream TLS to \(self?.dstIP ?? "?", privacy: .public) waiting (thread stays blocked): \(String(describing: err), privacy: .public)")
+                self?.logger.debug("[\(self?.tag ?? "?", privacy: .private(mask: .hash))] +\(self?.elapsedMs ?? -1)ms upstream TLS to \(self?.dstIP ?? "?", privacy: .private(mask: .hash)) waiting (thread stays blocked): \(String(describing: err), privacy: .public)")
             case .cancelled:
-                self?.logger.debug("[\(self?.tag ?? "?", privacy: .public)] upstream cancelled")
+                self?.logger.debug("[\(self?.tag ?? "?", privacy: .private(mask: .hash))] upstream cancelled")
             default: break
             }
         }
@@ -1051,13 +1054,13 @@ final class TLSSession {
         if upstreamSem.wait(timeout: .now() + 10) == .timedOut {
             upstreamStateLock.lock(); let last = lastUpstreamState; upstreamStateLock.unlock()
             let closedExternally = sessionClosed
-            logger.debug("[\(self.tag, privacy: .public)] +\(self.elapsedMs)ms DROP: upstream never became ready within 10s (state=\(String(describing: upstreamConn.state), privacy: .public) last=\(last, privacy: .public) closedExternally=\(closedExternally))")
+            logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms DROP: upstream never became ready within 10s (state=\(String(describing: upstreamConn.state), privacy: .public) last=\(last, privacy: .public) closedExternally=\(closedExternally))")
             dropSession("Upstream to \(dstIP):\(dstPort) (sni \(sni)) never became ready within 10s (\(upstreamConn.state); last=\(last); closedExternally=\(closedExternally))")
             close(); return
         }
 
         guard case .ready = upstreamConn.state else {
-            logger.debug("[\(self.tag, privacy: .public)] DROP: upstream not ready (state=\(String(describing: upstreamConn.state), privacy: .public))")
+            logger.debug("[\(self.tag, privacy: .private(mask: .hash))] DROP: upstream not ready (state=\(String(describing: upstreamConn.state), privacy: .public))")
             dropSession("Upstream to \(dstIP):\(dstPort) (sni \(sni)) not ready (\(upstreamConn.state))")
             close(); return
         }
@@ -1073,21 +1076,21 @@ final class TLSSession {
             switch state {
             case .ready:
                 self?.stage = "bridged"
-                self?.logger.debug("[\(self?.tag ?? "?", privacy: .public)] +\(self?.elapsedMs ?? -1)ms device-facing TLS READY: device completed handshake with our leaf cert")
+                self?.logger.debug("[\(self?.tag ?? "?", privacy: .private(mask: .hash))] +\(self?.elapsedMs ?? -1)ms device-facing TLS READY: device completed handshake with our leaf cert")
             case .failed(let err):
                 self?.lastBridgeFailure = "device-facing TLS failed: \(err)"
-                self?.logger.debug("[\(self?.tag ?? "?", privacy: .public)] +\(self?.elapsedMs ?? -1)ms device-facing TLS FAILED: \(String(describing: err), privacy: .public)")
+                self?.logger.debug("[\(self?.tag ?? "?", privacy: .private(mask: .hash))] +\(self?.elapsedMs ?? -1)ms device-facing TLS FAILED: \(String(describing: err), privacy: .public)")
             case .waiting(let err):
                 self?.lastBridgeFailure = "device-facing TLS waiting: \(err)"
-                self?.logger.debug("[\(self?.tag ?? "?", privacy: .public)] device-facing TLS waiting: \(String(describing: err), privacy: .public)")
+                self?.logger.debug("[\(self?.tag ?? "?", privacy: .private(mask: .hash))] device-facing TLS waiting: \(String(describing: err), privacy: .public)")
             case .cancelled:
-                self?.logger.debug("[\(self?.tag ?? "?", privacy: .public)] device-facing TLS cancelled")
+                self?.logger.debug("[\(self?.tag ?? "?", privacy: .private(mask: .hash))] device-facing TLS cancelled")
             default: break
             }
         }
         tlsConn.start(queue: .global())
         condition.lock(); let queuedForTLS = inboundBuffer.count; condition.unlock()
-        logger.debug("[\(self.tag, privacy: .public)] +\(self.elapsedMs)ms bridge threads starting; \(queuedForTLS) device bytes queued for the TLS server")
+        logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms bridge threads starting; \(queuedForTLS) device bytes queued for the TLS server")
 
         // Thread A: drain inboundBuffer → POSIX fd (device bytes → NWListener TLS input)
         Thread.detachNewThread { self.deviceToProxy(fd: fd) }
@@ -1117,7 +1120,7 @@ final class TLSSession {
             switch state {
             case .ready, .failed: readySem.signal()
             case .waiting(let err):
-                self?.logger.debug("[\(self?.tag ?? "?", privacy: .public)] passthrough upstream waiting: \(String(describing: err), privacy: .public)")
+                self?.logger.debug("[\(self?.tag ?? "?", privacy: .private(mask: .hash))] passthrough upstream waiting: \(String(describing: err), privacy: .public)")
             default: break
             }
         }
@@ -1131,7 +1134,7 @@ final class TLSSession {
             close(); return
         }
         stage = "passthrough"
-        logger.debug("[\(self.tag, privacy: .public)] +\(self.elapsedMs)ms passthrough upstream READY")
+        logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms passthrough upstream READY")
 
         Thread.detachNewThread { self.devicePassthroughLoop(to: conn) }
         passthroughReceive(from: conn)
@@ -1218,14 +1221,14 @@ final class TLSSession {
             if let data, !data.isEmpty {
                 if self.stage != "decrypting" {
                     self.stage = "decrypting"
-                    self.logger.debug("[\(self.tag, privacy: .public)] +\(self.elapsedMs)ms first decrypted request bytes from device: \(data.count) bytes for \(sni, privacy: .public)")
+                    self.logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms first decrypted request bytes from device: \(data.count) bytes for \(sni, privacy: .private(mask: .hash))")
                 } else {
-                    self.logger.debug("[\(self.tag, privacy: .public)] +\(self.elapsedMs)ms decrypted request chunk from device: \(data.count) bytes for \(sni, privacy: .public)")
+                    self.logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms decrypted request chunk from device: \(data.count) bytes for \(sni, privacy: .private(mask: .hash))")
                 }
                 onDecryptedRequest(data, sni)
                 upstream.send(content: data, completion: .contentProcessed { [weak self] sendError in
                     if let sendError {
-                        self?.logger.debug("[\(self?.tag ?? "?", privacy: .public)] upstream.send failed: \(String(describing: sendError), privacy: .public)")
+                        self?.logger.debug("[\(self?.tag ?? "?", privacy: .private(mask: .hash))] upstream.send failed: \(String(describing: sendError), privacy: .public)")
                     }
                 })
             }
@@ -1233,7 +1236,7 @@ final class TLSSession {
                 self.receiveFromTLS(tlsConn: tlsConn, sni: sni, upstream: upstream,
                                     onDecryptedRequest: onDecryptedRequest)
             } else {
-                self.logger.debug("[\(self.tag, privacy: .public)] +\(self.elapsedMs)ms device-facing TLS receive ended: isDone=\(isDone) error=\(String(describing: error), privacy: .public)")
+                self.logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms device-facing TLS receive ended: isDone=\(isDone) error=\(String(describing: error), privacy: .public)")
                 self.recordBridgeEnd(side: "Device-facing TLS for \(sni)", isDone: isDone, error: error, state: tlsConn.state)
                 // The drain's cancel() completes this receive before proxyToDevice has read the last records, so that thread owns the close.
                 if !self.drainingToDevice { self.close() }
@@ -1248,20 +1251,20 @@ final class TLSSession {
             if let data, !data.isEmpty {
                 if !self.upstreamRespondedWithData {
                     self.upstreamRespondedWithData = true
-                    self.logger.debug("[\(self.tag, privacy: .public)] +\(self.elapsedMs)ms first response bytes from upstream \(self.dstIP, privacy: .public):\(self.dstPort): \(data.count) bytes")
+                    self.logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms first response bytes from upstream \(self.dstIP, privacy: .private(mask: .hash)):\(self.dstPort): \(data.count) bytes")
                 } else {
-                    self.logger.debug("[\(self.tag, privacy: .public)] +\(self.elapsedMs)ms response chunk from upstream: \(data.count) bytes")
+                    self.logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms response chunk from upstream: \(data.count) bytes")
                 }
                 tlsConn.send(content: data, completion: .contentProcessed { [weak self] sendError in
                     if let sendError {
-                        self?.logger.debug("[\(self?.tag ?? "?", privacy: .public)] tlsConn.send (to device) failed: \(String(describing: sendError), privacy: .public)")
+                        self?.logger.debug("[\(self?.tag ?? "?", privacy: .private(mask: .hash))] tlsConn.send (to device) failed: \(String(describing: sendError), privacy: .public)")
                     }
                 })
             }
             if !isDone && !self.sessionClosed {
                 self.receiveFromUpstream(upstream: upstream, tlsConn: tlsConn)
             } else {
-                self.logger.debug("[\(self.tag, privacy: .public)] +\(self.elapsedMs)ms upstream receive ended: isDone=\(isDone) error=\(String(describing: error), privacy: .public)")
+                self.logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms upstream receive ended: isDone=\(isDone) error=\(String(describing: error), privacy: .public)")
                 self.recordBridgeEnd(side: "Upstream TLS to \(self.dstIP):\(self.dstPort)", isDone: isDone, error: error, state: upstream.state)
                 if error == nil && self.upstreamRespondedWithData && !self.sessionClosed {
                     // finalMessage alone puts nothing on the wire over TLS, so cancel() in its completion, which runs after every queued response send, emits close_notify and the loopback FIN.
@@ -1271,7 +1274,7 @@ final class TLSSession {
                     })
                     DispatchQueue.global().asyncAfter(deadline: .now() + 5) { [weak self] in
                         guard let self, !self.sessionClosed else { return }
-                        self.logger.debug("[\(self.tag, privacy: .public)] +\(self.elapsedMs)ms drain to device not finished within 5s, closing")
+                        self.logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms drain to device not finished within 5s, closing")
                         self.close()
                     }
                 } else {

@@ -22,7 +22,7 @@ final class PCAPWriter {
     func startCapture() throws {
         try queue.sync {
             captureStartTime = Date()
-            guard FileManager.default.createFile(atPath: fileURL.path, contents: nil) else {
+            guard CaptureFileProtection.create(at: fileURL) else {
                 throw CocoaError(.fileWriteUnknown)
             }
             fileHandle = try FileHandle(forWritingTo: fileURL)

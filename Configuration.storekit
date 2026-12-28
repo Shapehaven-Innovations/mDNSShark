@@ -3,7 +3,7 @@
   "nonRenewingSubscriptions": [],
   "products": [
     {
-      "displayPrice": "29.99",
+      "displayPrice": "39.99",
       "familyShareable": false,
       "internalID": "07182930-7777-4081-A293-041526374859",
       "localizations": [
@@ -37,14 +37,14 @@
         {
           "adHocOffers": [],
           "codeOffers": [],
-          "displayPrice": "14.99",
+          "displayPrice": "19.99",
           "familyShareable": false,
           "groupNumber": 1,
           "internalID": "E5F60718-5555-4E6F-8071-829304152637",
           "introductoryOffer": {
             "internalID": "F6071829-6666-4F70-9182-930415263748",
             "paymentMode": "free",
-            "subscriptionPeriod": "P3D"
+            "subscriptionPeriod": "P1W"
           },
           "localizations": [
             {
@@ -62,7 +62,7 @@
         {
           "adHocOffers": [],
           "codeOffers": [],
-          "displayPrice": "1.99",
+          "displayPrice": "2.99",
           "familyShareable": false,
           "groupNumber": 2,
           "internalID": "C3D4E5F6-3333-4C4D-AE5F-607182930415",

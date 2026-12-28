@@ -16,6 +16,8 @@ enum Severity: Int, Comparable, Codable {
 
 enum FindingSource: String, Codable {
     case portRule = "Port", bonjourRule = "Bonjour", vendorAdvisory = "Vendor"
+    /// The iPhone or iPad running the app, never a scanned device.
+    case thisPhone = "This device"
 }
 
 /// One CVE inside a `CVETier` - enough to show a title and link out to its

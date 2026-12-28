@@ -81,6 +81,7 @@ struct PaywallView: View {
             .padding(12)
         }
         .presentationDragIndicator(.visible)
+        .onAppear { ReviewAskGuard.shared.notePaywallShown() }
         // The launch-time fetch can fail (offline, sandbox); retry so prices are never missing.
         .task { await reload(reportErrors: false) }
         // Close once a purchase lands. A current subscriber already has access, so
@@ -111,7 +112,7 @@ struct PaywallView: View {
 
     private var features: some View {
         VStack(alignment: .leading, spacing: 8) {
-            feature("Read HTTPS requests and responses")
+            feature("Read the HTTPS requests your apps send")
             feature("Works with your own trusted CA certificate")
             feature("Pay monthly, yearly, or once")
         }
