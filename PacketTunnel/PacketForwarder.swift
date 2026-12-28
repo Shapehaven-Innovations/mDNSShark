@@ -15,7 +15,7 @@ final class PacketForwarder {
     /// Called before `flow.writePackets` at every send site: the device's answer is recorded on another thread, so sending first could put it ahead of the packet it answers (#23).
     private let onPacket: PacketHandler
     private var sessions: [SessionKey: ActiveSession] = [:]
-    private let queue = DispatchQueue(label: "com.mDNSShark.forwarder")
+    private let queue = DispatchQueue(label: "com.mDNSShark.forwarder", autoreleaseFrequency: .workItem)
     private var cleanupTimer: DispatchSourceTimer?
     private var running = false
     private var tlsInterceptor: TLSInterceptor?
