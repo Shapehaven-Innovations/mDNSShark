@@ -401,7 +401,7 @@ final class PacketForwarder {
                         // SYN-ACK for a connection the device never asked
                         // for.
                         self.closeTCPSession(session, key: key, srcIP: srcIP, srcPort: srcPort,
-                                              sendReset: session.handshakeCompleted)
+                                              sendReset: session.handshakeCompleted, replaced: true)
                         if self.dstPort443Intercepted(key: key, srcIP: srcIP, bytes: bytes, ipPacket: ipPacket) { return }
                         self.createTCPSession(key: key, srcIP: srcIP, srcPort: srcPort, clientISN: tcpSeq, synWindow: tcpWindow)
                         return
@@ -735,8 +735,8 @@ final class PacketForwarder {
     /// sends its own FIN, and that FIN's sequence number still needs to be
     /// acked even though this call's own final packet is unconditional.
     private func closeTCPSession(_ session: ActiveSession, key: SessionKey, srcIP: String, srcPort: UInt16,
-                                  deviceFINSeq: UInt32? = nil, sendReset: Bool = false, notifyDevice: Bool = true,
-                                  relayError: NWError? = nil) {
+                                 deviceFINSeq: UInt32? = nil, sendReset: Bool = false, notifyDevice: Bool = true,
+                                 relayError: NWError? = nil, replaced: Bool = false) {
         guard sessions[key] === session, !session.torndown else { return }
         session.torndown = true
         endSignpostIfNoReply(session)
@@ -788,7 +788,11 @@ final class PacketForwarder {
             session.clientSeq = deviceFINSeq &+ 1
             sendControlPacket(session: session, key: key, srcIP: srcIP, srcPort: srcPort, flags: 0x10)
         }
-        if sendReset {
+        if sendReset, !replaced, let window = session.sendWindow, !window.isDrained {
+            // The server sent these bytes before it reset, so the RST follows them. Until then the device's own data gets no answer.
+            window.enqueueReset()
+            pump(session, key: key)
+        } else if sendReset {
             sendControlPacket(session: session, key: key, srcIP: srcIP, srcPort: srcPort, flags: 0x04)
             session.endSending()
         } else {
@@ -826,7 +830,7 @@ final class PacketForwarder {
                 )
             }, for: session)
         }
-        if window.gaveUp {
+        if window.mustReset {
             sendControlPacket(session: session, key: key, srcIP: session.srcIP, srcPort: session.srcPort, flags: 0x04)
             removeSessionIfCurrent(key: key, session: session)
         } else if let deadline = window.nextDeadline {
@@ -866,7 +870,9 @@ final class PacketForwarder {
             // this guard): without it, a data segment could be sent to the
             // device after our FIN, at the FIN's own sequence number, which
             // a real TCP stack answers with RST.
-            guard let self, self.running, self.sessions[key] === session, !session.torndown else { return }
+            // The exception is a session draining before its RST: a failed connection can still hand over its last read.
+            guard let self, self.running, self.sessions[key] === session,
+                  !session.torndown || session.sendWindow?.resetQueued == true else { return }
             if let payload = content, !payload.isEmpty, session.handshakeCompleted {
                 self.writeToDevice(payload, session: session, key: key, srcIP: srcIP, srcPort: srcPort)
             }

@@ -17,17 +17,19 @@ struct RelayPacingTests {
         #expect(!gate.accepts(1))
     }
 
-    @Test func reopenedWindowIsAnnouncedOnce() {
+    @Test func closedWindowIsAnnouncedOnceASegmentFits() {
         var gate = UpstreamSendGate()
         gate.began(UpstreamSendGate.limit)
         #expect(gate.advertise() == 0)
-        let early = gate.finished(32_767)
+        let early = gate.finished(1459)
         #expect(!early)
         let reopened = gate.finished(1)
         #expect(reopened)
-        #expect(gate.advertise() == 32_768)
+        #expect(gate.advertise() == 1460)
         let next = gate.finished(1460)
         #expect(!next)
+        let grown = gate.finished(32_768 - 1460)
+        #expect(grown)
     }
 
     @Test func fullWindowNeedsNoAnnouncement() {

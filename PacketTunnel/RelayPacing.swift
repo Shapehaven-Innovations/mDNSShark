@@ -8,6 +8,9 @@ struct UpstreamSendGate {
     /// Growth worth telling the device about, half of the largest window.
     static let updateStep = 32_768
 
+    /// The smallest window worth opening again, one full segment.
+    static let segment = 1460
+
     private(set) var unfinished = 0
     private var lastAdvertised = Int(UInt16.max)
 
@@ -20,6 +23,7 @@ struct UpstreamSendGate {
     /// True when the device should get an ACK now, because it may be waiting on a window that has since reopened.
     mutating func finished(_ count: Int) -> Bool {
         unfinished -= count
+        if lastAdvertised < Self.segment { return space >= Self.segment }
         return space - lastAdvertised >= Self.updateStep
     }
 

@@ -194,6 +194,34 @@ struct TCPSendWindowTests {
         #expect(w.isDrained)
     }
 
+    @Test func resetWaitsForTheLastByte() {
+        let budget = SendBudget()
+        let w = window(1000, budget: budget)
+        w.enqueue(bytes(1500))
+        _ = w.segmentsToSend(now: 0)
+        w.enqueueReset()
+        #expect(!w.mustReset)
+        #expect(w.nextDeadline == 1)
+        w.acknowledge(ack: start + 1000, window: 1000, now: 0.1)
+        #expect(w.segmentsToSend(now: 0.1).map(\.payload.count) == [500])
+        #expect(!w.mustReset)
+        w.acknowledge(ack: start + 1500, window: 1000, now: 0.2)
+        #expect(w.segmentsToSend(now: 0.2).isEmpty)
+        #expect(w.mustReset)
+        #expect(w.controlSequence == start + 1500)
+        #expect(budget.used == 0)
+    }
+
+    @Test func giveUpResetsWithoutWaitingForData() {
+        let w = window(1000)
+        w.enqueue(bytes(1500))
+        _ = w.segmentsToSend(now: 0)
+        w.enqueueReset()
+        while let deadline = w.nextDeadline { _ = w.retransmissions(now: deadline) }
+        #expect(w.mustReset)
+        #expect(w.controlSequence == start)
+    }
+
     @Test func wrapsAroundSequenceSpace() {
         let w = window(65_535, seq: 0xFFFF_FF00)
         w.enqueue(bytes(3000))

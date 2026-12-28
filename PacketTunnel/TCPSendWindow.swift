@@ -19,7 +19,7 @@ final class SendBudget {
 /// The send side of one device-facing TCP connection: stays inside the device's window, holds bytes until they are
 /// acknowledged and says what to resend. Not thread-safe. A class so that dropping it always returns its budget.
 ///
-/// After every change call `retransmissions(now:)`, then `segmentsToSend(now:)`, then look at `gaveUp` and `nextDeadline`.
+/// After every change call `retransmissions(now:)`, then `segmentsToSend(now:)`, then look at `mustReset` and `nextDeadline`.
 /// `now` is a monotonic time in seconds, such as `ProcessInfo.systemUptime`.
 final class TCPSendWindow {
     struct Segment: Equatable {
@@ -39,9 +39,10 @@ final class TCPSendWindow {
     private(set) var sndUna: UInt32
     private(set) var sndNxt: UInt32
     private(set) var peerWindow: Int
-    /// The device stopped answering: reset the connection with `controlSequence` and drop this object.
+    /// The device stopped answering.
     private(set) var gaveUp = false
     private(set) var retries = 0
+    private(set) var resetQueued = false
 
     private let mss: Int
     private let maxPending: Int
@@ -79,6 +80,9 @@ final class TCPSendWindow {
     var canAccept: Bool { pendingBytes == 0 || (pendingBytes < maxPending && budget.hasRoom) }
     var isDrained: Bool { pendingBytes == 0 && (fin == .none || fin == .acknowledged) }
 
+    /// The connection is over: send a RST at `controlSequence`, then drop this object.
+    var mustReset: Bool { gaveUp || (resetQueued && isDrained) }
+
     /// Sequence number for a segment without payload (ACK or RST). The device drops one outside its window, so this
     /// stops at the window's edge, and at the last acknowledged byte after giving up.
     var controlSequence: UInt32 { gaveUp ? sndUna : sndUna &+ UInt32(min(inFlightBytes, peerWindow)) }
@@ -95,6 +99,9 @@ final class TCPSendWindow {
     func enqueueFIN() {
         if fin == .none { fin = .queued }
     }
+
+    /// Ends the connection with a RST instead of a FIN, once the device has every byte held.
+    func enqueueReset() { resetQueued = true }
 
     /// New segments that fit the device's window; the FIN only after all data.
     func segmentsToSend(now: TimeInterval) -> [Segment] {
