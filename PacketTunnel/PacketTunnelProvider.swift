@@ -16,6 +16,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     private var stopped = false            // lifecycleQueue only
     /// What startMDNSListener wrote this session; nil when stopTunnel ran before startup reached it (lifecycleQueue only).
     private var mdnsListenerStatusThisSession: String?
+    /// Bytes this process could still use at start; written to capture-meta.json (lifecycleQueue only).
+    private var availableMemoryAtStart = 0
     private let runningLock = OSAllocatedUnfairLock(initialState: false)   // read on the NE queue in readLoop
     private let logger = Logger(subsystem: "com.mDNSShark.PacketTunnel", category: "routing")
 
@@ -60,7 +62,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             } else {
                 lanRouteStatus = "not added (no running interface with a routable IPv4 address and netmask)"
             }
-            logger.debug("startTunnel: includeAllNetworksInCapture=true, lanIPv4=\(self.lanInterfaceIPv4, privacy: .private), lanRoute=\(self.lanRouteStatus, privacy: .public)")
+            logger.debug("startTunnel: includeAllNetworksInCapture=true, lanIPv4=\(self.lanInterfaceIPv4, privacy: .private), lanRoute=\(self.lanRouteStatus, privacy: .private(mask: .hash))")
         }
         ipv4.includedRoutes = includedRoutes
         settings.ipv4Settings = ipv4
@@ -81,6 +83,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
 
     /// Runs on lifecycleQueue once the network settings are applied and stopTunnel has not run.
     private func runStart(completionHandler: @escaping (Error?) -> Void) {
+        availableMemoryAtStart = os_proc_available_memory()
+        logger.info("available memory at start: \(self.availableMemoryAtStart) bytes")
         runningLock.withLock { $0 = true }
 
         // Clear previous session log and open a persistent write handle
@@ -95,7 +99,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             pcapReady = false
         }
         // Written even when the pcap failed, so the previous session's metadata never survives a new start.
-        writeMeta(CaptureFileProtection.provisionalMeta(start: Date()))
+        writeMeta(CaptureFileProtection.provisionalMeta(start: Date(), availableMemory: availableMemoryAtStart))
 
         let fwd = PacketForwarder(
             flow: packetFlow,
@@ -193,6 +197,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
                 meta["disclaimer"] = disclaimer + " " + MDNSListenerMeta.disclaimerSentence
             }
             meta["state"] = "complete"
+            meta["availableMemoryAtStart"] = self.availableMemoryAtStart
+            meta["availableMemoryAtStop"] = os_proc_available_memory()
             self.writeMeta(meta)
             completionHandler()
         }

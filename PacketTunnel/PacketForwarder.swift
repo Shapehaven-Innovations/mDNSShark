@@ -288,7 +288,7 @@ final class PacketForwarder {
                     // received the SYN-ACK (so checksums passed) but rejected
                     // it (bad ack number, or no listening socket anymore).
                     // RST/FIN minutes later = the device's own timer gave up.
-                    self.logger.debug("[\(flowTag, privacy: .public)] device sent \(isRST ? "RST" : "FIN", privacy: .public) flags=0x\(String(tcpFlags, radix: 16), privacy: .public) seq=\(tcpSeq) ack=\(tcpAck) payload=\(payload.count); closing intercept session")
+                    self.logger.debug("[\(flowTag, privacy: .private(mask: .hash))] device sent \(isRST ? "RST" : "FIN", privacy: .public) flags=0x\(String(tcpFlags, radix: 16), privacy: .public) seq=\(tcpSeq) ack=\(tcpAck) payload=\(payload.count); closing intercept session")
                     interceptor.closeSession(for: key, deviceFINSeq: finSeqActuallyReached ? finSeq : nil)
                 } else if isSYN {
                     // A repeated SYN on a key that already has a session means
@@ -298,7 +298,7 @@ final class PacketForwarder {
                     // only logged, never retried, so a rejected SYN-ACK left
                     // the flow permanently wedged even after fixes (checksum,
                     // MSS) that would have made a retry succeed.
-                    self.logger.debug("[\(flowTag, privacy: .public)] device RETRANSMITTED SYN (isn=\(tcpSeq)); resending SYN-ACK")
+                    self.logger.debug("[\(flowTag, privacy: .private(mask: .hash))] device RETRANSMITTED SYN (isn=\(tcpSeq)); resending SYN-ACK")
                     interceptor.resendSYNACK(for: key)
                 } else if !payload.isEmpty {
                     interceptor.deliver(payload, seq: tcpSeq, for: key)
@@ -308,7 +308,7 @@ final class PacketForwarder {
                     // never sends a ClientHello. Later ones show how far the
                     // device has acknowledged our data (compare `ack` against
                     // the seq in TLSSession's "first write to device" line).
-                    self.logger.debug("[\(flowTag, privacy: .public)] device pure ACK flags=0x\(String(tcpFlags, radix: 16), privacy: .public) seq=\(tcpSeq) ack=\(tcpAck)")
+                    self.logger.debug("[\(flowTag, privacy: .private(mask: .hash))] device pure ACK flags=0x\(String(tcpFlags, radix: 16), privacy: .public) seq=\(tcpSeq) ack=\(tcpAck)")
                 }
                 return
             }
@@ -401,7 +401,7 @@ final class PacketForwarder {
                     // completeHandshake sends the real SYN-ACK once .ready
                     // actually happens.
                     if session.handshakeCompleted, let synAckSeq = session.synAckSeq {
-                        self.logger.debug("[\(srcIP, privacy: .public):\(srcPort)→\(dstIP, privacy: .public):\(dstPort)] device RETRANSMITTED SYN; resending SYN-ACK")
+                        self.logger.debug("[\(srcIP, privacy: .private(mask: .hash)):\(srcPort)→\(dstIP, privacy: .private(mask: .hash)):\(dstPort)] device RETRANSMITTED SYN; resending SYN-ACK")
                         self.sendSYNACK(session: session, key: key, srcIP: srcIP, srcPort: srcPort,
                                          seq: synAckSeq, ack: session.clientSeq)
                     }
@@ -466,14 +466,14 @@ final class PacketForwarder {
                                         bytes: [UInt8], ipPacket: Data) -> Bool {
         guard key.dstPort == 443, let interceptor = tlsInterceptor else { return false }
         if isHostBypassed(dstIP: key.dstIP) {
-            logger.debug("[\(srcIP, privacy: .public):\(key.srcPort)→\(key.dstIP, privacy: .public):443] not intercepting: dnsCache says \(self.dnsCache[key.dstIP] ?? "?", privacy: .public) is bypassed")
+            logger.debug("[\(srcIP, privacy: .private(mask: .hash)):\(key.srcPort)→\(key.dstIP, privacy: .private(mask: .hash)):443] not intercepting: dnsCache says \(self.dnsCache[key.dstIP] ?? "?", privacy: .private(mask: .hash)) is bypassed")
             return false
         }
         // Extract client ISN from the SYN packet (sequence number field in TCP header)
         let ihl = Int(bytes[0] & 0x0F) * 4
         let clientISN = UInt32(bytes[ihl+4]) << 24 | UInt32(bytes[ihl+5]) << 16
                       | UInt32(bytes[ihl+6]) << 8  | UInt32(bytes[ihl+7])
-        logger.debug("[\(srcIP, privacy: .public):\(key.srcPort)→\(key.dstIP, privacy: .public):443] intercepting SYN isn=\(clientISN) dnsCache=\(self.dnsCache[key.dstIP] ?? "<no DNS seen for this IP>", privacy: .public)")
+        logger.debug("[\(srcIP, privacy: .private(mask: .hash)):\(key.srcPort)→\(key.dstIP, privacy: .private(mask: .hash)):443] intercepting SYN isn=\(clientISN) dnsCache=\(self.dnsCache[key.dstIP] ?? "<no DNS seen for this IP>", privacy: .private(mask: .hash))")
         interceptor.openSession(
             key: key, srcIP: srcIP, dstIP: key.dstIP,
             clientISN: clientISN, flow: flow,
@@ -507,7 +507,7 @@ final class PacketForwarder {
                 // attempt is over, so close now and let closeTCPSession decide
                 // whether the device is told with an RST.
                 guard self.sessions[key] === session else { return }
-                self.logger.debug("[\(srcIP, privacy: .public):\(srcPort)→\(key.dstIP, privacy: .public):\(key.dstPort)] relay connection \(String(describing: state), privacy: .public); closing")
+                self.logger.debug("[\(srcIP, privacy: .private(mask: .hash)):\(srcPort)→\(key.dstIP, privacy: .private(mask: .hash)):\(key.dstPort)] relay connection \(String(describing: state), privacy: .public); closing")
                 self.closeTCPSession(session, key: key, srcIP: srcIP, srcPort: srcPort, sendReset: true, relayError: error)
             case .cancelled:
                 // Defensive: NWConnection.cancelled should only ever follow
@@ -556,7 +556,7 @@ final class PacketForwarder {
         )
         flow.writePackets([packet], withProtocols: [NSNumber(value: AF_INET)])
         onPacket(packet, .inbound, true)
-        logger.debug("[\(srcIP, privacy: .public):\(srcPort)→\(key.dstIP, privacy: .public):\(key.dstPort)] sendSYNACK seq=\(seq) ack=\(ack) mss=1460")
+        logger.debug("[\(srcIP, privacy: .private(mask: .hash)):\(srcPort)→\(key.dstIP, privacy: .private(mask: .hash)):\(key.dstPort)] sendSYNACK seq=\(seq) ack=\(ack) mss=1460")
     }
 
     /// A control packet (pure ACK, FIN+ACK, or RST) sent using the session's
@@ -632,7 +632,7 @@ final class PacketForwarder {
             let isRetransmit = diff != 0 && diff < 0x8000_0000
             let magnitude = isRetransmit ? diff : (UInt32(0) &- diff)
             let label = isRetransmit ? "retransmit, \(magnitude) bytes behind" : "gap, \(magnitude) bytes ahead"
-            logger.debug("[\(srcIP, privacy: .public):\(srcPort)→\(key.dstIP, privacy: .public):\(key.dstPort)] DROP (\(label, privacy: .public)) seq=\(tcpSeq) expected=\(expected) len=\(payload.count)")
+            logger.debug("[\(srcIP, privacy: .private(mask: .hash)):\(srcPort)→\(key.dstIP, privacy: .private(mask: .hash)):\(key.dstPort)] DROP (\(label, privacy: .public)) seq=\(tcpSeq) expected=\(expected) len=\(payload.count)")
         }
         sendControlPacket(session: session, key: key, srcIP: srcIP, srcPort: srcPort, flags: 0x10)
     }

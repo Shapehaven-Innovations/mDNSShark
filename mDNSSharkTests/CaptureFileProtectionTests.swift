@@ -51,10 +51,16 @@ struct CaptureFileProtectionTests {
 
     @Test func provisionalMetaMarksARunningCapture() throws {
         let start = Date(timeIntervalSince1970: 1_800_000_000)
-        let data = try JSONSerialization.data(withJSONObject: CaptureFileProtection.provisionalMeta(start: start))
+        let data = try JSONSerialization.data(withJSONObject: CaptureFileProtection.provisionalMeta(start: start, availableMemory: 1_000))
         let meta = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(meta["state"] as? String == "running")
         #expect(meta["captureStart"] as? String == "2027-01-15T08:00:00Z")
         #expect(meta["totalPackets"] as? Int == 0)
+    }
+
+    @Test func startMetaCarriesAvailableMemory() {
+        let start = Date()
+        #expect(CaptureFileProtection.provisionalMeta(start: start, availableMemory: 52_428_800)["availableMemoryAtStart"] as? Int == 52_428_800)
+        #expect(CaptureFileProtection.provisionalMeta(start: start, availableMemory: 0)["availableMemoryAtStart"] as? Int == 0)
     }
 }

@@ -45,6 +45,19 @@ struct PacketParserTests {
         #expect(packet.info == "Multicast DNS [reconstructed]")
     }
 
+    @Test func hexDumpIsCappedAtFourKilobytes() {
+        let big = PacketParser.parse(Data(repeating: 0xab, count: 70_000), frameNumber: 1, direction: .inbound, isReconstructed: false)
+        let lines = big.hexDump.split(separator: "\n")
+        #expect(big.length == 70_000)
+        #expect(lines.count == 2)
+        #expect(lines.first?.split(separator: " ").count == 4_096)
+        #expect(lines.last == "… 65,904 more bytes")
+
+        let small = PacketParser.parse(Data(repeating: 0xab, count: 100), frameNumber: 1, direction: .inbound, isReconstructed: false)
+        #expect(small.hexDump == Array(repeating: "ab", count: 100).joined(separator: " "))
+        #expect(!PacketParser.hexDump(Data(repeating: 0, count: 4_096)).contains("more bytes"))
+    }
+
     @Test func nonIPBufferIsOther() {
         let packet = PacketParser.parse(Data(repeating: 0x00, count: 20), frameNumber: 1, direction: .outbound, isReconstructed: false)
         #expect(packet.protocolName == "Other")

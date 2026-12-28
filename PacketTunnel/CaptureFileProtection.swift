@@ -28,7 +28,9 @@ enum CaptureFileProtection {
     }
 
     /// Written at tunnel start so a killed extension never leaves the previous session's metadata beside a new pcap (#36).
-    static func provisionalMeta(start: Date) -> [String: Any] {
-        ["state": "running", "captureStart": ISO8601DateFormatter().string(from: start), "totalPackets": 0]
+    /// A memory reading of 0 is kept: it is what iOS returns when it has no limit to report.
+    static func provisionalMeta(start: Date, availableMemory: Int) -> [String: Any] {
+        ["state": "running", "captureStart": ISO8601DateFormatter().string(from: start), "totalPackets": 0,
+         "availableMemoryAtStart": availableMemory]
     }
 }
