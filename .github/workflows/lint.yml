@@ -14,3 +14,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: SwiftLint (new violations fail; existing ones are in the baseline)
         run: swiftlint lint --strict --baseline .swiftlint.baseline.json
+
+  http-exchange-tests:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: HTTPExchange package tests
+        run: swift test --package-path Packages/HTTPExchange
