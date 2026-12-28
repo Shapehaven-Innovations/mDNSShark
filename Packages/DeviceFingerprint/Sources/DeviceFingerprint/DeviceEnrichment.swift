@@ -1,6 +1,6 @@
 /// Where a piece of enrichment data came from; used only to order precedence
 /// when two sources disagree. Never shown to the user directly.
-public enum EnrichmentSource: Int, Comparable {
+public enum EnrichmentSource: Int, Comparable, Codable, Sendable {
     case ubiquitiDiscovery   // ground truth: the device told us
     case asusDiscovery       // ground truth: the device told us (ASUS infosvr)
     case jnapHnapDiscovery   // ground truth: the device told us (Linksys JNAP / HNAP)
@@ -47,11 +47,15 @@ public struct DeviceEnrichment {
     public let source: EnrichmentSource
     /// For a web port that answered with a redirect, the `Location` it sent, as received.
     public let httpRedirectByPort: [Int: String]
+    /// Values received from the device, for display only.
+    public let facts: [DeviceFact]
+    public let certificatesByPort: [Int: TLSCertificateSummary]
 
     public init(mac: String?, manufacturer: String?, inferredOS: String?, openPorts: [Int], source: EnrichmentSource,
-                httpRedirectByPort: [Int: String] = [:]) {
+                httpRedirectByPort: [Int: String] = [:], facts: [DeviceFact] = [], certificatesByPort: [Int: TLSCertificateSummary] = [:]) {
         self.mac = mac; self.manufacturer = manufacturer; self.inferredOS = inferredOS
         self.openPorts = openPorts; self.source = source; self.httpRedirectByPort = httpRedirectByPort
+        self.facts = facts; self.certificatesByPort = certificatesByPort
     }
 }
 
@@ -64,6 +68,8 @@ public struct EnrichedFields {
     public var inferredOS: String?
     public var openPorts: [Int]
     public var httpRedirectByPort: [Int: String]
+    public var facts: [DeviceFact] = []
+    public var certificatesByPort: [Int: TLSCertificateSummary] = [:]
 
     public init(mac: String?, manufacturer: String?, inferredOS: String?, openPorts: [Int], httpRedirectByPort: [Int: String] = [:]) {
         self.mac = mac; self.manufacturer = manufacturer; self.inferredOS = inferredOS
@@ -112,6 +118,12 @@ public func merge(existing: EnrichedFields, incoming: [DeviceEnrichment]) -> Enr
 
     // Per port the first answer in source-strength order wins, and a port already known keeps its value.
     for e in byStrength { for (port, location) in e.httpRedirectByPort where result.httpRedirectByPort[port] == nil { result.httpRedirectByPort[port] = location } }
+
+    var known = Set(result.facts.map(\.key))
+    for e in byStrength {
+        for fact in e.facts where known.insert(fact.key).inserted { result.facts.append(fact) }
+        result.certificatesByPort.merge(e.certificatesByPort) { first, _ in first }
+    }
 
     return result
 }

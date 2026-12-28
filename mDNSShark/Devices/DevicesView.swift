@@ -5,6 +5,9 @@ import DeviceFingerprint
 /// The value a Saved row pushes, so no other bare UUID destination can collide with it.
 struct SavedRecordLink: Hashable { let id: UUID }
 
+/// The device a deep link opens.
+private struct LiveDeviceLink: Hashable { let id: UUID }
+
 struct DevicesView: View {
     @EnvironmentObject var scanVM: NetworkScanViewModel
     @EnvironmentObject var securityVM: SecurityViewModel
@@ -12,9 +15,8 @@ struct DevicesView: View {
     @EnvironmentObject var bluetoothVM: BluetoothViewModel
     @EnvironmentObject var lanInventory: LANInventory
     @State private var filter: DevicesFilter = .lan
+    @State private var path = NavigationPath()
     @State private var editingDevice: DiscoveredDevice?
-    /// The device a link opened.
-    @State private var linkedDeviceID: UUID?
     /// Read here so changing the Settings choice re-sorts the list at once.
     @AppStorage(LANViewOrder.storageKey) private var lanOrderRaw = LANViewOrder.default.rawValue
 
@@ -23,7 +25,7 @@ struct DevicesView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Group {
                 if filter == .bluetooth {
                     bluetoothList
@@ -35,19 +37,27 @@ struct DevicesView: View {
                 if filter == .bluetooth, accessState == .ready { scanButton }
             }
             // Value-based, so an open Saved detail stays when its row leaves the list at the next scan.
-            .navigationDestination(for: SavedRecordLink.self) { DeviceDetailView(savedRecordID: $0.id) }
-            .navigationDestination(item: $linkedDeviceID) { id in
-                if let device = scanVM.devices.first(where: { $0.id == id }) { DeviceDetailView(device: device) }
+            .navigationDestination(for: SavedRecordLink.self) { DeviceDetailView(savedRecordID: $0.id).environment(\.closedByPath, true) }
+            .navigationDestination(for: ChangesLink.self) { _ in ChangesView().environment(\.closedByPath, true) }
+            .changedDeviceDestination(closedByPath: true)
+            .navigationDestination(for: LiveDeviceLink.self) { link in
+                if let device = scanVM.devices.first(where: { $0.id == link.id }) {
+                    DeviceDetailView(device: device).environment(\.closedByPath, true)
+                }
             }
             .titleRow(.devices)
         }
-        .onLinkArrival { editingDevice = nil }
+        .onLinkArrival {
+            editingDevice = nil
+            // Two screens deep (history, then a device), the screens' own dismissals close only one.
+            path = NavigationPath()
+        }
         // Waits for the last sheet or screen to finish closing; a push during that animation is lost.
         .task(id: deepLinks.deviceLinkID) {
             guard let id = deepLinks.deviceLinkID else { return }
             try? await Task.sleep(for: .milliseconds(600))
             guard !Task.isCancelled else { return }
-            linkedDeviceID = id
+            path = NavigationPath([LiveDeviceLink(id: id)])
             deepLinks.deviceLinkID = nil
         }
     }
@@ -57,10 +67,12 @@ struct DevicesView: View {
     /// The LAN filter is a List so cards can swipe right to edit. No TimelineView: LAN rows do not age.
     @ViewBuilder private var lanList: some View {
         let offline = lanInventory.offlineRecords(liveRowIDs: scanVM.devices.map(\.id), isScanning: scanVM.isScanning)
+        let latest = lanInventory.latestEntry
         let plan = DevicesListPlan.make(filter: .lan, devices: scanVM.devices, peripherals: bluetoothVM.peripherals,
                                         saved: bluetoothVM.saved, now: Date(),
                                         lanOrder: LANViewOrder(rawValue: lanOrderRaw) ?? .default, savedLAN: offline,
-                                        maybeLive: lanInventory.possiblyLiveRecordIDs(liveRowIDs: scanVM.devices.map(\.id)))
+                                        maybeLive: lanInventory.possiblyLiveRecordIDs(liveRowIDs: scanVM.devices.map(\.id)),
+                                        changes: latest?.events ?? [])
         List {
             Section {
                 filterPicker
@@ -101,13 +113,36 @@ struct DevicesView: View {
     /// The plan's sections as grouped list sections; an empty title draws no header.
     private func sections(of plan: DevicesListPlan, @ViewBuilder row: @escaping (DevicesListPlan.Row) -> some View) -> some View {
         ForEach(plan.sections) { section in
-            if !section.rows.isEmpty {
+            if section.title == DevicesListPlan.changesTitle {
+                changesSection(section)
+            } else if !section.rows.isEmpty {
                 Section {
                     ForEach(section.rows) { row($0) }
                 } header: {
                     if !section.title.isEmpty { Text(section.title).accessibilityAddTraits(.isHeader) }
                 }
             }
+        }
+    }
+
+    /// The latest scan's changes, with the way to the full history in its first row.
+    private func changesSection(_ section: DevicesListPlan.Section) -> some View {
+        let latest = lanInventory.latestEntry
+        let hidden = (latest?.events.count ?? 0) - section.rows.count
+        return Section {
+            NavigationLink(value: ChangesLink()) {
+                AdaptiveRow(spacing: 8) {
+                    Text(section.title).font(.body.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("See all").font(.subheadline).foregroundStyle(AppColors.infoText)
+                }
+                .frame(minHeight: 44)
+            }
+            ForEach(section.rows) { row in
+                if case .change(let event) = row { LANChangeLink(event: event) }
+            }
+        } footer: {
+            Text((hidden > 0 ? "\(hidden) more in See all. " : "") + ChangeHistoryText.footer(for: latest))
         }
     }
 
@@ -200,7 +235,7 @@ struct DevicesView: View {
             }
         case .saved(let entry):
             savedRow(entry)
-        case .lan, .savedLAN:
+        case .lan, .savedLAN, .change:
             EmptyView()
         }
     }

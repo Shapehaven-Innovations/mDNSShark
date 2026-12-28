@@ -9,10 +9,13 @@ struct DevicesListPlan: Equatable {
         case saved(BLESavedDevice)
         /// A saved LAN device that is not in the current scan.
         case savedLAN(LANRecord, maybeLive: Bool)
+        /// Something the latest scan found different.
+        case change(LANChangeEvent)
 
         /// Prefixed so a LAN, live and saved id can never collide inside one `ForEach`.
         var id: String {
             switch self {
+            case .change(let e): return "change-\(e.id.uuidString)"
             case .savedLAN(let r, _): return "savedlan-\(r.id.uuidString)"
             case .lan(let d): return "lan-\(d.id.uuidString)"
             case .peripheral(let p): return "ble-\(p.id.uuidString)"
@@ -29,6 +32,9 @@ struct DevicesListPlan: Equatable {
     }
 
     static let savedTitle = "Saved"
+    static let changesTitle = "Changes since last scan"
+    /// More than this would push the devices off the screen; the rest are one tap away in the history.
+    static let shownChanges = 5
 
     /// Groups rows by the chosen order and keeps the incoming order inside a group, so with nothing saved the list is unchanged.
     static func lanSorted(_ devices: [DiscoveredDevice], order: LANViewOrder) -> [DiscoveredDevice] {
@@ -50,11 +56,12 @@ struct DevicesListPlan: Equatable {
     }
 
     var sections: [Section]
-    var isEmpty: Bool { sections.allSatisfy { $0.rows.isEmpty } }
+    /// Changes alone do not count: without devices the screen shows its empty state.
+    var isEmpty: Bool { sections.allSatisfy { $0.rows.isEmpty || $0.title == Self.changesTitle } }
 
     static func make(filter: DevicesFilter, devices: [DiscoveredDevice], peripherals: [BLEPeripheral],
                      saved: [BLESavedDevice], now: Date, lanOrder: LANViewOrder = .default,
-                     savedLAN: [LANRecord] = [], maybeLive: Set<UUID> = []) -> DevicesListPlan {
+                     savedLAN: [LANRecord] = [], maybeLive: Set<UUID> = [], changes: [LANChangeEvent] = []) -> DevicesListPlan {
         let live = peripherals.filter { $0.lifecycle(now: now) != .expired }
         // A saved entry whose live row is still listed is drawn once, as that live row.
         let savedOnly = saved.filter { entry in !live.contains { $0.savedID == entry.id } }
@@ -63,7 +70,9 @@ struct DevicesListPlan: Equatable {
         switch filter {
         case .lan:
             let offline = savedLANSorted(savedLAN, order: lanOrder).map { Row.savedLAN($0, maybeLive: maybeLive.contains($0.id)) }
-            return DevicesListPlan(sections: (lanRows.isEmpty ? [] : [Section(title: "", rows: lanRows)])
+            let changed = changes.prefix(shownChanges).map(Row.change)
+            return DevicesListPlan(sections: (changed.isEmpty ? [] : [Section(title: changesTitle, rows: changed)])
+                                   + (lanRows.isEmpty ? [] : [Section(title: "", rows: lanRows)])
                                    + (offline.isEmpty ? [] : [Section(title: savedTitle, rows: offline)]))
         case .bluetooth:
             return DevicesListPlan(sections: [

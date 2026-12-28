@@ -20,6 +20,13 @@ enum ThreatRefreshFailure: Equatable {
     case saveFailed
 }
 
+/// A port that shows another certificate than before.
+struct CertificateChange: Equatable {
+    let port: Int
+    /// Whether the name or issuer changed too, nil when the earlier ones are not known.
+    let identityChanged: Bool?
+}
+
 @MainActor
 final class SecurityViewModel: ObservableObject {
     @Published var findings:     [SecurityFinding] = []
@@ -36,6 +43,10 @@ final class SecurityViewModel: ObservableObject {
     private let isTunnelActive: @Sendable () async -> Bool
     private let currentOSAdvisory: OSAdvisoryRule.Advisory?
     private var refreshTask: Task<Void, Never>?
+    /// Row id to the certificates that changed since the scan before.
+    var certificateChanges: [UUID: [CertificateChange]] = [:] {
+        didSet { if certificateChanges != oldValue { assess(devices: lastAssessedDevices) } }
+    }
     private var lastAssessedDevices: [DiscoveredDevice] = []
     /// Threat data copied off the actor; nil until the first load, so vendor lookups run synchronously once set.
     private var snapshot: ThreatSnapshot?
@@ -99,7 +110,7 @@ final class SecurityViewModel: ObservableObject {
         lastAssessedDevices = devices
         var all: [SecurityFinding] = []
         for device in devices {
-            all += portFindings(device: device) + bonjourFindings(device: device) + threatFindings(device: device)
+            all += certificateFindings(device: device) + portFindings(device: device) + bonjourFindings(device: device) + threatFindings(device: device)
         }
         if let currentOSAdvisory { all.append(currentOSAdvisory.finding) }
         if osAdvisory != currentOSAdvisory { osAdvisory = currentOSAdvisory }
@@ -315,6 +326,33 @@ final class SecurityViewModel: ObservableObject {
     }
 
     // MARK: - Private assessment layers
+
+    /// A new name or issuer is a warning; a device renewing its own certificate is only worth a note.
+    private func certificateFindings(device: DiscoveredDevice) -> [SecurityFinding] {
+        let changes = (certificateChanges[device.id] ?? []).sorted { $0.port < $1.port }
+        let warned = changes.filter { $0.identityChanged == true }, noted = changes.filter { $0.identityChanged != true }
+        func finding(_ severity: Severity, _ title: String, _ description: String, _ recommendation: String) -> SecurityFinding {
+            SecurityFinding(deviceID: device.id, deviceName: Self.findingName(device), deviceIcon: device.shownIcon, rawName: Self.rawName(device),
+                            severity: severity, title: title, description: description, recommendation: recommendation, source: .portRule)
+        }
+        func ports(_ changes: [CertificateChange]) -> String {
+            (changes.count == 1 ? "Port " : "Ports ") + changes.map { String($0.port) }.joined(separator: ", ")
+        }
+        var out: [SecurityFinding] = []
+        if !warned.isEmpty {
+            out.append(finding(.warning, "Certificate Changed",
+                               "\(ports(warned)): the certificate has a different name or issuer than last scan. This can follow a reset or a new setup.",
+                               "If you did not expect it, check that this address still belongs to the same device before you sign in."))
+        }
+        if !noted.isEmpty {
+            let same = noted.allSatisfy { $0.identityChanged == false }
+            out.append(finding(.informational, "Certificate Renewed",
+                               same ? "\(ports(noted)): new certificate with the same name and issuer as last scan. Many devices make a new one when they restart or update."
+                                    : "\(ports(noted)): different certificate than last scan. The earlier name and issuer were not stored, so they cannot be compared.",
+                               "No action needed if the device restarted, updated or renewed its certificate."))
+        }
+        return out
+    }
 
     private func portFindings(device: DiscoveredDevice) -> [SecurityFinding] {
         let name = Self.findingName(device)

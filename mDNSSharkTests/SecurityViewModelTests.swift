@@ -35,6 +35,30 @@ struct SecurityViewModelTests {
                                  osVersion: osVersion, isPad: false, machine: "iPhone12,1")
     }
 
+    @Test("a certificate with a new name or issuer is a warning, a renewed one leaves the device's status alone")
+    func certificateChangeSeverity() {
+        let vm = makeViewModel()
+        let device = DiscoveredDevice(hostname: "nas", ipAddress: "192.168.1.50", probesSettled: true)
+        vm.assess(devices: [device])
+        let before = vm.status(of: device)
+        vm.certificateChanges = [device.id: [CertificateChange(port: 8443, identityChanged: false), CertificateChange(port: 443, identityChanged: false)]]
+        #expect(vm.findings.map(\.severity) == [.informational])
+        #expect(vm.findings.first?.description.hasPrefix("Ports 443, 8443: new certificate with the same name and issuer") == true)
+        #expect(vm.status(of: device) == before)
+
+        vm.certificateChanges = [device.id: [CertificateChange(port: 443, identityChanged: nil)]]
+        #expect(vm.findings.first?.severity == .informational)
+        #expect(vm.findings.first?.description.contains("were not stored") == true)
+
+        vm.certificateChanges = [device.id: [CertificateChange(port: 443, identityChanged: true), CertificateChange(port: 8443, identityChanged: false)]]
+        #expect(vm.warningFindings.map(\.title) == ["Certificate Changed"])
+        #expect(vm.warningFindings.first?.description.hasPrefix("Port 443: ") == true)
+        #expect(vm.informationalFindings.map(\.title) == ["Certificate Renewed"])
+        #expect(vm.status(of: device) != before)
+        vm.certificateChanges = [:]
+        #expect(vm.findings.isEmpty)
+    }
+
     // 13. Capture active: fetcher never called, .captureActive, isRefreshing resets
     @Test("refresh is skipped entirely while the capture tunnel is active")
     func skipsRefreshDuringCapture() async throws {

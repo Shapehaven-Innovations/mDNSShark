@@ -1,5 +1,64 @@
 import Foundation
 
+/// What this scan's TCP probes found on one device. A port in no list failed in a way that says nothing about it.
+struct LANProbeSnapshot: Codable, Equatable {
+    var open: [Int]
+    /// Ports that actively refused the connection, the only proof that a port is closed.
+    var refused: [Int]
+    /// Ports that never answered: closed behind a firewall, or only slow.
+    var timedOut: [Int]
+    /// Port to the certificate it showed.
+    var certificates: [Int: LANCertificate]
+
+    init(open: [Int], refused: [Int] = [], timedOut: [Int] = [], certificates: [Int: LANCertificate] = [:]) {
+        self.open = open
+        self.refused = refused
+        self.timedOut = timedOut
+        self.certificates = certificates
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        open = try c.decodeIfPresent([Int].self, forKey: .open) ?? []
+        refused = try c.decodeIfPresent([Int].self, forKey: .refused) ?? []
+        timedOut = try c.decodeIfPresent([Int].self, forKey: .timedOut) ?? []
+        certificates = try c.decodeIfPresent([Int: LANCertificate].self, forKey: .certificates) ?? [:]
+    }
+
+    /// True when some port answered, so silence on another one is not just a sleeping device.
+    var tcpAnswered: Bool { !open.isEmpty || !refused.isEmpty }
+}
+
+/// What change history keeps of a certificate.
+struct LANCertificate: Codable, Equatable {
+    var sha256: String
+    var subject: String?
+    var issuer: String?
+
+    init(sha256: String, subject: String? = nil, issuer: String? = nil) {
+        self.sha256 = sha256
+        self.subject = subject
+        self.issuer = issuer
+    }
+
+    /// The first builds stored only the hash, as plain text.
+    init(from decoder: Decoder) throws {
+        if let hash = try? decoder.singleValueContainer().decode(String.self) {
+            self.init(sha256: hash)
+            return
+        }
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(sha256: try c.decode(String.self, forKey: .sha256), subject: try c.decodeIfPresent(String.self, forKey: .subject),
+                  issuer: try c.decodeIfPresent(String.self, forKey: .issuer))
+    }
+
+    /// Whether the name or issuer differs from `earlier`; nil when the earlier one has neither, so there is nothing to compare.
+    func hasNewIdentity(since earlier: LANCertificate) -> Bool? {
+        guard earlier.subject != nil || earlier.issuer != nil else { return nil }
+        return subject != earlier.subject || issuer != earlier.issuer
+    }
+}
+
 /// One row of the current scan, reduced to the evidence matching needs.
 struct LANObservation: Equatable {
     var rowID: UUID
@@ -15,10 +74,12 @@ struct LANObservation: Equatable {
     var seenAt: Date
     var isOwnPhone: Bool
     var isGateway: Bool
+    /// Nil when this scan did not probe the device.
+    var probed: LANProbeSnapshot?
 
     init(rowID: UUID = UUID(), name: String? = nil, ip: String? = nil, ipv4s: [String] = [], macs: [String] = [],
          hostNames: [String] = [], manufacturer: String? = nil, type: String? = nil, settled: Bool = true,
-         answered: Bool = true, seenAt: Date, isOwnPhone: Bool = false, isGateway: Bool = false) {
+         answered: Bool = true, seenAt: Date, isOwnPhone: Bool = false, isGateway: Bool = false, probed: LANProbeSnapshot? = nil) {
         self.rowID = rowID
         self.name = name
         self.ip = ip
@@ -32,6 +93,7 @@ struct LANObservation: Equatable {
         self.seenAt = seenAt
         self.isOwnPhone = isOwnPhone
         self.isGateway = isGateway
+        self.probed = probed
     }
 }
 
@@ -140,6 +202,15 @@ enum LANMatcher {
         if let x = a.gatewayMAC.flatMap(normalizeMAC), let y = b.gatewayMAC.flatMap(normalizeMAC) { return x == y }
         if !a.gatewayUDNs.isEmpty, !b.gatewayUDNs.isEmpty { return !Set(a.gatewayUDNs).isDisjoint(with: b.gatewayUDNs) }
         return a.subnet == b.subnet
+    }
+
+    /// Whether two scans were surely on one network: the same router ID, else the same Wi-Fi name and subnet. A shared subnet alone
+    /// proves nothing, since most home networks use the same few.
+    static func anchored(_ a: LANNetwork, _ wifiA: WiFiNetwork?, _ b: LANNetwork, _ wifiB: WiFiNetwork?) -> Bool {
+        if let x = a.gatewayMAC.flatMap(normalizeMAC), let y = b.gatewayMAC.flatMap(normalizeMAC) { return x == y }
+        if !a.gatewayUDNs.isEmpty, !b.gatewayUDNs.isEmpty { return !Set(a.gatewayUDNs).isDisjoint(with: b.gatewayUDNs) }
+        guard let x = wifiA?.ssid, let y = wifiB?.ssid else { return false }
+        return x == y && a.subnet == b.subnet
     }
 
     // MARK: evidence

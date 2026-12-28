@@ -161,6 +161,19 @@ final class AppCoordinator: ObservableObject {
         // The only writer of saved LAN devices: a finished scan, and late evidence while idle. A widget run needs a confirmed grant.
         lanInventory.connect(to: networkScanViewModel, requiresGrant: { UIApplication.shared.applicationState != .active })
 
+        networkScanViewModel.wifiProvider = { [weak packetCaptureManager] in
+            await WiFiIdentity.current(tunnelInstalled: await packetCaptureManager?.isTunnelInstalled() ?? false)
+        }
+
+        // Received on the next turn, so both values are set when they are read.
+        Publishers.Merge(lanInventory.$historyEntries.map { _ in () }, lanInventory.$bindings.map { _ in () })
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in
+                guard let self else { return }
+                self.securityViewModel.certificateChanges = self.lanInventory.certificateChangesByRow
+            }
+            .store(in: &cancellables)
+
         networkScanViewModel.scanFinished
             .sink { [weak self] in
                 guard let self else { return }

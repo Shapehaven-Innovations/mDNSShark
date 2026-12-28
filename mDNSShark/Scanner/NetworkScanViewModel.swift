@@ -66,6 +66,12 @@ final class NetworkScanViewModel: ObservableObject {
     private(set) var rawEnrichmentsByIP: [String: [DeviceEnrichment]] = [:]
     // Addresses whose full probe set answered this scan, or that the coordinator would refuse; a partial result alone never settles one.
     private(set) var settledIPsThisScan = Set<String>()
+    /// The ports that refused or timed out in this scan's probe set, by probed address. An address that was not probed has no entry.
+    private(set) var unopenedPortsByIP: [String: DeviceEnrichmentCoordinator.UnopenedPorts] = [:]
+    /// The Wi-Fi network this scan started on, when the app may read it.
+    private(set) var wifiThisScan: WiFiNetwork?
+    /// Set by the coordinator; nil in tests, so they never read this Mac's Wi-Fi.
+    var wifiProvider: (() async -> WiFiNetwork?)?
     // The previous scan's results, shown for an address until this scan's probe of it answers, so a rescan does not blank enrichment.
     private var carriedEnrichmentsByIP: [String: Stamped<[DeviceEnrichment]>] = [:]
     // UPnP friendly names by probed address, kept like `identityByIP` so a TV that is off during a rescan keeps its name for three scans.
@@ -183,18 +189,23 @@ final class NetworkScanViewModel: ObservableObject {
         enrichmentCoordinator.results
             .receive(on: DispatchQueue.main)
             .sink { [weak self] result in
-                self?.ingestEnrichment(ip: result.ip, enrichments: result.enrichments, completesProbeSet: result.completesProbeSet, upnpName: result.upnpName)
+                self?.ingestEnrichment(ip: result.ip, enrichments: result.enrichments, completesProbeSet: result.completesProbeSet,
+                                       upnpName: result.upnpName, unopened: result.unopened)
             }
             .store(in: &cancellables)
     }
 
-    func startScan(duration: Double = 25.0) {
+    /// A scan shorter than this may miss devices that answer late, so change history draws no conclusion from who is absent.
+    static let standardScanDuration = 25.0
+    private(set) var isShortScan = false
+
+    func startScan(duration: Double = standardScanDuration) {
         guard !scanner.isScanning else { return }
         beginScan(duration: duration)
     }
 
     /// Cancels any in-flight scan and starts a fresh one, so its probes use whatever route is live right now.
-    func restartScan(duration: Double = 25.0) {
+    func restartScan(duration: Double = standardScanDuration) {
         scanner.cancelScan()
         beginScan(duration: duration)
     }
@@ -203,9 +214,16 @@ final class NetworkScanViewModel: ObservableObject {
         hasScannedAtLeastOnce = true
         scanStartedAt = Date()
         resetForNewScan()
+        noteDuration(duration)
         scanPermissionDecision = nil
         let generation = scanGeneration
         scanner.scanNetwork(duration: duration)
+        if let wifiProvider {
+            Task {
+                let wifi = await wifiProvider()
+                if scanGeneration == generation { noteWiFi(wifi) }
+            }
+        }
         // Runs alongside the scan, never ahead of it, so a denied permission can explain the near-empty result.
         Task {
             let decision = await LocalNetworkPermissionGate.waitForDecision(timeout: 10)
@@ -213,6 +231,9 @@ final class NetworkScanViewModel: ObservableObject {
             if scanGeneration == generation { scanPermissionDecision = decision }
         }
     }
+
+    func noteDuration(_ duration: Double) { isShortScan = duration < Self.standardScanDuration }
+    func noteWiFi(_ wifi: WiFiNetwork?) { wifiThisScan = wifi }
 
     /// Per-scan state reset. `knownIDs` persists so rows keep their identity; remembered identities and carried enrichment persist until
     /// their address goes unseen for three whole scans, so a recycled DHCP address does not inherit a long-gone host.
@@ -235,6 +256,8 @@ final class NetworkScanViewModel: ObservableObject {
         for (ip, raw) in rawEnrichmentsByIP { carriedEnrichmentsByIP[ip] = Stamped(value: raw, generation: scanGeneration) }
         rawEnrichmentsByIP.removeAll()
         settledIPsThisScan.removeAll()
+        unopenedPortsByIP.removeAll()
+        wifiThisScan = nil
         scanGeneration += 1
         let oldest = scanGeneration - Self.rememberedScans
         identityByIP = identityByIP.filter { $0.value.generation >= oldest }
@@ -473,7 +496,9 @@ final class NetworkScanViewModel: ObservableObject {
 
     /// Stores a probe result under the address it probed and rebuilds the rows; only a full probe set settles the address and retires
     /// its carried result. While the scan start still holds the previous list, the result is stored without rebuilding last scan's rows.
-    func ingestEnrichment(ip: String, enrichments: [DeviceEnrichment], completesProbeSet: Bool = true, upnpName: String? = nil) {
+    func ingestEnrichment(ip: String, enrichments: [DeviceEnrichment], completesProbeSet: Bool = true, upnpName: String? = nil,
+                          unopened: DeviceEnrichmentCoordinator.UnopenedPorts? = nil) {
+        if let unopened { unopenedPortsByIP[ip] = unopened }
         if let upnpName { upnpNameByIP[ip] = Stamped(value: upnpName, generation: scanGeneration) }
         store(ip: ip, enrichments: enrichments, completesProbeSet: completesProbeSet)
         guard !holdingUntilFirstResult else { return }
@@ -794,6 +819,8 @@ final class NetworkScanViewModel: ObservableObject {
                     newDevice.inferredOS = merged.inferredOS
                     newDevice.openPorts = merged.openPorts
                     newDevice.httpRedirectByPort = merged.httpRedirectByPort
+                    newDevice.facts = merged.facts
+                    newDevice.certificatesByPort = merged.certificatesByPort
                 }
                 byIP[ip] = newDevice
                 dispatchDescriptionFetchIfNeeded(ip: ip, locationURL: device.locationURL, allowed: onLocalSubnet != false || requested, pinHost: onLocalSubnet == false)

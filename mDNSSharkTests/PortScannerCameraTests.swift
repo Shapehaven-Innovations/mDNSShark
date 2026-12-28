@@ -2,6 +2,7 @@
 import Testing
 import Foundation
 import Network
+import Security
 import DeviceFingerprint
 @testable import mDNSShark
 
@@ -16,8 +17,8 @@ private final class LoopbackListener: @unchecked Sendable {
     private var replied = false
     private var connections: [NWConnection] = []
 
-    init?(greeting: Data? = nil, reply: Data? = nil) {
-        guard let l = try? NWListener(using: .tcp, on: .any) else { return nil }
+    init?(greeting: Data? = nil, reply: Data? = nil, parameters: NWParameters = .tcp) {
+        guard let l = try? NWListener(using: parameters, on: .any) else { return nil }
         listener = l
         self.greeting = greeting
         self.reply = reply
@@ -74,7 +75,7 @@ struct PortScannerCameraTests {
 
     private func scan(_ scanner: PortScanner, _ ports: [Int], timeout: TimeInterval = 1.5) async -> [ScannedPort] {
         await withCheckedContinuation { c in
-            scanner.scan(ip: "127.0.0.1", ports: ports, timeout: timeout) { c.resume(returning: $0) }
+            scanner.scan(ip: "127.0.0.1", ports: ports, timeout: timeout) { c.resume(returning: $0.open) }
         }
     }
 
@@ -133,6 +134,58 @@ struct PortScannerCameraTests {
         #expect(result.first?.banner == expected)
         #expect(expected.hasPrefix("RTSP/1.0 401 Unauthorized | Server: Dahua Rtsp Server"))
     }
+
+    @Test("an HTTP answer keeps its status, Server, title and realm")
+    func httpProbeKeepsParsedFields() async throws {
+        let raw = "HTTP/1.1 401 Unauthorized\r\nServer: lighttpd/1.4.59\r\nWWW-Authenticate: Basic realm=\"Camera\"\r\n\r\n<title>Login</title>"
+        let listener = try #require(LoopbackListener(reply: Data(raw.utf8)))
+        let port = try #require(await listener.start())
+        defer { listener.stop() }
+        let result = await scan(PortScanner(httpPorts: [port]), [port])
+        #expect(result.first?.httpInfo == HTTPBannerInfo(server: "lighttpd/1.4.59", title: "Login", authRealm: "Camera", statusCode: 401))
+        #expect(result.first?.certificate == nil)
+    }
+
+    @Test("a port that speaks first keeps its literal banner, and an RTSP port its parsed reply")
+    func rawBannerAndRTSPReplyAreKept() async throws {
+        let ssh = try #require(LoopbackListener(greeting: Data("SSH-2.0-dropbear\r\n".utf8)))
+        let sshPort = try #require(await ssh.start())
+        defer { ssh.stop() }
+        #expect(await scan(PortScanner(), [sshPort]).first?.rawBanner == "SSH-2.0-dropbear\r\n")
+        let rtsp = try #require(LoopbackListener(reply: Data("RTSP/1.0 200 OK\r\nPublic: OPTIONS, DESCRIBE\r\n\r\n".utf8)))
+        let rtspPort = try #require(await rtsp.start())
+        defer { rtsp.stop() }
+        #expect(await scan(PortScanner(rtspPort: rtspPort), [rtspPort]).first?.rtsp?.publicMethods == "OPTIONS, DESCRIBE")
+    }
+
+    @Test("binary data after a greeting line leaves the line")
+    func displayBannerKeepsTheGreeting() {
+        #expect(PortScanner.displayBanner(Data("SSH-2.0-x\r\n".utf8) + Data([0x00, 0xFF, 0xFE])) == "SSH-2.0-x")
+        #expect(PortScanner.displayBanner(Data([0xFF, 0xFD, 0x01])) == nil)
+        #expect(PortScanner.displayBanner(nil) == nil)
+    }
+
+    #if targetEnvironment(simulator)
+    @Test("a TLS port keeps the device's certificate, and a self-signed one is read but not verified")
+    func tlsProbeKeepsTheCertificate() async throws {
+        let domain = "scan-cert.test"
+        defer { KeychainStore.deleteLeafItems(domain: domain) }
+        let attrs: [String: Any] = [kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom, kSecAttrKeySizeInBits as String: 256]
+        let key = try #require(SecKeyCreateRandomKey(attrs as CFDictionary, nil))
+        let der = try X509CertBuilder.buildSelfSignedCA(cn: "192.168.1.20", privateKey: key)
+        try KeychainStore.saveLeafKey(key, domain: domain)
+        try KeychainStore.saveLeafCert(try #require(SecCertificateCreateWithData(nil, der as CFData)), domain: domain)
+        let identity = try #require(KeychainStore.loadLeafIdentity(domain: domain).flatMap(sec_identity_create))
+        let options = NWProtocolTLS.Options()
+        sec_protocol_options_set_local_identity(options.securityProtocolOptions, identity)
+        let listener = try #require(LoopbackListener(reply: Data("HTTP/1.1 200 OK\r\n\r\n".utf8), parameters: NWParameters(tls: options)))
+        let port = try #require(await listener.start())
+        defer { listener.stop() }
+        let result = await scan(PortScanner(tlsPorts: [port]), [port], timeout: 10)
+        #expect(result.first?.httpInfo?.statusCode == 200)
+        #expect(result.first?.certificate == X509Summary.make(der: der, verifiedBySystem: false))
+    }
+    #endif
 
     @Test("port 8000 labelling: non-matching, truncated and the 0d variant stay literal or empty")
     func port8000Matching() {
@@ -203,5 +256,16 @@ struct CameraHintViewModelTests {
                                     row(type: "_http._tcp", name: "plain", ip: "203.0.113.51")])
         #expect(!vm.cameraHint(forProbeIP: "203.0.113.50", arpMAC: nil))
         #expect(!vm.cameraHint(forProbeIP: "203.0.113.51", arpMAC: nil))
+    }
+
+    @Test func onlyARefusalIsReportedAsRefused() async {
+        // Nothing listens on port 1 of this Mac, so it refuses; 192.0.2.1 is a documentation address that never answers.
+        func outcome(_ ip: String) async -> [[Int]] {
+            await withCheckedContinuation { c in
+                PortScanner().scan(ip: ip, ports: [1], timeout: 1) { c.resume(returning: [$0.open.map(\.port), $0.refused, $0.timedOut]) }
+            }
+        }
+        #expect(await outcome("127.0.0.1") == [[], [1], []])
+        #expect(await outcome("192.0.2.1") == [[], [], [1]])
     }
 }

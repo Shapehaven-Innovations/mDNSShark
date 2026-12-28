@@ -10,6 +10,7 @@ struct SettingsView: View {
     // The coordinator publishes only navigation and banner state, so reading scan and capture state through it adds no scan or packet re-renders.
     @EnvironmentObject private var coordinator: AppCoordinator
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var lanInventory: LANInventory
     @StateObject private var purchase = PurchaseManager.shared
     @State private var showManageSubscriptions = false
 
@@ -59,6 +60,7 @@ struct SettingsView: View {
                 aboutSection
             }
             .listStyle(.insetGrouped)
+            .changedDeviceDestination()
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -107,7 +109,7 @@ struct SettingsView: View {
                 Button("Delete All", role: .destructive) { deleteAllFailed = !coordinator.deleteAllSavedDevices() }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This also removes saved names written by a newer version of the app.")
+                Text("This also removes the change history and anything saved by a newer version of the app.")
             }
             .alert("Saved devices could not be deleted", isPresented: $deleteAllFailed) {
                 Button("OK", role: .cancel) {}
@@ -600,11 +602,15 @@ struct SettingsView: View {
             Picker("View order", selection: $lanViewOrder) {
                 ForEach(LANViewOrder.allCases) { Text($0.label).tag($0.rawValue) }
             }
+            NavigationLink("Change history") { ChangesView() }
             Button("Delete all saved devices", role: .destructive) { showDeleteAllDevices = true }
         } header: {
             Text("LAN Devices")
         } footer: {
-            Text("Saved names, icons and notes stay on this device and in your device backups. Bluetooth saved devices are not affected.")
+            VStack(alignment: .leading, spacing: 8) {
+                if let notice = lanInventory.historyNotice { Text(notice).foregroundStyle(AppColors.warningText) }
+                Text("Saved names, icons and notes stay on this device and in your device backups. Change history (ports, certificates, when a device was not seen) is stored with them. Bluetooth saved devices are not affected.")
+            }
         }
     }
 

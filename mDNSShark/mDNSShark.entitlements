@@ -4,6 +4,9 @@
 <dict>
 	<key>com.apple.developer.networking.multicast</key>
 	<true/>
+	<!-- Reads the Wi-Fi name that change history uses to recognise a network; iOS returns nil until the capture profile is installed. -->
+	<key>com.apple.developer.networking.wifi-info</key>
+	<true/>
 	<key>com.apple.developer.networking.networkextension</key>
 	<array>
 		<string>packet-tunnel-provider</string>

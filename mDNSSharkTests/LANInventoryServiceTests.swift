@@ -23,7 +23,9 @@ struct LANInventoryServiceTests {
     }
 
     private func inventory(_ url: URL, debounce: Duration = .seconds(60)) -> LANInventory {
-        LANInventory(store: LANInventoryStore(fileURL: url), debounce: debounce)
+        let inv = LANInventory(store: LANInventoryStore(fileURL: url), debounce: debounce)
+        inv.history.finishLoading()
+        return inv
     }
 
     /// Waits until the view model has seen the scan start and end. The commit runs in the same sink as the end, so it is done by then.
@@ -258,5 +260,255 @@ struct LANInventoryServiceTests {
         _ = await waitUntil { !vm.isScanning }
         #expect(inv.records.isEmpty)
         #expect(!exists(url))
+    }
+
+    // MARK: change history
+
+    /// Two devices and a router whose MAC the ARP table shows, so presence can be told.
+    private func anchoredFixture() -> LANFixture { LANFixture(lookup: { $0 == "192.168.1.1" ? .resolved("3c:aa:00:00:00:01") : .missing }) }
+
+    private func scanRows(_ f: LANFixture, _ hosts: [Int], unsettled: [Int] = []) {
+        let rows = (hosts + unsettled).map { LANFixture.bonjour("192.168.1.\($0)", host: "host\($0).local.") }
+        f.vm.scanner.devices = rows
+        f.vm.apply(raw: rows)
+        for host in hosts { f.settle("192.168.1.\(host)", refused: []) }
+    }
+
+    private func nextScan(_ f: LANFixture, after seconds: TimeInterval) {
+        f.vm.resetForNewScan()
+        f.vm.seedScanStart(f.start.addingTimeInterval(seconds))
+    }
+
+    private func kinds(_ inv: LANInventory) -> [LANChangeKind] { inv.latestEntry?.events.map(\.kind) ?? [] }
+
+    @Test func aMissingDeviceIsRecordedOnceThenReturns() async {
+        let url = fileURL()
+        let inv = inventory(url)
+        let f = anchoredFixture()
+        inv.connect(to: f.vm, requiresGrant: { false })
+        scanRows(f, [30, 31, 32])
+        await runScan(f)
+        #expect(inv.historyEntries.count == 1)
+        #expect(kinds(inv).isEmpty)
+
+        nextScan(f, after: 60)
+        scanRows(f, [30, 31])
+        await runScan(f)
+        #expect(kinds(inv) == [.notSeen])
+        #expect(inv.latestEntry?.events.first?.name == "host32.local.")
+        #expect(inv.latestEntry?.events.first?.lastSeen == f.start)
+
+        nextScan(f, after: 120)
+        scanRows(f, [30, 31])
+        await runScan(f)
+        #expect(kinds(inv).isEmpty)
+
+        nextScan(f, after: 180)
+        scanRows(f, [30, 31, 32, 33])
+        await runScan(f)
+        #expect(kinds(inv) == [.firstSeen, .returned])
+        inv.history.flush()
+        #expect(inventory(url).historyEntries.map { $0.events.map(\.kind) } == [[], [.notSeen], [], [.firstSeen, .returned]])
+    }
+
+    @Test func aRowStillOnScreenIsNotCalledMissing() async {
+        let inv = inventory(fileURL())
+        let f = anchoredFixture()
+        inv.connect(to: f.vm, requiresGrant: { false })
+        scanRows(f, [30, 31, 32])
+        await runScan(f)
+        nextScan(f, after: 60)
+        scanRows(f, [30, 31], unsettled: [32])
+        await runScan(f)
+        #expect(inv.historyEntries.count == 2)
+        #expect(kinds(inv).isEmpty)
+    }
+
+    @Test func aLateAnswerAmendsTheSameEntry() async {
+        let inv = inventory(fileURL(), debounce: .milliseconds(20))
+        let f = anchoredFixture()
+        inv.connect(to: f.vm, requiresGrant: { false })
+        scanRows(f, [30, 31], unsettled: [32])
+        await runScan(f)
+        #expect(inv.historyEntries.last?.bound.count == 2)
+        f.settle("192.168.1.32", refused: [])
+        #expect(await waitUntil { inv.historyEntries.last?.bound.count == 3 })
+        #expect(inv.historyEntries.count == 1)
+    }
+
+    @Test func withoutARouterIDNothingIsCalledMissing() async {
+        let inv = inventory(fileURL())
+        let f = LANFixture()
+        inv.connect(to: f.vm, requiresGrant: { false })
+        scanRows(f, [30, 31, 32])
+        await runScan(f)
+        nextScan(f, after: 60)
+        scanRows(f, [30, 31])
+        await runScan(f)
+        #expect(inv.historyEntries.count == 2)
+        #expect(kinds(inv).isEmpty)
+        #expect(inv.latestEntry?.hasAnchor == false)
+    }
+
+    @Test func aDeniedScanRecordsNothing() async {
+        let url = fileURL()
+        let inv = inventory(url)
+        let f = anchoredFixture()
+        inv.connect(to: f.vm, requiresGrant: { true })
+        scanRows(f, [30, 31])
+        await runScan(f)
+        #expect(inv.historyEntries.isEmpty)
+        #expect(!exists(url.deletingLastPathComponent().appendingPathComponent("changes.json")))
+    }
+
+    @Test func forgettingAndDeletingClearTheHistory() async throws {
+        let url = fileURL()
+        let changes = url.deletingLastPathComponent().appendingPathComponent("changes.json")
+        let inv = inventory(url)
+        let f = anchoredFixture()
+        inv.connect(to: f.vm, requiresGrant: { false })
+        scanRows(f, [30, 31])
+        await runScan(f)
+        let gone = try #require(inv.records.first?.id)
+        #expect(inv.forget(recordID: gone))
+        #expect(inv.historyEntries.last?.bound.count == 1)
+        inv.history.flush()
+        #expect(try !String(contentsOf: changes, encoding: .utf8).contains(gone.uuidString))
+        #expect(inv.deleteAll())
+        #expect(!exists(changes))
+        #expect(inv.historyEntries.isEmpty)
+    }
+
+    @Test func theSavedDevicesFileKeepsItsFormat() async throws {
+        let url = fileURL()
+        let inv = inventory(url)
+        let f = anchoredFixture()
+        inv.connect(to: f.vm, requiresGrant: { false })
+        f.vm.noteWiFi(WiFiNetwork(ssid: "ExampleNet", bssid: "02:00:00:00:00:01"))
+        scanRows(f, [30, 31])
+        await runScan(f)
+        #expect(inv.historyEntries.last?.wifi?.ssid == "ExampleNet")
+        let text = try String(contentsOf: url, encoding: .utf8)
+        #expect(text.contains("\"schema\" : 1"))
+        #expect(!text.contains("ExampleNet"))
+        #expect(!text.contains("probed"))
+    }
+
+    @Test func aChangedCertificateIsReportedForItsRow() async throws {
+        let inv = inventory(fileURL())
+        let f = anchoredFixture()
+        inv.connect(to: f.vm, requiresGrant: { false })
+        for (index, hash) in ["aa", "bb"].enumerated() {
+            if index > 0 { nextScan(f, after: 60) }
+            scanRows(f, [30])
+            let certificate = TLSCertificateSummary(sha256: hash, isSelfSigned: true)
+            f.settle("192.168.1.30", [DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: [443], source: .portBanner,
+                                                       certificatesByPort: [443: certificate])], refused: [])
+            await runScan(f)
+        }
+        let row = try #require(f.vm.devices.first)
+        #expect(inv.certificateChangesByRow == [row.id: [CertificateChange(port: 443, identityChanged: nil)]])
+        let record = try #require(inv.record(forRow: row.id))
+        #expect(inv.lastChange(forRecord: record.id)?.event.previousSHA256 == "aa")
+    }
+
+    @Test func aShortScanCallsNothingMissingAndIsNoBaseline() async {
+        let inv = inventory(fileURL())
+        let f = anchoredFixture()
+        inv.connect(to: f.vm, requiresGrant: { false })
+        scanRows(f, [30, 31, 32])
+        await runScan(f)
+        nextScan(f, after: 60)
+        f.vm.noteDuration(10)
+        scanRows(f, [30, 31])
+        await runScan(f)
+        #expect(inv.historyEntries.last?.isShort == true)
+        #expect(kinds(inv).isEmpty)
+        nextScan(f, after: 120)
+        f.vm.noteDuration(25)
+        scanRows(f, [30, 31, 32])
+        await runScan(f)
+        #expect(kinds(inv).isEmpty)
+    }
+
+    @Test func aHistoryFileFromANewerVersionIsReported() throws {
+        let url = fileURL()
+        let changes = url.deletingLastPathComponent().appendingPathComponent("changes.json")
+        #expect(inventory(url).historyNotice == nil)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"schema":99}"#.utf8).write(to: changes)
+        let inv = inventory(url)
+        #expect(inv.historyNotice?.contains("newer version") == true)
+        #expect(inv.deleteAll())
+        #expect(inv.historyNotice == nil)
+    }
+
+    // MARK: changes before the history has loaded
+
+    /// A stored history of one scan, and an inventory whose load of it is still held up when this returns.
+    private func slowlyLoading() async -> (inv: LANInventory, fixture: LANFixture, changes: URL) {
+        let url = fileURL()
+        let changes = url.deletingLastPathComponent().appendingPathComponent("changes.json")
+        let f = anchoredFixture()
+        let first = inventory(url)
+        first.connect(to: f.vm, requiresGrant: { false })
+        scanRows(f, [30, 31, 32])
+        await runScan(f)
+        first.history.flush()
+
+        let history = LANChangeStore(fileURL: changes)
+        history.writer.async { Thread.sleep(forTimeInterval: 0.3) }
+        let inv = LANInventory(store: LANInventoryStore(fileURL: url), history: history, debounce: .seconds(60))
+        #expect(!inv.historyLoaded)
+        #expect(inv.historyEntries.isEmpty)
+        return (inv, f, changes)
+    }
+
+    private func stored(_ changes: URL) -> LANChangeStore {
+        let store = LANChangeStore(fileURL: changes)
+        store.load()
+        return store
+    }
+
+    @Test func aScanThatEndsBeforeTheHistoryLoadedIsAddedToIt() async {
+        let (inv, _, changes) = await slowlyLoading()
+        let f = anchoredFixture()
+        inv.connect(to: f.vm, requiresGrant: { false })
+        nextScan(f, after: 60)
+        scanRows(f, [30, 31])
+        inv.scanDidFinish(f.vm.lanScanInput())
+        #expect(inv.historyLoaded)
+        #expect(inv.historyEntries.map { $0.events.map(\.kind) } == [[], [.notSeen]])
+        inv.history.flush()
+        // Dates on disk are rounded to milliseconds, so the rest is compared.
+        #expect(stored(changes).entries.map(\.bound) == inv.historyEntries.map(\.bound))
+        #expect(stored(changes).entries.map { $0.events.map(\.id) } == inv.historyEntries.map { $0.events.map(\.id) })
+    }
+
+    @Test func historyDeletedBeforeItLoadedStaysDeleted() async throws {
+        let (inv, _, changes) = await slowlyLoading()
+        #expect(inv.deleteAll())
+        #expect(inv.historyLoaded)
+        // Past the point where the held-up load would have delivered.
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(inv.historyEntries.isEmpty)
+        #expect(inv.history.entries.isEmpty)
+        #expect(!exists(changes))
+    }
+
+    @Test func aDeviceForgottenBeforeTheHistoryLoadedIsRemovedFromIt() async throws {
+        let (inv, _, changes) = await slowlyLoading()
+        let gone = try #require(inv.records.first?.id)
+        #expect(inv.forget(recordID: gone))
+        inv.history.flush()
+        #expect(stored(changes).entries.map(\.bound.count) == [2])
+        #expect(inv.historyEntries.map(\.bound.count) == [2])
+    }
+
+    @Test func aSettingsVisitSeesLoadingThenTheHistory() async {
+        let (inv, _, _) = await slowlyLoading()
+        #expect(inv.historyNotice == nil)
+        #expect(await waitUntil { inv.historyLoaded })
+        #expect(inv.historyEntries.count == 1)
     }
 }

@@ -8,6 +8,9 @@ struct LANScanInput: Equatable {
     var network: LANNetwork?
     /// True when the ARP table hides MACs this scan, so no ARP MAC or gateway MAC was offered.
     var macsHidden: Bool
+    var wifi: WiFiNetwork?
+    /// A shortened scan, such as one from the widget, which may have missed devices.
+    var isShort = false
 }
 
 extension NetworkScanViewModel {
@@ -34,15 +37,15 @@ extension NetworkScanViewModel {
                                                entries: entries, hidden: hidden, seenAt: seenAt,
                                                isOwnPhone: !ownKeys.isDisjoint(with: group.map(LocalInterfaces.addressMatchKey))))
         }
-        return LANScanInput(observations: observations, network: network, macsHidden: hidden)
+        return LANScanInput(observations: observations, network: network, macsHidden: hidden, wifi: wifiThisScan, isShort: isShortScan)
     }
 
     private func lanObservation(row: DiscoveredDevice, rows: [NetworkScanner.Device], group: Set<String>, hostName: String?,
                                 entries: [ARPTableEntry], hidden: Bool, seenAt: Date, isOwnPhone: Bool) -> LANObservation {
         // A host-less row adopted onto a host (its address differs from the row's) does not lend its sweep address's probe results.
-        let ownAddresses = rows.filter { $0.hostKey != nil || $0.resolvedIPAddress == row.ipAddress }
-            .flatMap { $0.resolvedAddresses.union([$0.resolvedIPAddress].compactMap { $0 }) }
-        let enrichments = Set(ownAddresses).sorted().flatMap { address in (rawEnrichmentsByIP[address] ?? []).map { (address, $0) } }
+        let ownRows = rows.filter { $0.hostKey != nil || $0.resolvedIPAddress == row.ipAddress }
+        let ownAddresses = Set(ownRows.flatMap { $0.resolvedAddresses.union([$0.resolvedIPAddress].compactMap { $0 }) })
+        let enrichments = ownAddresses.sorted().flatMap { address in (rawEnrichmentsByIP[address] ?? []).map { (address, $0) } }
 
         let answeredTCPOrSSDP = rows.contains { $0.sweepAnswer != nil || $0.serviceDomain == "ssdp" }
             || enrichments.contains { !$0.1.openPorts.isEmpty }
@@ -79,7 +82,28 @@ extension NetworkScanViewModel {
         return LANObservation(rowID: row.id, name: name, ip: row.ipAddress, ipv4s: group.filter { !$0.contains(":") }.sorted(),
                               macs: macs, hostNames: hostNames, manufacturer: row.manufacturer, type: row.deviceType.rawValue,
                               settled: group.contains { settledIPsThisScan.contains($0) }, answered: answered, seenAt: seenAt,
-                              isOwnPhone: isOwnPhone, isGateway: row.isDefaultGateway == true)
+                              isOwnPhone: isOwnPhone, isGateway: row.isDefaultGateway == true,
+                              probed: probeSnapshot(rows: ownRows, addresses: ownAddresses, enrichments: enrichments.map(\.1)))
+    }
+
+    /// Nil unless a probe set ran on one of `addresses` this scan; carried results and skipped devices never count.
+    private func probeSnapshot(rows: [NetworkScanner.Device], addresses: Set<String>, enrichments: [DeviceEnrichment]) -> LANProbeSnapshot? {
+        let probed = addresses.compactMap { unopenedPortsByIP[$0] }
+        guard !probed.isEmpty else { return nil }
+        var open = Set(enrichments.flatMap(\.openPorts)), refused = Set(probed.flatMap(\.refused))
+        for answer in rows.compactMap(\.sweepAnswer) {
+            switch answer {
+            case .open(let port): open.insert(port)
+            case .refused(let port): refused.insert(port)
+            }
+        }
+        var certificates: [Int: LANCertificate] = [:]
+        for e in enrichments {
+            let kept = e.certificatesByPort.mapValues { LANCertificate(sha256: $0.sha256, subject: $0.subjectCN, issuer: $0.issuerCN) }
+            certificates.merge(kept) { first, _ in first }
+        }
+        return LANProbeSnapshot(open: open.sorted(), refused: refused.subtracting(open).sorted(),
+                                timedOut: Set(probed.flatMap(\.timedOut)).subtracting(open).subtracting(refused).sorted(), certificates: certificates)
     }
 
     /// Decided once per scan from the gateway lookup: hidden, or an empty table with no resolved MAC. Without a gateway it stays undecided.
