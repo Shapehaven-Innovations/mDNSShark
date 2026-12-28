@@ -229,6 +229,9 @@ struct DeviceDetailView: View {
 
                 portsCard(device)
 
+                ReceivedDetailsCard(device: device)
+                CertificateCards(certificates: device.certificatesByPort)
+
                 TitledCard(title: "Network") {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(device.networkNote(ownCIDRs: scanVM.ownSubnetCIDRs), id: \.self) { line in

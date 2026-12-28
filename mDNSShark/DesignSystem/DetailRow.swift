@@ -9,6 +9,7 @@ struct DetailRow: View {
     var selectable: Bool = false
     /// Set for a value that must not break in the middle, such as a MAC address.
     var whole: Bool = false
+    var valueColor: Color = .primary
 
     var body: some View {
         // Side by side with shared baselines; at accessibility sizes the value goes under its label.
@@ -22,9 +23,11 @@ struct DetailRow: View {
             if !stacked { Spacer() }
             if selectable {
                 Text(value).font(.subheadline.weight(.medium)).multilineTextAlignment(stacked ? .leading : .trailing)
+                    .foregroundStyle(valueColor)
                     .textSelection(.enabled)
             } else {
                 Text(value).font(.subheadline.weight(.medium)).multilineTextAlignment(stacked ? .leading : .trailing)
+                    .foregroundStyle(valueColor)
             }
         }
         .wholeValue(oneLine)
