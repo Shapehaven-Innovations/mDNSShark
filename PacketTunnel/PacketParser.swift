@@ -88,12 +88,28 @@ enum PacketParser {
         )
     }
 
+    /// Space-separated hex. Written byte by byte, because a format string per byte made logging slower than a download.
+    static func hexText(_ data: Data) -> String {
+        guard !data.isEmpty else { return "" }
+        let digits: StaticString = "0123456789abcdef"
+        return String(unsafeUninitializedCapacity: data.count * 3 - 1) { out in
+            var end = 0
+            for byte in data {
+                if end > 0 { out[end] = 0x20; end += 1 }
+                out[end] = digits.utf8Start[Int(byte >> 4)]
+                out[end + 1] = digits.utf8Start[Int(byte & 0x0F)]
+                end += 2
+            }
+            return end
+        }
+    }
+
     /// The dump costs three characters per byte, so only the first 4 KB are kept; the pcap still has the whole frame.
     static let hexDumpLimit = 4096
 
     /// Space-separated hex bytes, with a last line counting any bytes past the limit.
     static func hexDump(_ data: Data) -> String {
-        let hex = data.prefix(hexDumpLimit).map { String(format: "%02x", $0) }.joined(separator: " ")
+        let hex = hexText(data.prefix(hexDumpLimit))
         let rest = data.count - hexDumpLimit
         guard rest > 0 else { return hex }
         return hex + "\n… \(rest.formatted(.number.locale(Locale(identifier: "en_US")))) more bytes"

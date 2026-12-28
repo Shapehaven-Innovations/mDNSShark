@@ -19,6 +19,9 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     private var exchangeRecorder: ExchangeRecorder?
     /// Decrypted bytes waiting for logQueue, so a fast transfer cannot fill the memory.
     private let enqueueBudget = OSAllocatedUnfairLock(initialState: EnqueueBudget(limit: 0))
+    /// Packets waiting for logQueue. iOS ends this process at about 50 MB, so a packet that does not fit is relayed but not logged.
+    private let packetBudget = OSAllocatedUnfairLock(initialState: EnqueueBudget(limit: 8 << 20))
+    private let unloggedPackets = OSAllocatedUnfairLock(initialState: 0)
     /// "small" or "standard" while recording, for capture-meta.json (lifecycleQueue only).
     private var exchangeLimitsName: String?
     #if DEBUG
@@ -150,8 +153,15 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     // Dispatched to logQueue so sequence, logHandle, and pcapWriter are accessed serially.
     private func handle(rawIP: Data, direction: PacketDirection, isReconstructed: Bool,
                         timestamp: Date = Date(), captureSource: PacketModel.CaptureSource = .tunnel) {
+        // The bytes plus the queued block.
+        let cost = rawIP.count + 512
+        guard packetBudget.withLock({ $0.admit(cost: cost) }) else {
+            unloggedPackets.withLock { $0 += 1 }
+            return
+        }
         logQueue.async { [weak self] in
             guard let self else { return }
+            defer { self.packetBudget.withLock { $0.release(cost: cost) } }
             let packet = PacketParser.parse(rawIP, frameNumber: self.sequence.nextFrameNumber, timestamp: timestamp,
                                             direction: direction, isReconstructed: isReconstructed, captureSource: captureSource)
             guard SharedSettings.captureFilterProtocols.contains(packet.protocolName) else { return }
@@ -255,7 +265,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             protocolName: "HTTPS",
             length: payload.count,
             info: PacketModel.tlsDecryptedInfo,
-            hexDump: payload.map { String(format: "%02x", $0) }.joined(separator: " "),
+            hexDump: PacketParser.hexText(payload),
             payloadText: text,
             direction: .outbound,
             isReconstructed: false,
@@ -304,6 +314,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
                 meta["disclaimer"] = disclaimer + " " + MDNSListenerMeta.disclaimerSentence
             }
             meta["state"] = "complete"
+            meta["stopReason"] = reason.rawValue
+            meta["unloggedPackets"] = self.unloggedPackets.withLock { $0 }
             meta["availableMemoryAtStart"] = self.availableMemoryAtStart
             meta["availableMemoryAtStop"] = os_proc_available_memory()
             meta.merge(exchangeCounts) { _, new in new }
