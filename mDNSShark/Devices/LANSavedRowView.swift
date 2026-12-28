@@ -4,7 +4,7 @@ import SwiftUI
 /// A saved LAN device that is not in the current scan, laid out like the Bluetooth saved row.
 struct LANSavedRowView: View {
     let record: LANRecord
-    /// True when an ambiguous live row could be this record.
+    /// True when a live row could be this record.
     var maybeLive = false
     /// The approved mockup's value; the Bluetooth row dims to 0.4.
     static let dimmedIconOpacity = 0.55

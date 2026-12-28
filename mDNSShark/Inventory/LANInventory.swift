@@ -18,7 +18,7 @@ final class LANInventory: ObservableObject {
     @Published private(set) var bindings: [UUID: LANBinding] = [:] { didSet { if bindings != oldValue { changes.send() } } }
     @Published private(set) var matchedBy: [UUID: MatchKind] = [:]
     @Published private(set) var suggestions: [LANSuggestion] = []
-    /// Ambiguous row id to the records it could be, from the last pass.
+    /// Row id to the records it could be but was not matched to, from the last pass.
     @Published private(set) var ambiguousCandidates: [UUID: [UUID]] = [:]
     /// True when the last pass could not read MACs from the ARP table.
     @Published private(set) var macsHidden = false
@@ -210,7 +210,7 @@ final class LANInventory: ObservableObject {
             // A MAC two rows share proves nothing, so it must not bind this edit to another device's record.
             let dropped = LANMatcher.droppedMACs(for: observation, among: input.observations, network: network)
             observation.macs = observation.macs.filter { LANMatcher.normalizeMAC($0).map { !dropped.contains($0) } ?? true }
-            let result = LANMatcher.reconcile([observation], records: recs, network: network)
+            let result = LANMatcher.reconcile([observation], records: recs, network: network, live: input.observations)
             switch result.bindings[rowID] {
             case .record(let id)?: recordID = id
             case .ambiguous?: return .failure(.disabled("More than one saved device matches this one, so it cannot be edited."))
@@ -284,7 +284,7 @@ final class LANInventory: ObservableObject {
         }
     }
 
-    /// Records an ambiguous live row could be, so their Saved rows can say so instead of "not seen now".
+    /// Records a live row could be without being matched to them, so their Saved rows can say so instead of "not seen now".
     func possiblyLiveRecordIDs(liveRowIDs: [UUID]) -> Set<UUID> {
         var ids = Set(liveRowIDs.flatMap { ambiguousCandidates[$0] ?? [] })
         for row in liveRowIDs { if case .held(let id)? = bindings[row] { ids.insert(id) } }
@@ -360,7 +360,7 @@ final class LANInventory: ObservableObject {
         var next: [UUID: UUID] = [:]
         for o in live {
             let dropped = LANMatcher.droppedMACs(for: o, among: input.observations, network: network)
-            if case .match(let id) = LANMatcher.resolve(o, in: records, network: network, droppedMACs: dropped) { next[o.rowID] = id }
+            if case .match(let id) = LANMatcher.resolve(o, in: records, network: network, droppedMACs: dropped, live: input.observations) { next[o.rowID] = id }
         }
         for row in provisional.keys where next[row] == nil && bindings[row] == nil {
             matchedBy[row] = nil
@@ -449,7 +449,7 @@ final class LANInventory: ObservableObject {
         hasDecidedBindings = true
         guard store.isWritable, !input.observations.isEmpty else { return }
         let live = input.observations.filter { !suppressedRows.contains($0.rowID) }
-        let result = LANMatcher.reconcile(live, records: store.records, network: input.network)
+        let result = LANMatcher.reconcile(live, records: store.records, network: input.network, live: input.observations)
         if result.records != store.records {
             do { try store.replace(with: result.records) } catch {
                 logger.error("Saved devices write failed: \(error.localizedDescription, privacy: .public)")
