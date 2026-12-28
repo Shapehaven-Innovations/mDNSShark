@@ -151,3 +151,15 @@ public struct HTTPExchangeRecord: Codable, Identifiable, Sendable, Equatable {
         closeReason = try container.decodeIfPresent(CloseReason.self, forKey: .closeReason)
     }
 }
+
+extension HTTPExchangeRecord {
+    /// The full URL: the target itself when it is absolute, else `https://host/target`, with the port when it is not 443.
+    public var url: String? {
+        guard let target = request?.target else { return nil }
+        if !target.hasPrefix("/"), target.contains("://") { return target }
+        let name = host.contains(":") ? "[\(host)]" : host
+        let origin = "https://" + name + (destinationPort == 443 ? "" : ":\(destinationPort)")
+        if target == "*" { return origin }
+        return origin + (target.hasPrefix("/") ? "" : "/") + target
+    }
+}
