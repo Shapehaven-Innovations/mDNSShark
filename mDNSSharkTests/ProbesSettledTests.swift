@@ -76,7 +76,7 @@ struct ProbesSettledTests {
         #expect(log.ips == ["10.0.0.5", "10.0.0.5"])
     }
 
-    @Test("a host whose second address was probed is settled via that address")
+    @Test("a device that gains an address is not probed again and settles via the one probed")
     func settledViaSecondAddressOfHost() {
         let log = ProbeLog()
         let vm = viewModel(log: log)
@@ -87,11 +87,43 @@ struct ProbesSettledTests {
         let pending = vm.merge(raw: [lan, other])
         #expect(pending.map(\.ipAddress) == ["10.0.0.9"])
         #expect(pending.map(\.probesSettled) == [false])
-        #expect(log.ips == ["10.0.0.10", "10.0.0.9"])
+        #expect(log.ips == ["10.0.0.10"])
 
         vm.ingestEnrichment(ip: "10.0.0.10", enrichments: [])
         let settled = vm.merge(raw: [lan, other])
         #expect(settled.map(\.probesSettled) == [true])
+    }
+
+    @Test("a scan restarted before the probe set answered does not carry its partial result as a finished one")
+    func partialResultIsNotCarried() {
+        let vm = viewModel()
+        let sweep = sweepRow("10.0.0.5")
+        let partial = DeviceEnrichment(mac: nil, manufacturer: "Acme", inferredOS: nil, openPorts: [80], source: .ssdpDescription)
+        _ = vm.merge(raw: [sweep])
+        vm.ingestEnrichment(ip: "10.0.0.5", enrichments: [partial], completesProbeSet: false)
+
+        vm.resetForNewScan()
+
+        #expect(vm.merge(raw: [sweep]).map(\.probesSettled) == [false])
+    }
+
+    @Test("a scan cut short keeps the complete result of the scan before it")
+    func completeResultSurvivesACutShortScan() {
+        let vm = viewModel()
+        let sweep = sweepRow("10.0.0.5")
+        let full = DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: [80, 554], source: .portBanner)
+        let partial = DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: [80], source: .ssdpDescription)
+        _ = vm.merge(raw: [sweep])
+        vm.ingestEnrichment(ip: "10.0.0.5", enrichments: [full])
+        vm.resetForNewScan()
+        _ = vm.merge(raw: [sweep])
+        vm.ingestEnrichment(ip: "10.0.0.5", enrichments: [partial], completesProbeSet: false)
+
+        vm.resetForNewScan()
+        let devices = vm.merge(raw: [sweep])
+
+        #expect(devices.map(\.probesSettled) == [true])
+        #expect(devices.map { $0.openPorts.sorted() } == [[80, 554]])
     }
 
     @Test("a description-only result stores its data but does not settle the device; the full probe set does")

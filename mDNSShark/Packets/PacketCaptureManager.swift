@@ -10,6 +10,8 @@ final class PacketCaptureManager: ObservableObject {
     @Published var hasCapture: Bool = false
     // True only once the tunnel reports .disconnected, so deletion can't race the extension's final meta write.
     @Published private(set) var isTunnelDisconnected: Bool = true
+    /// The last capture is still being read from its files, which takes seconds for a large one.
+    @Published private(set) var isRestoring = false
 
     /// The paired requests and responses of the same capture.
     let exchanges: ExchangeStore
@@ -55,6 +57,8 @@ final class PacketCaptureManager: ObservableObject {
     /// `tunnel` replaces the question to the system in tests.
     func restoreLastCapture(tunnel: (() async -> LaunchTunnel)? = nil) async {
         guard packets.isEmpty, !isCapturing, isTunnelDisconnected else { return }
+        isRestoring = FileManager.default.fileExists(atPath: sharedFileURL.path)
+        defer { isRestoring = false }
         let started = generation
         let state = if let tunnel { await tunnel() } else { await joinRunningTunnel() }
         // A capture started while the system answered wins.
@@ -91,6 +95,7 @@ final class PacketCaptureManager: ObservableObject {
 
     func startCapture() {
         generation += 1
+        isRestoring = false
         configureVPN { [weak self] error in
             guard let self else { return }
             if let error { print("VPN config error: \(error)"); return }

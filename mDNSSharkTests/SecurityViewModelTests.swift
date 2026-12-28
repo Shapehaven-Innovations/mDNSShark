@@ -383,7 +383,7 @@ struct SecurityViewModelTests {
         away.isOnLocalSubnet = false
         refused.probeRefused = true
         vm.assess(devices: [away, refused])
-        #expect(vm.coverage == ScanCoverage(checked: 0, notProbed: 2))
+        #expect(vm.coverage == ScanCoverage(checked: 1, notProbed: 1))
     }
 
     @Test func exportTextSaysNoDeviceFindingsWithCheckedAndNotProbedCounts() {

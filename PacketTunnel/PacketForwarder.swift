@@ -24,6 +24,10 @@ final class PacketForwarder {
     /// The LAN subnet routed into the tunnel, nil when LAN capture is off.
     private let lanRoute: LANIPv4Route?
     private let sendBudget = SendBudget()
+    // Dropped without an answer: the device's next SYN or datagram, if there is one, gets a fresh connection.
+    private var unansweredTCP = UnansweredQueue<SessionKey>(limit: 300, timeout: 3)
+    private var unansweredUDP = UnansweredQueue<SessionKey>(limit: 100, timeout: 10)
+    private var unansweredCheckPending = false
 
     /// Measures per-flow relay latency (session open → first reply) without
     /// the cost or Console-attachment requirement of `os.Logger`: signposts
@@ -163,6 +167,7 @@ final class PacketForwarder {
 
             let session = self.sessions[key] ?? self.createUDPSession(key: key, srcIP: srcIP, srcPort: srcPort)
             session.lastActivity = Date()
+            if !session.firstReplyRecorded { self.noteUnanswered(key) }
             session.connection.send(content: payload, completion: .idempotent)
         }
     }
@@ -211,6 +216,7 @@ final class PacketForwarder {
             self.queue.async {
                 guard let session = self.sessions[key] else { return }
                 session.lastActivity = Date()
+                self.unansweredUDP.remove(key)
                 if !session.firstReplyRecorded, let state = session.relaySignpostState {
                     session.firstReplyRecorded = true
                     self.signposter.endInterval("relayFlow", state)
@@ -420,6 +426,8 @@ final class PacketForwarder {
                         self.logger.debug("[\(srcIP, privacy: .private(mask: .hash)):\(srcPort)→\(dstIP, privacy: .private(mask: .hash)):\(dstPort)] device RETRANSMITTED SYN; resending SYN-ACK")
                         self.sendSYNACK(session: session, key: key, srcIP: srcIP, srcPort: srcPort,
                                          seq: synAckSeq, ack: session.clientSeq)
+                    } else {
+                        self.noteUnanswered(key)
                     }
                     return
                 }
@@ -519,6 +527,7 @@ final class PacketForwarder {
             "TCP \(key.dstIP, privacy: .private):\(key.dstPort)"
         )
         sessions[key] = session
+        noteUnanswered(key)
 
         conn.stateUpdateHandler = { [weak self, weak session] state in
             guard let self, let session else { return }
@@ -563,6 +572,7 @@ final class PacketForwarder {
     private func completeHandshake(session: ActiveSession, key: SessionKey, srcIP: String, srcPort: UInt16) {
         guard sessions[key] === session, !session.handshakeCompleted, !session.torndown else { return }
         session.handshakeCompleted = true
+        unansweredTCP.remove(key)
         let seq = session.serverSeq
         session.synAckSeq = seq
         session.clientSeq = session.clientISN &+ 1
@@ -739,6 +749,7 @@ final class PacketForwarder {
                                  relayError: NWError? = nil, replaced: Bool = false) {
         guard sessions[key] === session, !session.torndown else { return }
         session.torndown = true
+        unansweredTCP.remove(key)
         endSignpostIfNoReply(session)
         // Read before cancel(), which discards the path that says whether Local Network access was denied.
         let unsatisfiedReason = session.connection.currentPath?.unsatisfiedReason
@@ -1059,6 +1070,33 @@ final class PacketForwarder {
         }
     }
 
+    // MARK: - LAN connections without an answer
+
+    private func noteUnanswered(_ key: SessionKey) {
+        guard lanRoute?.contains(key.dstIP) == true else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if let oldest = key.proto == 6 ? unansweredTCP.sent(key, now: now) : unansweredUDP.sent(key, now: now) { dropUnanswered(oldest) }
+        scheduleUnansweredCheck()
+    }
+
+    private func dropUnanswered(_ key: SessionKey) {
+        guard let session = sessions[key] else { return }
+        removeSessionIfCurrent(key: key, session: session)
+    }
+
+    private func scheduleUnansweredCheck() {
+        guard !unansweredCheckPending, !(unansweredTCP.isEmpty && unansweredUDP.isEmpty) else { return }
+        unansweredCheckPending = true
+        queue.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self else { return }
+            self.unansweredCheckPending = false
+            guard self.running else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            (self.unansweredTCP.takeExpired(now: now) + self.unansweredUDP.takeExpired(now: now)).forEach(self.dropUnanswered)
+            self.scheduleUnansweredCheck()
+        }
+    }
+
     private func removeIdleSessions() {
         let cutoff = Date().addingTimeInterval(-60)
         sessions = sessions.filter { _, session in
@@ -1091,6 +1129,7 @@ final class PacketForwarder {
     /// since reclaimed the same 4-tuple key.
     private func removeSessionIfCurrent(key: SessionKey, session: ActiveSession) {
         guard sessions[key] === session else { return }
+        if key.proto == 6 { unansweredTCP.remove(key) } else { unansweredUDP.remove(key) }
         endSignpostIfNoReply(session)
         session.endSending()
         session.connection.cancel()

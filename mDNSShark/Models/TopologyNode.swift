@@ -3,7 +3,7 @@ import Foundation
 import CoreGraphics
 
 /// The one device status every screen uses (header, Topology, Devices, legend). `pending` is a device whose probes have not settled yet,
-/// `notChecked` one that got none (other network, refused).
+/// `notChecked` one that got none because it has no private address.
 /// Secure means no warning or critical finding about the device itself; informational and vendor-advisory findings never change it.
 enum SecurityStatus: Hashable, CaseIterable {
     case pending, notChecked, secure, warning, critical

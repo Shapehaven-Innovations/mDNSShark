@@ -39,7 +39,7 @@ struct DeviceListExport: Equatable {
     static func portsNote(open: [Int], coverage: ProbeCoverage, fromEarlierScan: Bool) -> String {
         switch coverage {
         case .refused: return "probing refused"
-        case .otherNetwork, .pending: return open.isEmpty ? "not probed" : "not fully probed"
+        case .pending: return open.isEmpty ? "not probed" : "not fully probed"
         case .probed: return [open.isEmpty ? "none open" : nil, fromEarlierScan ? earlierScan : nil].compactMap { $0 }.joined(separator: ", ")
         }
     }

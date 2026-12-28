@@ -43,6 +43,7 @@ final class NetBIOSProbe {
         guard sent > 0 else { return nil }
 
         var buffer = [UInt8](repeating: 0, count: 1024)
+        guard await SocketWait.readable(sock, timeout: timeout) else { return nil }
         let received = recv(sock, &buffer, buffer.count, 0)
         guard received > 0 else { return nil }
         return NetBIOSPacket.decode(Data(buffer[0..<received]))

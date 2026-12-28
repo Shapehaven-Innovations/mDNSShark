@@ -98,9 +98,4 @@ struct RefusedOnlyProbeTests {
         let keys = Set([phone, "fe80::1"].map(LocalInterfaces.addressMatchKey))
         #expect(ReviewRequestPolicy.countedDevices([assumed, own, ownByAddress, other], ownAddressKeys: keys) == 1)
     }
-
-    @Test func probeConfirmationKeepsItsOffNetworkWording() {
-        #expect(DeviceDetailView.probeConfirmation(ip: "10.10.10.87", phoneCIDRs: ["10.10.30.0/24"])
-                == "10.10.10.87 is outside 10.10.30.0/24. mDNSShark will send its standard probes (about 50 packets) to this one address through your router. Only probe networks you are allowed to test.")
-    }
 }

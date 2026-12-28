@@ -59,6 +59,7 @@ final class ASUSDiscoveryProbe: Sendable {
         guard sent > 0 else { return nil }
 
         var buffer = [UInt8](repeating: 0, count: 2048)
+        guard await SocketWait.readable(sock, timeout: timeout) else { return nil }
         let received = recv(sock, &buffer, buffer.count, 0)
         guard received > 0 else { return nil }
         return ASUSDiscoveryPacket.decode(Data(buffer[0..<received]))

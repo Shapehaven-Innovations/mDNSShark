@@ -36,7 +36,7 @@ struct ReceivedDetailsTests {
         #expect(!ReceivedDetails.wasProbed(device))
         device.probeRefused = false
         device.isOnLocalSubnet = false
-        #expect(!ReceivedDetails.wasProbed(device))
+        #expect(ReceivedDetails.wasProbed(device))
     }
 
     @Test func longWordsWrapWithoutChangingTheValue() {

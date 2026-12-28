@@ -70,6 +70,7 @@ final class TTLProbe {
         }
         guard sent > 0 else { return nil }
 
+        guard await SocketWait.readable(sock, timeout: timeout) else { return nil }
         var msgBuffer = [UInt8](repeating: 0, count: 512)
         var controlBuffer = [UInt8](repeating: 0, count: 64)
         var receivedTTL: UInt8?
