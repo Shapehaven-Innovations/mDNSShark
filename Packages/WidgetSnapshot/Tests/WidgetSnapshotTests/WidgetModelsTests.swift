@@ -161,6 +161,7 @@ struct WidgetModelsTests {
     @Test("symbols come from one table and unknown labels fall back to a question mark")
     func symbols() {
         #expect(TypeSymbol.symbol(for: "Camera") == "video")
+        #expect(TypeSymbol.symbol(for: "Payment terminal") == "creditcard.and.123")
         #expect(TypeSymbol.symbol(for: "Router") == "wifi.router")
         #expect(TypeSymbol.symbol(for: "Unknown") == "questionmark.circle")
         #expect(TypeSymbol.symbol(for: "Hovercraft") == "questionmark")
@@ -173,6 +174,13 @@ struct WidgetModelsTests {
     func displayNames() {
         let b = TypeBreakdown.make(["Camera": 3, "TV": 1, "Smart Home": 2, "NAS": 1])
         #expect(b.rows.map(\.name) == ["Cameras", "Smart Home", "NAS", "TV"])
+    }
+
+    @Test("a payment terminal has a short drawn name and a full spoken one")
+    func paymentTerminalName() {
+        let two = TypeBreakdown.make(["Payment terminal": 2]).rows[0], one = TypeBreakdown.make(["Payment terminal": 1]).rows[0]
+        #expect(two.name == "Terminals" && two.spokenName == "payment terminals")
+        #expect(one.name == "Terminal" && one.spokenName == "payment terminal")
     }
 
     @Test("the model carries the breakdown and its counts add up to the device total")

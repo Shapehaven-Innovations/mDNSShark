@@ -4,7 +4,7 @@ import DeviceFingerprint
 
 enum DeviceType: String, Hashable, CaseIterable {
     /// `apple` is shown as "Other": an Apple device that is not a phone, computer, TV or speaker. The raw value stays "apple" so saved type choices still decode.
-    case router, phone, apple, computer, printer, tv, camera, audio, smartHome, nas, unknown
+    case router, phone, apple, computer, printer, tv, camera, audio, smartHome, nas, paymentTerminal, unknown
 
     /// The chip for a catalog kind; `network` has no chip yet, so it returns nil.
     init?(kind: DeviceKind) {
@@ -33,6 +33,7 @@ enum DeviceType: String, Hashable, CaseIterable {
         case .audio:    return "Audio"
         case .smartHome: return "Smart Home"
         case .nas:      return "NAS"
+        case .paymentTerminal: return "Payment terminal"
         case .unknown:  return "Unknown"
         }
     }
@@ -247,6 +248,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
 
     private var detectedType: DeviceType {
         if isGateway { return .router }
+        if manufacturer.map(PaymentTerminalHint.isPaymentTerminalVendor) == true { return .paymentTerminal }
         let types = bonjourServices.map { $0.serviceType }
         let models = advertisedModels
         if types.contains("_airplay._tcp") || types.contains("_raop._tcp") {
@@ -300,6 +302,7 @@ extension DeviceType {
         case .audio:    return "hifispeaker"
         case .smartHome: return "lightbulb"
         case .nas:      return "externaldrive.connected.to.line.below"
+        case .paymentTerminal: return "creditcard.and.123"
         case .printer:  return "printer"
         case .phone:    return "iphone"
         case .apple:    return "laptopcomputer.and.iphone"

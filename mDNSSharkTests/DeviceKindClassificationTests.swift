@@ -162,6 +162,17 @@ struct DeviceKindClassificationTests {
         #expect(!device(manufacturer: nil, services: []).isApplianceMaker)
     }
 
+    @Test("a payment terminal maker sets the type whatever the terminal advertises, except for the gateway")
+    func paymentTerminalMaker() {
+        let clover = device(manufacturer: "Clover Network, Inc.", services: [])
+        #expect(clover.deviceType == .paymentTerminal)
+        #expect(clover.deviceType.label == "Payment terminal" && clover.deviceIcon == "creditcard.and.123")
+        #expect(device(manufacturer: "Clover Network, Inc.", services: [service("_googlecast._tcp"), service("_ipp._tcp")]).deviceType == .paymentTerminal)
+        #expect(device(manufacturer: "Clover Network, Inc.", gateway: true, services: []).deviceType == .router)
+        #expect(device(manufacturer: "Blue Clover Devices", services: []).deviceType == .unknown)
+        #expect(OUIDatabase.shared.manufacturer(for: "d4:95:24:01:02:03") == "Clover Network, Inc.")
+    }
+
     @Test("an appliance vendor MAC never overrides the gateway or printer evidence")
     func applianceMakerBelowGatewayAndPrinter() {
         #expect(device(manufacturer: "GE Appliances", gateway: true, services: []).deviceType == .router)
