@@ -55,6 +55,7 @@ final class AppCoordinator: ObservableObject {
         wire()
         UserDefaults.standard.removeObject(forKey: "preferredColorScheme") // retired theme override
         Task { await securityViewModel.loadThreatDataStatus() }
+        Task.detached(priority: .utility) { KeychainStore.migrateAccessClassIfNeeded() }
         // The Local Network check and first scan start from ContentView once the splash is gone: `NetworkScanViewModel.startLaunchGateIfNeeded`.
         packetCaptureManager.healStaleVPNConfigIfNeeded()
     }

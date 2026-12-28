@@ -208,6 +208,8 @@ CA and leaf material is stored in the iOS Keychain under the shared access group
 | Per-domain leaf private keys      | `kSecClassKey` (tag `mdns.leaf.<domain>`) |
 | Per-domain leaf certificates      | `kSecClassCertificate`                    |
 
+Every item uses `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`: the extension can mint leaves while the phone is locked, and the CA private key is not included in backups. The first launch of 2.0 moves an existing CA to that class in place; it never deletes the CA, and tries again at the next launch if a step fails.
+
 **Remove Certificate** in Settings asks for confirmation, then purges all CA items and disables inspection. It cannot remove the iOS profile, so an alert offers an Open Settings button (iOS opens the app's own Settings page); delete "mDNSShark CA" under Settings > General > VPN & Device Management yourself. Stopping the tunnel calls `LeafCertCache.purge()`, which deletes leaf items.
 
 </details>

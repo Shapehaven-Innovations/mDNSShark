@@ -179,6 +179,8 @@ final class LeafCertCache {
             kSecPrivateKeyAttrs as String: [
                 kSecAttrIsPermanent as String:    true,
                 kSecAttrAccessGroup as String:    KeychainStore.accessGroup,
+                // Without this the key cannot be created or read while the phone is locked, and new hosts are dropped.
+                kSecAttrAccessible as String: KeychainStore.accessClass,
                 kSecAttrApplicationTag as String: tag
             ]
         ]
