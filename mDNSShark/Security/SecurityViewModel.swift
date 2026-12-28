@@ -43,6 +43,8 @@ final class SecurityViewModel: ObservableObject {
 
     // MARK: - Rules
 
+    // 21, 139, 445, 1900, 3389, 5800 and 5900 are not in the scanner's probe list (`ScannedPort`), so those rules cannot fire today.
+    // They stay so a longer probe list needs no new rule text.
     private let portRules: [Int: (Severity, String, String, String)] = [
         // Only cleartext-credential ports are critical; nothing here checks versions, so every other rule caps at .warning.
         23:   (.critical,     "Telnet Exposed",            "Exposed Telnet service. Telnet sends logins and passwords in cleartext.",                    "Disable Telnet. Use SSH instead."),
