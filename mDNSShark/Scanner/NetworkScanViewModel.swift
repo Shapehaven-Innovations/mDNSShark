@@ -858,6 +858,23 @@ final class NetworkScanViewModel: ObservableObject {
         }
     }
 
+    /// True when the ports shown for a device are the ones an earlier scan found, because this scan's probe of it has not finished.
+    func portsAreFromEarlierScan(_ device: DiscoveredDevice) -> Bool {
+        let group = Set(device.addresses + [device.ipAddress])
+        return group.isDisjoint(with: settledIPsThisScan) && group.contains { carriedEnrichmentsByIP[$0] != nil }
+    }
+
+    /// The live rows as a list to share, with the dates and names the inventory holds for them.
+    func deviceListExport(inventory: LANInventory) -> DeviceListExport {
+        let ownKeys = ownAddressMatchKeys, ownCIDRs = ownSubnetCIDRs
+        let entries = devices.map { device in
+            DeviceListExport.Entry(device: device, record: inventory.record(forRow: device.id), isThisPhone: device.isOwnPhone(ownKeys: ownKeys),
+                                   portsFromEarlierScan: portsAreFromEarlierScan(device), ownCIDRs: ownCIDRs)
+        }
+        let cidr = networkCIDR
+        return DeviceListExport(entries: entries, network: cidr == "Unknown" ? nil : cidr, scannedAt: scanStartedAt, scanRunning: isScanning)
+    }
+
     /// The row UUID for an identity key. A device first seen by address that later gains a host key keeps its UUID, and the address key is retired.
     private func stableID(forIdentity identity: String, ip: String) -> UUID {
         if let known = knownIDs[identity] {

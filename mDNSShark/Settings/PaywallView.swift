@@ -1,5 +1,5 @@
 // mDNSShark/Settings/PaywallView.swift
-// Three-plan TLS Inspection paywall sheet, opened from the Packets tab and Settings.
+// The paywall sheet: Pro Tools for scanner users, the three TLS Inspection plans for capture users.
 // Every price shown comes from StoreKit via PurchaseManager, never hard-coded.
 import SwiftUI
 
@@ -12,13 +12,16 @@ struct PaywallView: View {
     @State private var selected: PurchaseManager.Plan?
     @State private var inFlight = false
     @State private var loading = false
+    /// True after a fetch has ended, so a missing product means "not for sale" and not "still loading".
+    @State private var loadFinished = false
+    @State private var context: PaywallContext
+    @State private var restoreMessage: String?
 
     // Vertical rhythm, scaled with Dynamic Type so the gaps grow with the text.
-    /// Clears the grab handle and the close button (12pt inset + ~28pt glyph).
-    @ScaledMetric(relativeTo: .title2) private var topInset: CGFloat = 56
     /// Header and feature list read as one group, so their gap stays close to the
     /// gap between plan rows.
-    @ScaledMetric(relativeTo: .body) private var headerGap: CGFloat = 18
+    @ScaledMetric(relativeTo: .body) private var headerGap: CGFloat = 20
+    @ScaledMetric(relativeTo: .body) private var featureIcon: CGFloat = 32
     /// Gap between the feature list and the plans; grows with spare height up to the max.
     @ScaledMetric(relativeTo: .body) private var sectionGap: CGFloat = 24
     @ScaledMetric(relativeTo: .body) private var sectionGapMax: CGFloat = 48
@@ -29,12 +32,16 @@ struct PaywallView: View {
     /// room above it so the badge never crowds the row before.
     @ScaledMetric(relativeTo: .caption2) private var badgeOverhang: CGFloat = 9
 
-    init(purchase: PurchaseManager) {
+    init(purchase: PurchaseManager, context: PaywallContext = .tls) {
         self.purchase = purchase
+        _context = State(initialValue: context)
     }
 
+    private var card: ProToolsCardState { purchase.proToolsCardState }
+    private var shown: PaywallContext { PaywallPricing.shownContext(context, card: card, loadFinished: loadFinished) }
+
     var body: some View {
-        // Header, features and plans scroll; the offer line, button and links are
+        // Header, features and plans scroll; the offer line, button and fine print are
         // pinned in a bottom inset so they never fall below the fold (iPhone SE,
         // large text). At accessibility sizes the long fine print would make the
         // pinned footer taller than half the screen, so it scrolls with the content.
@@ -48,23 +55,23 @@ struct PaywallView: View {
                             .padding(.top, headerGap)
                         Spacer(minLength: sectionGap)
                             .frame(maxHeight: sectionGapMax)
-                        plans
-                        if availablePlans.isEmpty {
-                            loadingState
-                                .padding(.top, itemGap)
+                        if shown == .proTools {
+                            proToolsRow
+                        } else {
+                            plans
+                            if availablePlans.isEmpty {
+                                loadingState
+                                    .padding(.top, itemGap)
+                            }
                         }
                         if finePrintScrolls {
                             finePrint
                                 .padding(.top, sectionGap)
-                        }
-                        // Pinned, the links would leave the plans only a sliver at these sizes.
-                        if dynamicTypeSize.isAccessibilitySize {
-                            links
-                                .padding(.top, itemGap)
+                            otherOffer
                         }
                     }
                     .padding(.horizontal, 20)
-                    .padding(.top, topInset)
+                    .padding(.top, 4)
                     .padding(.bottom, sectionGap)
                     // Fill the area above the footer so the flexible gap can spread
                     // short content; taller content simply scrolls.
@@ -72,29 +79,33 @@ struct PaywallView: View {
                            - scrollArea.safeAreaInsets.top - scrollArea.safeAreaInsets.bottom)
                 }
             }
+            .safeAreaInset(edge: .top, spacing: 0) { topBar }
             .safeAreaInset(edge: .bottom, spacing: 0) { footer(finePrintScrolls: finePrintScrolls) }
         }
         .background(Color(.systemGroupedBackground).ignoresSafeArea())
-        .overlay(alignment: .topTrailing) {
-            Button { dismiss() } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.title2)
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundColor(.secondary)
-                    .tapTarget()
-            }
-            .accessibilityLabel("Close")
-            .padding(4)
-        }
         .presentationDragIndicator(.visible)
         .onAppear { ReviewAskGuard.shared.notePaywallShown() }
         // The launch-time fetch can fail (offline, sandbox); retry so prices are never missing.
         .task { await reload(reportErrors: false) }
+        .onDisappear { purchase.pendingMessage = nil }
         // Close once a purchase lands. A current subscriber already has access, so
         // watch the expiry (lifetime or a yearly switch changes it), not hasAccess alone.
         .onChange(of: purchase.expiry) { _, _ in
             if purchase.hasAccess { dismiss() }
         }
+        .onChange(of: purchase.proToolsOwned) { _, owned in
+            if owned, context == .proTools { dismiss() }
+        }
+        .alert("Sent for approval", isPresented: Binding(
+            get: { purchase.pendingMessage != nil },
+            set: { if !$0 { purchase.pendingMessage = nil } }
+        ), actions: { Button("OK") { purchase.pendingMessage = nil } },
+           message: { Text(purchase.pendingMessage ?? "") })
+        .alert("Restore finished", isPresented: Binding(
+            get: { restoreMessage != nil },
+            set: { if !$0 { restoreMessage = nil } }
+        ), actions: { Button("OK") { restoreMessage = nil } },
+           message: { Text(restoreMessage ?? "") })
         .alert("Store Error", isPresented: Binding(
             get: { purchase.lastError != nil },
             set: { if !$0 { purchase.lastError = nil } }
@@ -102,34 +113,94 @@ struct PaywallView: View {
            message: { Text(purchase.lastError ?? "") })
     }
 
+    // MARK: - Top bar
+
+    /// Fixed above the content, so neither button covers text while it scrolls. Capped, because it never scrolls away.
+    private var topBar: some View {
+        HStack {
+            Button { restore() } label: { Text("Restore").font(.subheadline).tapTarget() }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .disabled(inFlight)
+            Spacer()
+            Button { dismiss() } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.title2)
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(.secondary)
+                    .tapTarget()
+            }
+            .accessibilityLabel("Close")
+        }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .padding(.leading, 20).padding(.trailing, 8).padding(.top, 12)
+        .background(Color(.systemGroupedBackground))
+    }
+
     // MARK: - Scrolling content
 
     private var header: some View {
         VStack(spacing: 6) {
-            Text("TLS Inspection")
-                .font(.title2.weight(.bold))
-            Text("Decrypt and inspect HTTPS on this device.")
+            Text(shown == .proTools ? "Pro Tools" : "TLS Inspection")
+                .font(.title.weight(.bold))
+                .accessibilityAddTraits(.isHeader)
+            Text(shown == .proTools ? "Take your scan results with you. Pay once." : "See what is inside your own HTTPS traffic.")
                 .font(.subheadline)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+            if context == .proTools, shown == .tls, !availablePlans.isEmpty {
+                Text("Pro Tools can't be bought on its own right now. Every TLS plan includes it.")
+                    .font(.subheadline.weight(.medium))
+                    .padding(.top, 6)
+            }
         }
+        .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
     }
 
     private var features: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            feature("Read the HTTPS requests your apps send")
-            feature("Works with your own trusted CA certificate")
-            feature("Pay monthly, yearly, or once")
+        VStack(alignment: .leading, spacing: 14) {
+            if shown == .proTools {
+                feature("doc.richtext", "Security report as PDF", "To send to a client, landlord or IT")
+                feature("clock.arrow.circlepath", "Full change history", "Earlier scans, not only the latest one")
+                feature("tablecells", "Device list as CSV or JSON", "For spreadsheets and other tools")
+            } else {
+                feature("lock.open.fill", "Decrypted HTTPS requests", "From this iPhone, during a capture")
+                feature("checkmark.seal.fill", "Includes Pro Tools", "PDF report, full history, CSV and JSON")
+                feature("info.circle", "Needs a CA certificate you install and trust")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func feature(_ text: String) -> some View {
-        Label {
-            Text(text).font(.subheadline)
-        } icon: {
-            Image(systemName: "checkmark").foregroundColor(AppColors.secure)
+    private func feature(_ symbol: String, _ title: String, _ detail: String? = nil) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: symbol)
+                .font(.body)
+                .foregroundStyle(AppColors.info)
+                .frame(width: featureIcon, height: featureIcon)
+                .background(AppColors.info.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.body)
+                if let detail { Text(detail).font(.footnote).foregroundStyle(.secondary) }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The one Pro Tools offer, or how the user already has it.
+    @ViewBuilder private var proToolsRow: some View {
+        switch card {
+        case .buy(let price):
+            rowContent(name: "Pro Tools", subtitle: "One-time purchase, no subscription", price: price, detail: "once", emphasized: true)
+                .modifier(OfferRow(isSelected: true))
+                .accessibilityElement(children: .combine)
+        case .included, .purchased:
+            rowContent(name: "Pro Tools", subtitle: card == .included ? "Included with your TLS plan" : "Purchased", price: nil, detail: nil, emphasized: false)
+                .modifier(OwnedRow())
+                .accessibilityElement(children: .combine)
+        case .unavailable:
+            ProgressView().frame(maxWidth: .infinity, minHeight: 60)
         }
     }
 
@@ -156,14 +227,7 @@ struct PaywallView: View {
         let isSelected = !purchasingDisabled && current == plan
         return Button { selected = plan } label: {
             planRowContent(plan, subtitle: subtitle(of: plan), emphasized: isSelected)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(isSelected ? AppColors.info.opacity(0.12) : Color(.secondarySystemGroupedBackground))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(isSelected ? AppColors.info : Color(.separator), lineWidth: isSelected ? 2 : 1)
-                )
+                .modifier(OfferRow(isSelected: isSelected))
                 .overlay(alignment: .topLeading) {
                     if let badge = badge(for: plan) { badge }
                 }
@@ -180,15 +244,7 @@ struct PaywallView: View {
     /// buyable rows in both appearances, marked so it still reads as one of the offers.
     private func currentPlanRow(_ plan: PurchaseManager.Plan) -> some View {
         planRowContent(plan, subtitle: currentPlanSubtitle(for: plan), emphasized: false)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color(.secondarySystemGroupedBackground).opacity(0.5))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
-                    .foregroundColor(Color(.secondaryLabel).opacity(0.5))
-            )
+            .modifier(OwnedRow())
             .overlay(alignment: .topLeading) {
                 if let badge = badge(for: plan) { badge }
             }
@@ -196,23 +252,29 @@ struct PaywallView: View {
             .accessibilityValue("Current plan")
     }
 
+    private func planRowContent(_ plan: PurchaseManager.Plan, subtitle: String?, emphasized: Bool) -> some View {
+        rowContent(name: PaywallPricing.name(of: plan), subtitle: subtitle, price: price(of: plan), detail: priceDetail(of: plan),
+                   // Stacked, only the yearly equivalent adds something to the subtitle.
+                   stackedDetail: plan == .yearly, emphasized: emphasized)
+    }
+
     /// Name, subtitle and price block side by side; stacked full-width at
     /// accessibility sizes so neither column wraps word by word.
     @ViewBuilder
-    private func planRowContent(_ plan: PurchaseManager.Plan, subtitle: String?, emphasized: Bool) -> some View {
+    private func rowContent(name: String, subtitle: String?, price: String?, detail: String?, stackedDetail: Bool = false, emphasized: Bool) -> some View {
         let secondary: Color = emphasized ? Color.primary.opacity(0.7) : .secondary
         Group {
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(PaywallPricing.name(of: plan)).font(.headline)
+                    Text(name).font(.headline)
                     // Guideline 3.1.2(c): the billed amount outranks any trial wording.
-                    if let price = purchase.displayPrice(for: plan) {
+                    if let price {
                         Text(price).font(.title3.weight(.bold))
                     }
                     if let subtitle {
                         Text(subtitle).font(.caption).foregroundColor(secondary)
                     }
-                    if plan == .yearly, let detail = priceDetail(of: plan) {
+                    if stackedDetail, let detail {
                         Text(detail).font(.caption).foregroundColor(secondary)
                     }
                 }
@@ -220,17 +282,17 @@ struct PaywallView: View {
             } else {
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(PaywallPricing.name(of: plan)).font(.headline)
+                        Text(name).font(.headline)
                         if let subtitle {
                             Text(subtitle).font(.caption).foregroundColor(secondary)
                         }
                     }
                     Spacer(minLength: 8)
                     VStack(alignment: .trailing, spacing: 2) {
-                        if let price = purchase.displayPrice(for: plan) {
+                        if let price {
                             Text(price).font(.title3.weight(.bold))
                         }
-                        if let detail = priceDetail(of: plan) {
+                        if let detail {
                             Text(detail)
                                 .font(.caption)
                                 .foregroundColor(secondary)
@@ -253,7 +315,7 @@ struct PaywallView: View {
             return AnyView(badge("CURRENT PLAN", fill: Color(.label).opacity(0.7), text: Color(.systemBackground)))
         }
         if plan == PaywallPricing.defaultPlan, !purchasingDisabled {
-            return AnyView(badge("BEST VALUE", fill: AppColors.secure, text: .black))
+            return AnyView(badge("BEST VALUE", fill: AppColors.Badge.info, text: .white))
         }
         return nil
     }
@@ -286,7 +348,7 @@ struct PaywallView: View {
 
     // MARK: - Pinned footer
 
-    /// The offer line, button and links stay pinned at every size. The fine print
+    /// The offer line and button stay pinned at every size. The fine print
     /// scrolls with the content once pinning it would take about half the sheet:
     /// at accessibility sizes, and at large sizes on screens too short for it.
     private func finePrintScrolls(sheetHeight: CGFloat) -> Bool {
@@ -297,7 +359,7 @@ struct PaywallView: View {
 
     private func footer(finePrintScrolls: Bool) -> some View {
         VStack(spacing: itemGap) {
-            if let offer = offerLine {
+            if shown == .tls, let offer = offerLine {
                 Text(offer)
                     .font(.headline)
                     .multilineTextAlignment(.center)
@@ -306,9 +368,7 @@ struct PaywallView: View {
             primaryButton
             if !finePrintScrolls {
                 finePrint
-            }
-            if !dynamicTypeSize.isAccessibilitySize {
-                links
+                otherOffer
             }
         }
         .padding(.horizontal, 20)
@@ -319,52 +379,50 @@ struct PaywallView: View {
         .overlay(alignment: .top) { Divider() }
     }
 
-    /// Billing disclosure (guideline 3.1.2) and, on its own line, the privacy note.
+    /// Billing disclosure (guideline 3.1.2).
     private var finePrint: some View {
-        VStack(spacing: 6) {
-            Text(disclosure)
-            Text("Traffic stays on this device; DNS lookups go to your chosen resolver.")
+        Text(shown == .proTools ? PaywallPricing.proToolsDisclosure(card) : disclosure)
+            .font(.caption)
+            .foregroundColor(.secondary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The way to the other offer, for someone who opened the wrong one. Hidden once it has nothing to add.
+    @ViewBuilder private var otherOffer: some View {
+        if context == .proTools, shown == .proTools, !purchase.hasAccess, let from = purchase.lowestBilledText {
+            otherOfferButton("Also available: TLS Inspection, from \(from)", opens: .tls)
+        } else if context == .tls, case .buy(let price) = card {
+            otherOfferButton("Only need exports and history? Pro Tools, \(price) once", opens: .proTools)
         }
-        .font(.caption)
-        .foregroundColor(.secondary)
-        .multilineTextAlignment(.center)
-        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func otherOfferButton(_ title: String, opens other: PaywallContext) -> some View {
+        Button { context = other } label: {
+            Text(title).font(.footnote).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).tapTarget()
+        }
+        .tint(AppColors.infoText)
+        .disabled(inFlight)
     }
 
     private var primaryButton: some View {
         Button {
-            let plan = current
-            run { await purchase.buy(plan) }
+            let plan = current, buysProTools = shown == .proTools
+            run { if buysProTools { await purchase.buyProTools() } else { await purchase.buy(plan) } }
         } label: {
-            Text(primaryButtonTitle)
+            Text(shown == .proTools ? PaywallPricing.proToolsButtonTitle(card) : primaryButtonTitle)
                 .font(.headline)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
         }
         .buttonStyle(.borderedProminent)
         .tint(AppColors.info)
-        .disabled(purchasingDisabled || purchase.product(for: current) == nil || inFlight)
+        .disabled(!canBuy || inFlight)
     }
 
-    /// One row when it fits; stacked at large Dynamic Type sizes so nothing truncates.
-    private var links: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 18) { linkItems }
-            VStack(spacing: 10) { linkItems }
-        }
-        .font(.footnote)
-        .tint(AppColors.info)
-    }
-
-    @ViewBuilder
-    private var linkItems: some View {
-        Button("Restore purchases") { run { await purchase.restore() } }
-            .disabled(inFlight)
-            .fixedSize()
-        Link("Terms", destination: SettingsView.termsURL)
-            .fixedSize()
-        Link("Privacy", destination: SettingsView.privacyURL)
-            .fixedSize()
+    private var canBuy: Bool {
+        if shown == .proTools { return purchase.proToolsDisplayPrice != nil && !purchase.hasProTools }
+        return !purchasingDisabled && purchase.product(for: current) != nil
     }
 
     // MARK: - Selection
@@ -402,12 +460,21 @@ struct PaywallView: View {
         plan == .lifetime ? nil : PaywallPricing.currentPlanSubtitle(state: purchase.subscriptionState)
     }
 
+    /// The user's own price on their current plan, the store's on the others.
+    private func price(of plan: PurchaseManager.Plan) -> String? {
+        let displayPrice = purchase.displayPrice(for: plan)
+        return plan == currentPlan ? PaywallPricing.currentPlanPrice(own: purchase.currentPlanPrice, displayPrice: displayPrice) : displayPrice
+    }
+
     private func priceDetail(of plan: PurchaseManager.Plan) -> String? {
         switch plan {
         // Approximate: the yearly price is billed once, this is only its per-month equivalent.
-        case .yearly:   return purchase.perMonthText(for: .yearly).map { "≈ \($0) per month" }
+        case .yearly:
+            let own = plan == currentPlan ? purchase.currentPlanPrice : nil
+            let perMonth = own.map { SubscriberPrice(amount: PaywallPricing.monthlyEquivalent(ofYearly: $0.amount), currencyCode: $0.currencyCode).text }
+            return (perMonth ?? purchase.perMonthText(for: .yearly)).map { "≈ \($0) per month" }
         case .monthly:  return purchase.displayPrice(for: .monthly) == nil ? nil : "per month"
-        case .lifetime: return purchase.displayPrice(for: .lifetime) == nil ? nil : "pay once"
+        case .lifetime: return purchase.displayPrice(for: .lifetime) == nil ? nil : "once"
         }
     }
 
@@ -429,10 +496,25 @@ struct PaywallView: View {
     // MARK: - Actions
 
     private func reload(reportErrors: Bool) async {
-        guard !purchase.productsLoaded, !loading else { return }
-        loading = true
-        await purchase.loadProducts(reportErrors: reportErrors)
-        loading = false
+        guard !loading else { return }
+        if !purchase.productsLoaded || (context == .proTools && card == .unavailable) {
+            loading = true
+            await purchase.loadProducts(reportErrors: reportErrors)
+            loading = false
+        }
+        loadFinished = true
+    }
+
+    /// Says what Restore found, unless it found what this sheet sells and the sheet is closing.
+    private func restore() {
+        let had = shown == .proTools ? purchase.hasProTools : purchase.hasAccess
+        run {
+            guard await purchase.restore() else { return }
+            let has = shown == .proTools ? purchase.hasProTools : purchase.hasAccess
+            if had || !has {
+                restoreMessage = PaywallPricing.restoreMessage(hasTLS: purchase.hasAccess, ownsProTools: purchase.proToolsOwned)
+            }
+        }
     }
 
     private func run(_ operation: @escaping () async -> Void) {
@@ -442,5 +524,27 @@ struct PaywallView: View {
             await operation()
             inFlight = false
         }
+    }
+}
+
+/// The surface of an offer that can be bought.
+private struct OfferRow: ViewModifier {
+    let isSelected: Bool
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        content
+            .background(isSelected ? AppColors.info.opacity(0.12) : Color(.secondarySystemGroupedBackground), in: shape)
+            .overlay(shape.stroke(isSelected ? AppColors.info : .clear, lineWidth: 2))
+    }
+}
+
+/// The surface of what the user already has: not a button, and clearly quieter than an offer in both appearances.
+private struct OwnedRow: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        content
+            .background(Color(.secondarySystemGroupedBackground).opacity(0.5), in: shape)
+            .overlay(shape.strokeBorder(Color(.secondaryLabel).opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
     }
 }

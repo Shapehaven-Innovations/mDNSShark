@@ -234,7 +234,7 @@ struct LANEditTests {
         let other = d.appendingPathComponent("keep.txt")
         try Data("x".utf8).write(to: aside)
         try Data("x".utf8).write(to: other)
-        #expect(inv.deleteAll())
+        #expect(inv.deleteAll() == .done)
         let fm = FileManager.default
         #expect(!fm.fileExists(atPath: d.appendingPathComponent("devices.json").path))
         #expect(!fm.fileExists(atPath: aside.path))

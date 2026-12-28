@@ -17,6 +17,7 @@ struct DevicesView: View {
     @State private var filter: DevicesFilter = .lan
     @State private var path = NavigationPath()
     @State private var editingDevice: DiscoveredDevice?
+    @State private var export = ExportState()
     /// Read here so changing the Settings choice re-sorts the list at once.
     @AppStorage(LANViewOrder.storageKey) private var lanOrderRaw = LANViewOrder.default.rawValue
 
@@ -47,6 +48,8 @@ struct DevicesView: View {
             }
             .titleRow(.devices)
         }
+        // On the stable stack, away from the list's own edit sheet, so each presentation has its own host.
+        .exports("Share device list as", formats: ExportFormat.devices, kind: DeviceListExport.fileKind, state: $export) { shareDevices(as: $0) }
         .onLinkArrival {
             editingDevice = nil
             // Two screens deep (history, then a device), the screens' own dismissals close only one.
@@ -102,12 +105,28 @@ struct DevicesView: View {
     }
 
     private var filterPicker: some View {
-        Picker("Show", selection: $filter) {
-            ForEach(DevicesFilter.allCases) { Text($0.rawValue).tag($0) }
+        HStack(spacing: 8) {
+            Picker("Show", selection: $filter) {
+                ForEach(DevicesFilter.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityLabel("Device filter")
+            if filter == .lan {
+                ExportButton(label: "Share device list", state: $export)
+                    .disabled(scanVM.devices.isEmpty)
+                    .accessibilityHint(scanVM.devices.isEmpty ? "Scan first" : "")
+            }
         }
-        .pickerStyle(.segmented)
-        .accessibilityLabel("Device filter")
         .clearListRow()
+    }
+
+    private func shareDevices(as format: ExportFormat) {
+        let list = scanVM.deviceListExport(inventory: lanInventory)
+        switch format {
+        case .csv: export.share(kind: DeviceListExport.fileKind, ext: "csv") { Data(list.csv().utf8) }
+        case .json: export.share(kind: DeviceListExport.fileKind, ext: "json") { try list.json() }
+        case .text, .pdf: export.share(text: list.text())
+        }
     }
 
     /// The plan's sections as grouped list sections; an empty title draws no header.

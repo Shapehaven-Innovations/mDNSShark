@@ -18,14 +18,6 @@ import DeviceFingerprint
          record(name: nil, rssi: -80, at: Date(timeIntervalSince1970: 1_800_000_001.5))]
     }
 
-    @Test func csvEscapesQuotesNewlinesAndFormulas() {
-        #expect(BLEAdvertisementLogExport.csvField("Sonos, Roam") == "\"Sonos, Roam\"")
-        #expect(BLEAdvertisementLogExport.csvField("He said \"hi\"") == "\"He said \"\"hi\"\"\"")
-        #expect(BLEAdvertisementLogExport.csvField("line\nbreak") == "\"line\nbreak\"")
-        #expect(BLEAdvertisementLogExport.csvField("=HYPERLINK(\"x\")") == "\"'=HYPERLINK(\"\"x\"\")\"")
-        #expect(BLEAdvertisementLogExport.csvField("plain") == "plain")
-    }
-
     @Test func csvHasHeaderAndOneLinePerRecord() {
         let csv = BLEAdvertisementLogExport.csv(twoRecords)
         #expect(csv.hasSuffix("\r\n"))

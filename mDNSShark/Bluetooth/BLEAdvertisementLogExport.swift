@@ -30,31 +30,19 @@ enum BLEAdvertisementLogExport {
             let fields: [String] = [
                 iso.string(from: r.at),
                 r.peripheralID.uuidString,
-                csvField(r.name ?? ""),
+                ExportFile.csvField(r.name ?? ""),
                 r.companyID.map { String(format: "0x%04X", $0) } ?? "",
-                csvField(r.companyName ?? ""),
-                csvField(r.serviceUUIDs.joined(separator: ";")),
+                ExportFile.csvField(r.companyName ?? ""),
+                ExportFile.csvField(r.serviceUUIDs.joined(separator: ";")),
                 String(r.rssi),
                 r.txPower.map(String.init) ?? "",
                 r.isConnectable.map { $0 ? "true" : "false" } ?? "",
-                csvField(r.manufacturerDataHex ?? ""),
-                csvField(serviceData),
+                ExportFile.csvField(r.manufacturerDataHex ?? ""),
+                ExportFile.csvField(serviceData)
             ]
             out += fields.joined(separator: ",") + "\r\n"
         }
         return out
-    }
-
-    /// Quotes a text field when it holds a delimiter and defuses spreadsheet formulas with a leading single quote.
-    static func csvField(_ value: String) -> String {
-        var text = value
-        if let first = text.unicodeScalars.first, "=+-@\t\r".unicodeScalars.contains(first) {
-            text = "'" + text
-        }
-        if text.contains(where: { $0 == "," || $0 == "\"" || $0 == "\r" || $0 == "\n" || $0 == "\r\n" }) {
-            return "\"" + text.replacingOccurrences(of: "\"", with: "\"\"") + "\""
-        }
-        return text
     }
 
     static let filePrefix = "mDNSShark-ble-advertisements-"

@@ -44,6 +44,7 @@ struct SecurityViewModelTests {
         vm.certificateChanges = [device.id: [CertificateChange(port: 8443, identityChanged: false), CertificateChange(port: 443, identityChanged: false)]]
         #expect(vm.findings.map(\.severity) == [.informational])
         #expect(vm.findings.first?.description.hasPrefix("Ports 443, 8443: new certificate with the same name and issuer") == true)
+        #expect(vm.findings.first?.description.contains("A copied certificate can look the same") == true)
         #expect(vm.status(of: device) == before)
 
         vm.certificateChanges = [device.id: [CertificateChange(port: 443, identityChanged: nil)]]
@@ -354,6 +355,60 @@ struct SecurityViewModelTests {
         #expect(text.contains("CVE-2026-114015"))
         #expect(text.contains("Total findings: 1  |  Vulnerable devices: 0"))
         #expect(text.contains("Critical: 0  |  Warning: 1  |  Informational: 0"))
+    }
+
+    // MARK: coverage
+
+    private func plain(_ ip: String, settled: Bool = true) -> DiscoveredDevice {
+        DiscoveredDevice(hostname: ip, ipAddress: ip, probesSettled: settled)
+    }
+
+    private var fiveDevices: [DiscoveredDevice] {
+        var refused = plain("192.168.1.5")
+        refused.probeRefused = true
+        return [plain("192.168.1.2"), plain("192.168.1.3"), plain("192.168.1.4"), refused, plain("192.168.1.6", settled: false)]
+    }
+
+    @Test func assessRecordsCoverage() {
+        let vm = makeViewModel()
+        vm.assess(devices: [])
+        #expect(vm.coverage == nil)
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        vm.assess(devices: fiveDevices, scannedAt: start)
+        #expect(vm.coverage == ScanCoverage(checked: 3, notProbed: 2))
+        // A later pass over the same scan keeps its date.
+        vm.assess(devices: fiveDevices)
+        #expect(vm.scannedAt == start)
+        var away = plain("10.0.5.9"), skipped = plain("192.168.1.7")
+        away.isOnLocalSubnet = false
+        skipped.paymentVendorSkip = PaymentVendorSkip(vendor: "Example Pay", inferred: false, sentARPTrigger: false)
+        vm.assess(devices: [away, skipped])
+        #expect(vm.coverage == ScanCoverage(checked: 0, notProbed: 2))
+    }
+
+    @Test func exportTextSaysNoDeviceFindingsWithCheckedAndNotProbedCounts() {
+        let vm = makeViewModel()
+        vm.assess(devices: fiveDevices)
+        #expect(vm.exportText.contains("3 devices checked; 2 devices were not probed"))
+        #expect(vm.exportText.contains("No findings on the 3 devices checked."))
+    }
+
+    @Test func aReportOnUnprobedDevicesNeverReadsAsClean() {
+        let vm = makeViewModel()
+        vm.assess(devices: [plain("192.168.1.6", settled: false)])
+        #expect(!vm.exportText.contains("No findings"))
+        #expect(vm.exportText.contains("No devices were checked"))
+    }
+
+    @Test func cleanLineStillAppearsWithOnlyThePhoneFinding() throws {
+        let vm = makeViewModel(osVersion: unpatched)
+        vm.assess(devices: fiveDevices)
+        let text = vm.exportText
+        #expect(text.contains("No findings on the 3 devices checked."))
+        #expect(text.contains("[This iPhone]"))
+        vm.assess(devices: [DiscoveredDevice(hostname: "a-switch", ipAddress: "192.168.1.61", openPorts: [23], probesSettled: true)])
+        #expect(!vm.exportText.contains("No findings"))
+        #expect(vm.report.groups.first?.deviceName == "This iPhone")
     }
 
     @Test func thisPhoneFindingSurvivesAScanWithDevices() {

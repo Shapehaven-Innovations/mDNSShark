@@ -2,6 +2,37 @@
 // Pure plan and pricing rules for PaywallView. Prices themselves always come from StoreKit.
 import Foundation
 
+/// What the Pro Tools offer can say to this user.
+enum ProToolsCardState: Equatable {
+    case buy(price: String)
+    /// A running TLS plan already unlocks it.
+    case included
+    case purchased
+    /// The store has not returned the product.
+    case unavailable
+}
+
+/// Which offer the paywall opens with.
+enum PaywallContext: Hashable { case tls, proTools }
+
+/// An amount from the user's own transaction or renewal, not from the product for sale.
+struct SubscriberPrice: Equatable {
+    let amount: Decimal
+    let currencyCode: String
+
+    init(amount: Decimal, currencyCode: String) {
+        self.amount = amount
+        self.currencyCode = currencyCode
+    }
+
+    init?(amount: Decimal?, currencyCode: String?) {
+        guard let amount, let currencyCode else { return nil }
+        self.init(amount: amount, currencyCode: currencyCode)
+    }
+
+    var text: String { amount.formatted(.currency(code: currencyCode)) }
+}
+
 enum PaywallPricing {
     typealias Plan = PurchaseManager.Plan
 
@@ -102,8 +133,60 @@ enum PaywallPricing {
             if let trialText { return "\(trialText.capitalizedFirst), then \(billed)" }
             return "Billed \(billed)"
         case .lifetime:
-            return lifetimePrice.map { "\($0) one-time purchase" }
+            // The amount stands beside it in the row.
+            return lifetimePrice == nil ? nil : "One-time purchase"
         }
+    }
+
+    // MARK: - Pro Tools
+
+    static func proToolsCardState(owned: Bool, hasTLS: Bool, price: String?) -> ProToolsCardState {
+        if owned { return .purchased }
+        if hasTLS { return .included }
+        return price.map(ProToolsCardState.buy) ?? .unavailable
+    }
+
+    /// The offer to show: the TLS plans stand in when Pro Tools cannot be sold, so a locked action never leads to an empty sheet.
+    static func shownContext(_ context: PaywallContext, card: ProToolsCardState, loadFinished: Bool) -> PaywallContext {
+        context == .proTools && card == .unavailable && loadFinished ? .tls : context
+    }
+
+    static func proToolsButtonTitle(_ card: ProToolsCardState) -> String {
+        switch card {
+        case .buy(let price): return "Buy Pro Tools for \(price)"
+        case .included, .purchased: return "You have Pro Tools"
+        case .unavailable: return "Buy Pro Tools"
+        }
+    }
+
+    static func proToolsDisclosure(_ card: ProToolsCardState) -> String {
+        switch card {
+        case .buy, .unavailable:
+            return "Charged to your Apple Account at purchase. Your scans and saved devices stay free. TLS Inspection plans already include Pro Tools."
+        case .included: return "Your TLS Inspection plan includes Pro Tools."
+        case .purchased: return "Pro Tools is already on this Apple Account."
+        }
+    }
+
+    /// What Restore found, for the alert after it.
+    static func restoreMessage(hasTLS: Bool, ownsProTools: Bool) -> String {
+        if hasTLS { return "TLS Inspection and Pro Tools are active." }
+        return ownsProTools ? "Pro Tools is active." : "No active purchases were found for this Apple Account."
+    }
+
+    // MARK: - The subscriber's own price
+
+    /// The price of the plan the user is on. The renewal price is for the plan they renew into, so after a switch it is not this one.
+    static func ownPrice(renewal: SubscriberPrice?, renewsSamePlan: Bool, paid: SubscriberPrice?) -> SubscriberPrice? {
+        (renewsSamePlan ? renewal : nil) ?? paid
+    }
+
+    /// The store's price is the one for new buyers, so it is only used when the user's own is unknown.
+    static func currentPlanPrice(own: SubscriberPrice?, displayPrice: String?) -> String? { own?.text ?? displayPrice }
+
+    /// Settings' line for a running subscription.
+    static func renewalStatus(renews: Date, price: SubscriberPrice?) -> String {
+        "Subscribed. Renews \(renews.formatted(date: .abbreviated, time: .omitted))\(price.map { " at \($0.text)" } ?? "")."
     }
 
     /// The line directly above the primary button (guideline 3.1.2: the billed amount

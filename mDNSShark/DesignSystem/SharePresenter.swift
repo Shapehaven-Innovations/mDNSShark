@@ -11,12 +11,12 @@ enum SharePresenter {
         return top
     }
 
-    /// False when there is nothing to present on; `completion` then never runs.
+    /// False when there is nothing to present on; `completion` then never runs. It gets false when the user cancelled.
     @discardableResult
-    static func share(_ items: [Any], completion: (() -> Void)? = nil) -> Bool {
+    static func share(_ items: [Any], completion: ((Bool) -> Void)? = nil) -> Bool {
         guard let presenter = topViewController() else { return false }
         let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
-        sheet.completionWithItemsHandler = { _, _, _, _ in completion?() }
+        sheet.completionWithItemsHandler = { _, completed, _, _ in completion?(completed) }
         sheet.popoverPresentationController?.sourceView = presenter.view
         presenter.present(sheet, animated: true)
         return true
