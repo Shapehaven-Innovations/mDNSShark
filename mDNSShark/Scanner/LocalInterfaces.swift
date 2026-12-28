@@ -72,6 +72,8 @@ enum LocalInterfaces {
         var gatewaysIPv4: [String] = []
         /// The subnet of the primary interface that contains its preferred IPv4; nil when unknown.
         var primarySubnet: IPv4Subnet?
+        /// True when the primary interface is Wi-Fi with an address the network gave it, not a self-assigned one.
+        var isOnWiFi = false
 
         init(primary: [String], all: [String], ipv4Subnets: [IPv4Subnet] = [], gatewaysIPv4: [String] = [], primarySubnet: IPv4Subnet? = nil) {
             self.primarySubnet = primarySubnet
@@ -103,8 +105,10 @@ enum LocalInterfaces {
         let primary = primaryInterface(from: interfaces)
         let preferred = primary.flatMap { NetworkScanner.preferredAddress(from: $0.ipv4) }.flatMap(ipv4Value)
         let primarySubnet = preferred.flatMap { value in primary?.ipv4Subnets.first { $0.contains(value) } }
-        return OwnAddresses(primary: primary?.addresses ?? [], all: interfaces.flatMap(\.addresses),
-                            ipv4Subnets: interfaces.flatMap(\.ipv4Subnets), primarySubnet: primarySubnet)
+        var own = OwnAddresses(primary: primary?.addresses ?? [], all: interfaces.flatMap(\.addresses),
+                               ipv4Subnets: interfaces.flatMap(\.ipv4Subnets), primarySubnet: primarySubnet)
+        own.isOnWiFi = primary?.functionalType == wifiInfrastructureType && preferred.map { $0 >> 16 != 0xA9FE } == true
+        return own
     }
 
     /// Internal match key for an address: the "%zone" suffix dropped and lowercased, since getifaddrs and a resolve can name the

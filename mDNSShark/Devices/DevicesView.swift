@@ -82,6 +82,7 @@ struct DevicesView: View {
                 NetworkLineView(line: NetworkLine(cidr: scanVM.networkCIDR, total: scanVM.devices.count,
                                                   counts: securityVM.statusCounts(among: scanVM.devices), isScanning: scanVM.isScanning))
                     .clearListRow()
+                if scanVM.showsFewDevicesHint { FewDevicesNote().clearListRow() }
             }
             TabBanners(tab: .devices)
 
