@@ -25,30 +25,24 @@ struct TopologyView: View {
         Set(pinnedIPsRaw.split(separator: ",").map(String.init).filter { !$0.isEmpty })
     }
 
+    /// The filters run over every device before any is left out, so changing a chip can move the nodes to new slots.
+    private var selection: TopologySelection {
+        let findings = securityVM.findings
+        let ips = pinnedIPs
+        return TopologySelection(sorted: prioritySorted(scanVM.devices, findings: findings), isPinned: { ips.contains($0.ipAddress) }, matches: {
+            TopologyNode.matchesFilters(securityVM.status(of: $0), securityFilters) && (typeFilters.isEmpty || typeFilters.contains($0.shownType))
+        })
+    }
+
     // Unit-circle positions: gateway at .zero, others at (cos θ, sin θ).
     // Actual pixel radius is applied at render time inside GeometryReader.
-    private var visibleNodes: [TopologyNode] {
-        let allDevices = scanVM.devices
-        let findings   = securityVM.findings
-        guard !allDevices.isEmpty else { return [] }
-
-        let ips       = pinnedIPs
-        let pinned    = allDevices.filter {  ips.contains($0.ipAddress) }
-        let nonPinned = allDevices.filter { !ips.contains($0.ipAddress) }
-        let auto      = Array(prioritySorted(nonPinned, findings: findings).prefix(10))
-        let toShow    = pinned + auto
-
-        // The layout comes from every shown device, so toggling a chip never moves a node; chips only hide nodes (see `matchingIDs`).
-        let filtered = toShow
-
-        let (hub, others) = Self.layout(filtered)
-        guard let gateway = hub else { return [] }
-        var result    = [TopologyNode(device: enriched(gateway, findings), position: .zero)]
-        guard !others.isEmpty else { return result }
-
+    private func nodes(of selection: TopologySelection) -> [TopologyNode] {
+        let findings = securityVM.findings
+        guard let hub = selection.hub else { return [] }
+        var result = [TopologyNode(device: enriched(hub, findings), position: .zero)]
         // One slot is held back for the services node so it never overlaps a device.
-        let slots = others.count + (scanVM.unattachedServices.isEmpty ? 0 : 1)
-        for (i, d) in others.enumerated() {
+        let slots = selection.others.count + (scanVM.unattachedServices.isEmpty ? 0 : 1)
+        for (i, d) in selection.others.enumerated() {
             result.append(TopologyNode(device: enriched(d, findings), position: unitPosition(index: i, of: slots)))
         }
         return result
@@ -63,30 +57,22 @@ struct TopologyView: View {
         return (hub, rest.filter { $0.isOnLocalSubnet != false } + rest.filter { $0.isOnLocalSubnet == false })
     }
 
-    /// The nodes the active chips let through; the rest keep their slot but are not drawn.
-    private func matchingIDs(_ nodes: [TopologyNode]) -> Set<UUID> {
-        Set(nodes.filter { node in
-            TopologyNode.matchesFilters(node.securityStatus, securityFilters)
-                && (typeFilters.isEmpty || typeFilters.contains(node.device.shownType))
-        }.map(\.id))
-    }
-
     private func unitPosition(index: Int, of total: Int) -> CGPoint {
         let a = 2 * Double.pi / Double(total) * Double(index) - Double.pi / 2
         return CGPoint(x: cos(a), y: sin(a))
     }
 
-    /// Where the services node sits: the last ring slot, the centre when no device exists, or nil when filters hide every device.
+    /// Where the services node sits: the last ring slot, or the centre when no device exists.
     private func servicesPosition(nodes: [TopologyNode]) -> CGPoint? {
         guard !scanVM.unattachedServices.isEmpty else { return nil }
-        if nodes.isEmpty { return scanVM.devices.isEmpty ? .zero : nil }
+        if nodes.isEmpty { return .zero }
         return unitPosition(index: nodes.count - 1, of: nodes.count)
     }
 
     var body: some View {
         // Evaluate once per render pass - avoids triple-computation and cross-call drift
-        let nodes = visibleNodes
-        let shown = matchingIDs(nodes)
+        let selection = self.selection
+        let nodes = self.nodes(of: selection)
         let servicesPos = servicesPosition(nodes: nodes)
         let services = scanVM.unattachedServices
         NavigationStack {
@@ -146,7 +132,7 @@ struct TopologyView: View {
                                     ZStack {
                                         Canvas { ctx, _ in
                                             // Off-network devices get a lighter dotted line; the rest keep the dashed one.
-                                            var targets: [(point: CGPoint, offNetwork: Bool)] = nodes.dropFirst().filter { shown.contains($0.id) }
+                                            var targets: [(point: CGPoint, offNetwork: Bool)] = nodes.dropFirst()
                                                 .map { ($0.position, $0.device.isOnLocalSubnet == false) }
                                             if let servicesPos, !nodes.isEmpty { targets.append((servicesPos, false)) }
                                             for target in targets {
@@ -168,9 +154,6 @@ struct TopologyView: View {
                                                 .contentShape(Rectangle())
                                                 .scaleEffect(scale)
                                                 .position(pixelPos(node.position))
-                                                .opacity(shown.contains(node.id) ? 1 : 0)
-                                                .allowsHitTesting(shown.contains(node.id))
-                                                .accessibilityHidden(!shown.contains(node.id))
                                                 .onTapGesture {
                                                     selectedDeviceID = node.device.id
                                                     selectedDevice = node.device
@@ -188,13 +171,6 @@ struct TopologyView: View {
                                                 .onTapGesture { showingServices = true }
                                                 .accessibilityAddTraits(.isButton)
                                         }
-
-                                        if shown.isEmpty && servicesPos == nil {
-                                            Text("No devices match the current filter.")
-                                                .font(.caption)
-                                                .foregroundColor(.secondary)
-                                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                        }
                                     }
                                     // Nodes glide to their new slots when devices join or leave, instead of jumping.
                                     .animation(.snappy(duration: 0.3), value: nodes.map(\.id))
@@ -202,6 +178,10 @@ struct TopologyView: View {
                                 .frame(height: 320)
                                 // The map is a fixed drawing; larger text would cover other nodes. Devices has the same facts at full size.
                                 .dynamicTypeSize(...DynamicTypeSize.xLarge)
+
+                                if let note = selection.note {
+                                    Text(note).font(.caption).foregroundColor(.secondary).padding(.top, 10)
+                                }
 
                                 // Legend - never covered by nodes
                                 FlowLayout(spacing: 14) {
