@@ -183,6 +183,12 @@ struct DiscoveredDevice: Identifiable, Equatable {
         return saved?.enteredMAC.map { "\($0) (entered by you)" } ?? Self.ownMACUnreadable
     }
 
+    /// Why a checked device on this network shows no MAC; `macsListed` says that iOS did list another device's MAC in this scan.
+    func missingMACNote(isOwnPhone: Bool, macsListed: Bool) -> String? {
+        guard macAddress == nil, !isOwnPhone, macsListed, isOnLocalSubnet == true, probeCoverage == .probed else { return nil }
+        return "iOS had no MAC address for this device when it was checked. Scanning again while it is awake may show it."
+    }
+
     /// True when the MAC is private or derived, so the vendor cannot be read from it.
     var hasLocallyAdministeredMAC: Bool { macAddress.map(MACAddressFacts.isLocallyAdministered) ?? false }
 
@@ -206,7 +212,9 @@ struct DiscoveredDevice: Identifiable, Equatable {
     /// from ever landing, since the field would no longer look empty. See
     /// `DeviceEnrichment.merge()`'s doc comment for the full reasoning.
     var displayInferredOS: String? {
-        inferredOS ?? manufacturer.flatMap { inferredOSFamily(forManufacturer: $0) }
+        // "Apple" alone names the maker; an Apple phone narrows it to iOS, whose version the network does not show.
+        if shownType == .phone, manufacturer?.contains("Apple") == true, inferredOS == nil || inferredOS == "Apple" { return "iOS (likely)" }
+        return inferredOS ?? manufacturer.flatMap { inferredOSFamily(forManufacturer: $0) }
     }
 
     /// Every model string the services advertise, so the type is a function of all the evidence and not of which service arrived first.

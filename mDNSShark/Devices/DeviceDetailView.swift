@@ -208,6 +208,9 @@ struct DeviceDetailView: View {
                         if isOwnPhone, device.macAddress == nil, device.saved?.enteredMAC == nil {
                             Text(DiscoveredDevice.ownMACPointer).font(.caption).foregroundColor(.secondary)
                         }
+                        if let note = device.missingMACNote(isOwnPhone: isOwnPhone, macsListed: scanVM.arpListedMACs) {
+                            Text(note).font(.caption).foregroundColor(.secondary)
+                        }
                         if let note = device.macNote(vendorLookup: { OUIDatabase.shared.manufacturer(for: $0) }) {
                             Text(note).font(.caption).foregroundColor(.secondary)
                         }
