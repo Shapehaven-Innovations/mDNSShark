@@ -24,26 +24,23 @@ final class PacketCaptureManager: ObservableObject {
     }()
     private nonisolated(unsafe) static let wholeSecondISO8601 = ISO8601DateFormatter()
 
-    private let sharedFileURL: URL = {
-        let base = FileManager.default
-            .containerURL(forSecurityApplicationGroupIdentifier: "group.beta.mDNSShark")
-            ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        return base.appendingPathComponent("packets.log")
-    }()
+    /// The folder shared with the packet tunnel; tests pass their own.
+    private let container: URL
+    private let sharedFileURL: URL
+    private let pcapFileURL: URL
+    private let metaFileURL: URL
+    private let exchangesLogURL: URL
 
-    private let pcapFileURL: URL = {
-        let base = FileManager.default
+    init(container: URL? = nil) {
+        let folder = container ?? FileManager.default
             .containerURL(forSecurityApplicationGroupIdentifier: "group.beta.mDNSShark")
             ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        return base.appendingPathComponent("capture.pcap")
-    }()
-
-    private let metaFileURL: URL = {
-        let base = FileManager.default
-            .containerURL(forSecurityApplicationGroupIdentifier: "group.beta.mDNSShark")
-            ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        return base.appendingPathComponent("capture-meta.json")
-    }()
+        self.container = folder
+        sharedFileURL = folder.appendingPathComponent("packets.log")
+        pcapFileURL = folder.appendingPathComponent("capture.pcap")
+        metaFileURL = folder.appendingPathComponent("capture-meta.json")
+        exchangesLogURL = CaptureFileProtection.exchangesLogURL(in: folder)
+    }
 
     func startCapture() {
         configureVPN { [weak self] error in
@@ -76,12 +73,22 @@ final class PacketCaptureManager: ObservableObject {
     /// Removes the on-device capture files and clears the in-memory packet list.
     func deleteCapture() {
         guard isTunnelDisconnected else { return }
-        for url in [sharedFileURL, pcapFileURL, metaFileURL] {
+        for url in [sharedFileURL, pcapFileURL, metaFileURL, exchangesLogURL] {
             try? FileManager.default.removeItem(at: url)
         }
         packets.removeAll()
         logOffset = 0
         hasCapture = false
+    }
+
+    /// Deletes exchanges.log when its capture is over seven days old. A capture can outlive the app, so the system is asked
+    /// whether the tunnel runs, not only this object. `tunnelActive` replaces that question in tests.
+    func purgeExpiredExchangesIfIdle(tunnelActive: (() async -> Bool)? = nil) async {
+        guard isTunnelDisconnected, !isCapturing, FileManager.default.fileExists(atPath: exchangesLogURL.path) else { return }
+        let isActive = if let tunnelActive { await tunnelActive() } else { await isTunnelActive() }
+        // Checked again, because a capture can start while the system answers.
+        guard !isActive, isTunnelDisconnected, !isCapturing else { return }
+        CaptureFileProtection.purgeExpiredExchanges(in: container)
     }
 
     /// Authoritative check for whether the capture tunnel is (or is about
