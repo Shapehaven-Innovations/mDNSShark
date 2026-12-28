@@ -287,4 +287,50 @@ final class DeviceEnrichmentTests: XCTestCase {
         let result = merge(existing: existing, incoming: incoming)
         XCTAssertEqual(result.inferredOS, "RouterOS 7.15 (exact)")
     }
+
+    // MARK: facts and certificates
+
+    private func facts(_ facts: [DeviceFact?], _ source: EnrichmentSource, certificates: [Int: TLSCertificateSummary] = [:]) -> DeviceEnrichment {
+        DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: [], source: source,
+                         facts: facts.compactMap { $0 }, certificatesByPort: certificates)
+    }
+
+    private var empty: EnrichedFields { EnrichedFields(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: []) }
+
+    func test_facts_unionAcrossSources_strongestWinsOnSameKey() {
+        let banner = facts([DeviceFact(label: "Server", value: "nginx", source: .portBanner, port: 80)], .portBanner)
+        let ssdp = facts([DeviceFact(label: "Server", value: "Linux UPnP/1.0", source: .ssdpDescription, port: 80)], .ssdpDescription)
+        XCTAssertEqual(merge(existing: empty, incoming: [banner, ssdp]).facts.map(\.value), ["Linux UPnP/1.0"])
+    }
+
+    func test_facts_perPortKeysDoNotCollide() {
+        let banner = facts([DeviceFact(label: "Server", value: "a", source: .portBanner, port: 80),
+                            DeviceFact(label: "Server", value: "b", source: .portBanner, port: 443)], .portBanner)
+        XCTAssertEqual(merge(existing: empty, incoming: [banner]).facts.map(\.value), ["a", "b"])
+    }
+
+    func test_facts_twoProtocolsMayEachNameAModel_andARepeatIsDropped() {
+        let ssdp = facts([DeviceFact(label: "Model", value: "R7000", source: .ssdpDescription)], .ssdpDescription)
+        let ubnt = facts([DeviceFact(label: "Model", value: "UDM", source: .ubiquitiDiscovery)], .ubiquitiDiscovery)
+        XCTAssertEqual(merge(existing: empty, incoming: [ssdp, ubnt, ssdp]).facts.map(\.value), ["UDM", "R7000"])
+    }
+
+    func test_certificates_perPortFirstStrongestWins() {
+        let strong = TLSCertificateSummary(sha256: "aa", isSelfSigned: true), weak = TLSCertificateSummary(sha256: "bb", isSelfSigned: true)
+        let result = merge(existing: empty, incoming: [facts([], .portBanner, certificates: [443: weak, 8443: weak]),
+                                                       facts([], .ssdpDescription, certificates: [443: strong])])
+        XCTAssertEqual(result.certificatesByPort, [443: strong, 8443: weak])
+    }
+
+    func test_factValuesAreTrimmedAndEmptyOnesDropped() {
+        XCTAssertEqual(DeviceFact(label: "Banner", value: "SSH-2.0-dropbear\r\n", source: .portBanner)?.value, "SSH-2.0-dropbear")
+        XCTAssertNil(DeviceFact(label: "Banner", value: " \r\n", source: .portBanner))
+        XCTAssertNil(DeviceFact(label: "Banner", value: nil, source: .portBanner))
+        XCTAssertEqual(DeviceFact(label: "Title", value: String(repeating: "x", count: 600), source: .portBanner)?.value.count, 513)
+    }
+
+    func test_mergeWithoutFactsStaysEmpty() {
+        let result = merge(existing: empty, incoming: [facts([], .ttlGuess)])
+        XCTAssertTrue(result.facts.isEmpty && result.certificatesByPort.isEmpty)
+    }
 }

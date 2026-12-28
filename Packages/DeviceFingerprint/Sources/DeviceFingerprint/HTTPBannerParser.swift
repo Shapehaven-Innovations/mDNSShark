@@ -1,6 +1,6 @@
 import Foundation
 
-public struct HTTPBannerInfo {
+public struct HTTPBannerInfo: Equatable {
     public let server: String?
     public let title: String?
     public let authRealm: String?
