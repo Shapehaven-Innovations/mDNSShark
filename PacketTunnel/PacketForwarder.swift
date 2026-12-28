@@ -1,6 +1,7 @@
 // PacketTunnel/PacketForwarder.swift
 import Foundation
 import NetworkExtension
+import HTTPExchange
 import Network
 import os
 
@@ -478,7 +479,12 @@ final class PacketForwarder {
         interceptor.openSession(
             key: key, srcIP: srcIP, dstIP: key.dstIP,
             clientISN: clientISN, flow: flow,
-            onDecryptedRequest: onDecryptedHTTPS ?? { _, _ in }
+            events: TLSSessionEvents(
+                decrypted: { [onDecryptedHTTPS] _, direction, data, meta in
+                    if direction == .request { onDecryptedHTTPS?(data, meta.sni) }
+                },
+                closed: { _, _, _ in }
+            )
         )
         return true
     }
