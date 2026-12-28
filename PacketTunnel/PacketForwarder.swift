@@ -23,6 +23,7 @@ final class PacketForwarder {
     private let tlsEvents: TLSSessionEvents?
     /// The LAN subnet routed into the tunnel, nil when LAN capture is off.
     private let lanRoute: LANIPv4Route?
+    private let sendBudget = SendBudget()
 
     /// Measures per-flow relay latency (session open → first reply) without
     /// the cost or Console-attachment requirement of `os.Logger`: signposts
@@ -93,7 +94,7 @@ final class PacketForwarder {
             // been answered yet when capture stopped would leave its
             // interval open forever instead of recording "no reply",
             // exactly the case this instrumentation exists to catch.
-            sessions.values.forEach { endSignpostIfNoReply($0); $0.connection.cancel() }
+            sessions.values.forEach { endSignpostIfNoReply($0); $0.endSending(); $0.connection.cancel() }
             sessions.removeAll()
         }
     }
@@ -223,8 +224,8 @@ final class PacketForwarder {
     // MARK: - TCP
 
     private func forwardTCP(_ ipPacket: Data, bytes: [UInt8]) {
-        guard bytes.count >= 40 else { return }  // 20 IP + 20 TCP minimum
         let ihl     = Int(bytes[0] & 0x0F) * 4
+        guard ihl >= 20, bytes.count >= ihl + 20 else { return }  // IP header + 20 TCP minimum
         let srcIP   = "\(bytes[12]).\(bytes[13]).\(bytes[14]).\(bytes[15])"
         let dstIP   = "\(bytes[16]).\(bytes[17]).\(bytes[18]).\(bytes[19])"
         let srcPort = UInt16(bytes[ihl])     << 8 | UInt16(bytes[ihl + 1])
@@ -237,6 +238,7 @@ final class PacketForwarder {
                    | UInt32(bytes[ihl+6]) << 8  | UInt32(bytes[ihl+7])
         let tcpAck = UInt32(bytes[ihl+8]) << 24 | UInt32(bytes[ihl+9]) << 16
                    | UInt32(bytes[ihl+10]) << 8 | UInt32(bytes[ihl+11])
+        let tcpWindow = UInt16(bytes[ihl+14]) << 8 | UInt16(bytes[ihl+15])
 
         let payload = payloadStart < ipPacket.count
             ? ipPacket.subdata(in: payloadStart..<ipPacket.count)
@@ -333,8 +335,9 @@ final class PacketForwarder {
                     // the same ephemeral source port before the old entry
                     // ages out) starts a fresh session here.
                     if isSYN, tcpSeq != session.clientISN {
+                        self.removeSessionIfCurrent(key: key, session: session)
                         if self.dstPort443Intercepted(key: key, srcIP: srcIP, bytes: bytes, ipPacket: ipPacket) { return }
-                        self.createTCPSession(key: key, srcIP: srcIP, srcPort: srcPort, clientISN: tcpSeq)
+                        self.createTCPSession(key: key, srcIP: srcIP, srcPort: srcPort, clientISN: tcpSeq, synWindow: tcpWindow)
                         return
                     }
                     // A relay-initiated close (real destination EOF, sent
@@ -354,8 +357,20 @@ final class PacketForwarder {
                     // underlying relay connection is already cancelled, so
                     // this ack is pure protocol courtesy, not data
                     // delivery — there's nothing left to forward it to.
-                    guard session.closedGracefully, !isRST else { return }
+                    if isRST {
+                        session.closedGracefully = false
+                        session.endSending()
+                        session.connection.cancel()
+                        return
+                    }
+                    if isACK {
+                        self.takeDeviceAck(session: session, key: key, ack: tcpAck, window: tcpWindow,
+                                           isPure: payload.isEmpty && !isFIN)
+                    }
+                    guard session.closedGracefully, self.sessions[key] === session else { return }
                     let consumed = UInt32(payload.count) &+ (isFIN ? 1 : 0)
+                    // An ACK for our remaining data consumes nothing and needs no answer.
+                    if isACK, consumed == 0, tcpSeq == session.clientSeq { return }
                     if tcpSeq == session.clientSeq {
                         session.clientSeq = session.clientSeq &+ consumed
                     }
@@ -386,9 +401,9 @@ final class PacketForwarder {
                         // SYN-ACK for a connection the device never asked
                         // for.
                         self.closeTCPSession(session, key: key, srcIP: srcIP, srcPort: srcPort,
-                                              sendReset: session.handshakeCompleted)
+                                              sendReset: session.handshakeCompleted, replaced: true)
                         if self.dstPort443Intercepted(key: key, srcIP: srcIP, bytes: bytes, ipPacket: ipPacket) { return }
-                        self.createTCPSession(key: key, srcIP: srcIP, srcPort: srcPort, clientISN: tcpSeq)
+                        self.createTCPSession(key: key, srcIP: srcIP, srcPort: srcPort, clientISN: tcpSeq, synWindow: tcpWindow)
                         return
                     }
                     // Device retransmitted its SYN. If our own SYN-ACK
@@ -414,6 +429,12 @@ final class PacketForwarder {
                 // acting on sequence numbers that aren't set up yet.
                 guard session.handshakeCompleted else { return }
 
+                if isACK {
+                    self.takeDeviceAck(session: session, key: key, ack: tcpAck, window: tcpWindow,
+                                       isPure: payload.isEmpty && !isFIN)
+                    guard self.sessions[key] === session else { return }
+                }
+
                 if isFIN {
                     self.handleDeviceFIN(session: session, key: key, srcIP: srcIP, srcPort: srcPort,
                                           tcpSeq: tcpSeq, payload: payload)
@@ -431,7 +452,7 @@ final class PacketForwarder {
                 if self.dstPort443Intercepted(key: key, srcIP: srcIP, bytes: bytes, ipPacket: ipPacket) {
                     return
                 }
-                self.createTCPSession(key: key, srcIP: srcIP, srcPort: srcPort, clientISN: tcpSeq)
+                self.createTCPSession(key: key, srcIP: srcIP, srcPort: srcPort, clientISN: tcpSeq, synWindow: tcpWindow)
                 return
             }
 
@@ -483,7 +504,8 @@ final class PacketForwarder {
         return true
     }
 
-    private func createTCPSession(key: SessionKey, srcIP: String, srcPort: UInt16, clientISN: UInt32) {
+    private func createTCPSession(key: SessionKey, srcIP: String, srcPort: UInt16, clientISN: UInt32,
+                                  synWindow: UInt16) {
         let conn = NWConnection(
             host: NWEndpoint.Host(key.dstIP),
             port: NWEndpoint.Port(rawValue: key.dstPort)!,
@@ -491,6 +513,7 @@ final class PacketForwarder {
         )
         let session = ActiveSession(connection: conn, srcIP: srcIP, srcPort: srcPort)
         session.clientISN = clientISN
+        session.synWindow = synWindow
         session.relaySignpostState = signposter.beginInterval(
             "relayFlow", id: signposter.makeSignpostID(),
             "TCP \(key.dstIP, privacy: .private):\(key.dstPort)"
@@ -543,7 +566,8 @@ final class PacketForwarder {
         let seq = session.serverSeq
         session.synAckSeq = seq
         session.clientSeq = session.clientISN &+ 1
-        session.serverSeq = seq &+ 1   // SYN consumes one sequence number
+        session.sendWindow = TCPSendWindow(initialSeq: seq &+ 1,   // SYN consumes one sequence number
+                                           peerWindow: session.synWindow, mss: Self.advertisedMSS, budget: sendBudget)
         sendSYNACK(session: session, key: key, srcIP: srcIP, srcPort: srcPort, seq: seq, ack: session.clientSeq)
     }
 
@@ -555,8 +579,7 @@ final class PacketForwarder {
             seq: seq, ack: ack, flags: 0x12, payload: Data(),
             options: Self.mssOption
         )
-        onPacket(packet, .inbound, true)
-        flow.writePackets([packet], withProtocols: [NSNumber(value: AF_INET)])
+        send([packet], for: session)
         logger.debug("[\(srcIP, privacy: .private(mask: .hash)):\(srcPort)→\(key.dstIP, privacy: .private(mask: .hash)):\(key.dstPort)] sendSYNACK seq=\(seq) ack=\(ack) mss=1460")
     }
 
@@ -570,10 +593,19 @@ final class PacketForwarder {
             srcIP: key.dstIP, dstIP: srcIP,
             srcPort: key.dstPort, dstPort: srcPort,
             seq: session.serverSeq, ack: session.clientSeq,
-            flags: flags, payload: Data()
+            flags: flags, window: session.upstream.advertise()
         )
-        onPacket(packet, .inbound, true)
-        flow.writePackets([packet], withProtocols: [NSNumber(value: AF_INET)])
+        send([packet], for: session)
+    }
+
+    /// Records, then writes. A refused write is repaired by retransmission, so it is logged once per session.
+    private func send(_ packets: [Data], for session: ActiveSession) {
+        for packet in packets { onPacket(packet, .inbound, true) }
+        let written = flow.writePackets(packets, withProtocols: packets.map { _ in NSNumber(value: AF_INET) })
+        if !written, !session.writeFailureLogged {
+            session.writeFailureLogged = true
+            logger.error("writePackets returned false")
+        }
     }
 
     /// RFC 9293 §3.10.7.1 reset generation for a segment that has no
@@ -612,14 +644,17 @@ final class PacketForwarder {
     /// desync our ack from what the device actually sent). Every call still
     /// acks: an in-window segment gets its bytes acked; an out-of-window one
     /// gets a duplicate ack of the unchanged `clientSeq`, telling the device
-    /// what to (re)send.
+    /// what to (re)send. Bytes beyond the upstream send limit are refused the
+    /// same way: not acked, so the device keeps them.
     private func handleDeviceData(session: ActiveSession, key: SessionKey, srcIP: String, srcPort: UInt16,
                                    tcpSeq: UInt32, payload: Data) {
         let expected = session.clientSeq
         let inWindow = tcpSeq == expected
         if inWindow {
-            session.clientSeq = session.clientSeq &+ UInt32(truncatingIfNeeded: payload.count)
-            session.connection.send(content: payload, completion: .idempotent)
+            if session.upstream.accepts(payload.count) {
+                session.clientSeq = session.clientSeq &+ UInt32(truncatingIfNeeded: payload.count)
+                sendUpstream(payload, session: session, key: key)
+            }
         } else {
             // UInt32 wrapping arithmetic throughout, deliberately not
             // Int32(bitPattern:): a diff that wraps to exactly 0x8000_0000
@@ -636,6 +671,24 @@ final class PacketForwarder {
             logger.debug("[\(srcIP, privacy: .private(mask: .hash)):\(srcPort)→\(key.dstIP, privacy: .private(mask: .hash)):\(key.dstPort)] DROP (\(label, privacy: .public)) seq=\(tcpSeq) expected=\(expected) len=\(payload.count)")
         }
         sendControlPacket(session: session, key: key, srcIP: srcIP, srcPort: srcPort, flags: 0x10)
+    }
+
+    /// A send error is left to the receive and state handlers, which report the same failure: closing here
+    /// could overtake a reply the server sent before it stopped reading.
+    private func sendUpstream(_ payload: Data, session: ActiveSession, key: SessionKey) {
+        let count = payload.count
+        session.upstream.began(count)
+        // Runs on `queue`, the connection's own queue.
+        session.connection.send(content: payload, completion: .contentProcessed { [weak self, weak session] _ in
+            guard let self, let session else { return }
+            let windowReopened = session.upstream.finished(count)
+            session.lastActivity = Date()   // a slow upload is not idle
+            if session.torndown {
+                if session.cancelWhenSent, session.upstream.unfinished == 0 { session.connection.cancel() }
+            } else if windowReopened, self.running, self.sessions[key] === session {
+                self.sendControlPacket(session: session, key: key, srcIP: session.srcIP, srcPort: session.srcPort, flags: 0x10)
+            }
+        })
     }
 
     /// A reply to the device's own FIN — previously it got nothing at all,
@@ -682,14 +735,19 @@ final class PacketForwarder {
     /// sends its own FIN, and that FIN's sequence number still needs to be
     /// acked even though this call's own final packet is unconditional.
     private func closeTCPSession(_ session: ActiveSession, key: SessionKey, srcIP: String, srcPort: UInt16,
-                                  deviceFINSeq: UInt32? = nil, sendReset: Bool = false, notifyDevice: Bool = true,
-                                  relayError: NWError? = nil) {
+                                 deviceFINSeq: UInt32? = nil, sendReset: Bool = false, notifyDevice: Bool = true,
+                                 relayError: NWError? = nil, replaced: Bool = false) {
         guard sessions[key] === session, !session.torndown else { return }
         session.torndown = true
         endSignpostIfNoReply(session)
         // Read before cancel(), which discards the path that says whether Local Network access was denied.
         let unsatisfiedReason = session.connection.currentPath?.unsatisfiedReason
-        session.connection.cancel()
+        if !sendReset, notifyDevice, session.upstream.unfinished > 0 {
+            // The device already has ACKs for these bytes. The idle sweep cancels if they never finish.
+            session.cancelWhenSent = true
+        } else {
+            session.connection.cancel()
+        }
         // Left in `sessions` (marked torndown) instead of removed
         // immediately, and lastActivity refreshed so the existing 60s idle
         // sweep reaps it: the device's own closing FIN/ACK for this same
@@ -702,7 +760,10 @@ final class PacketForwarder {
         // otherwise normal FIN/FIN/ACK exchange, before this fix.
         session.lastActivity = Date()
 
-        guard notifyDevice else { return }
+        guard notifyDevice else {
+            session.endSending()
+            return
+        }
 
         guard session.handshakeCompleted else {
             // No SYN-ACK was ever sent (the relay's own connection never
@@ -723,22 +784,80 @@ final class PacketForwarder {
         }
 
         if let deviceFINSeq {
-            let bumped = max(session.clientSeq, deviceFINSeq &+ 1)
-            if bumped != session.clientSeq {
-                session.clientSeq = bumped
-                sendControlPacket(session: session, key: key, srcIP: srcIP, srcPort: srcPort, flags: 0x10)
-            }
+            // handleDeviceFIN only passes the FIN's number once everything before it has arrived.
+            session.clientSeq = deviceFINSeq &+ 1
+            sendControlPacket(session: session, key: key, srcIP: srcIP, srcPort: srcPort, flags: 0x10)
         }
-        sendControlPacket(session: session, key: key, srcIP: srcIP, srcPort: srcPort,
-                           flags: sendReset ? 0x04 : 0x11)
-        if !sendReset {
-            // Our FIN just consumed one sequence number, same as any other
-            // TCP segment; the torndown-session branch in forwardTCP needs
-            // this to already be advanced when it acks a device FIN/data
-            // segment that arrives after this call returns.
-            session.serverSeq &+= 1
+        if sendReset, !replaced, let window = session.sendWindow, !window.isDrained {
+            // The server sent these bytes before it reset, so the RST follows them. Until then the device's own data gets no answer.
+            window.enqueueReset()
+            pump(session, key: key)
+        } else if sendReset {
+            sendControlPacket(session: session, key: key, srcIP: srcIP, srcPort: srcPort, flags: 0x04)
+            session.endSending()
+        } else {
+            // The FIN follows the last held byte, and the timer keeps both going until the device has them.
             session.closedGracefully = true
+            session.sendWindow?.enqueueFIN()
+            pump(session, key: key)
         }
+    }
+
+    // MARK: - Sending to the device
+
+    private func takeDeviceAck(session: ActiveSession, key: SessionKey, ack: UInt32, window: UInt16, isPure: Bool) {
+        guard let sendWindow = session.sendWindow else { return }
+        sendWindow.acknowledge(ack: ack, window: window, isPure: isPure, now: ProcessInfo.processInfo.systemUptime)
+        pump(session, key: key)
+        guard session.receivePaused, !session.torndown, sendWindow.canAccept, sessions[key] === session else { return }
+        session.receivePaused = false
+        receiveTCP(conn: session.connection, key: key, srcIP: session.srcIP, srcPort: session.srcPort, session: session)
+    }
+
+    /// Sends whatever the window allows or the timeout demands, then sets the timer. Runs after every change to `sendWindow`.
+    private func pump(_ session: ActiveSession, key: SessionKey) {
+        guard let window = session.sendWindow else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let segments = window.retransmissions(now: now) + window.segmentsToSend(now: now)
+        if !segments.isEmpty {
+            let advertised = session.upstream.advertise()
+            send(segments.map {
+                buildIPv4TCPPacket(
+                    srcIP: key.dstIP, dstIP: session.srcIP,
+                    srcPort: key.dstPort, dstPort: session.srcPort,
+                    seq: $0.seq, ack: session.clientSeq,
+                    flags: $0.fin ? 0x11 : 0x18, window: advertised, payload: $0.payload
+                )
+            }, for: session)
+        }
+        if window.mustReset {
+            sendControlPacket(session: session, key: key, srcIP: session.srcIP, srcPort: session.srcPort, flags: 0x04)
+            removeSessionIfCurrent(key: key, session: session)
+        } else if let deadline = window.nextDeadline {
+            setSendTimer(session, key: key, deadline: deadline, now: now)
+        } else if session.torndown {
+            // Everything arrived. The entry stays for the idle sweep, to answer the device's own FIN.
+            session.endSending()
+            session.lastActivity = Date()
+        }
+    }
+
+    private func setSendTimer(_ session: ActiveSession, key: SessionKey, deadline: TimeInterval, now: TimeInterval) {
+        guard session.sendDeadline.needsTimer(at: deadline) else { return }
+        let timer: DispatchSourceTimer
+        if let existing = session.sendTimer {
+            timer = existing
+        } else {
+            timer = DispatchSource.makeTimerSource(queue: queue)
+            timer.setEventHandler { [weak self, weak session] in
+                guard let self, let session, self.running, self.sessions[key] === session else { return }
+                session.sendDeadline.fired()
+                self.pump(session, key: key)
+            }
+            session.sendTimer = timer
+            timer.resume()
+        }
+        timer.schedule(deadline: .now() + max(deadline - now, 0.001), leeway: .milliseconds(20))
     }
 
     private func receiveTCP(conn: NWConnection, key: SessionKey,
@@ -751,12 +870,19 @@ final class PacketForwarder {
             // this guard): without it, a data segment could be sent to the
             // device after our FIN, at the FIN's own sequence number, which
             // a real TCP stack answers with RST.
-            guard let self, self.running, self.sessions[key] === session, !session.torndown else { return }
+            // The exception is a session draining before its RST: a failed connection can still hand over its last read.
+            guard let self, self.running, self.sessions[key] === session,
+                  !session.torndown || session.sendWindow?.resetQueued == true else { return }
             if let payload = content, !payload.isEmpty, session.handshakeCompleted {
                 self.writeToDevice(payload, session: session, key: key, srcIP: srcIP, srcPort: srcPort)
             }
             if !isComplete && error == nil {
-                self.receiveTCP(conn: conn, key: key, srcIP: srcIP, srcPort: srcPort, session: session)
+                if session.sendWindow?.canAccept ?? true {
+                    self.receiveTCP(conn: conn, key: key, srcIP: srcIP, srcPort: srcPort, session: session)
+                } else {
+                    // takeDeviceAck reads on once the device has caught up.
+                    session.receivePaused = true
+                }
             } else {
                 // The real destination closed (or the connection errored).
                 // Tell the device via a synthetic FIN (graceful) or RST
@@ -769,28 +895,11 @@ final class PacketForwarder {
         }
     }
 
-    /// Splits a real-destination reply into MSS-sized segments instead of
-    /// one packet holding the whole payload, same fix and same reasoning as
-    /// `TLSSession.writeToDevice` in TLSInterceptor.swift (2026-09-26): a
-    /// reply easily runs past 1460 bytes, and a single oversized synthetic
-    /// segment silently violates the MSS advertised in our own SYN-ACK and
-    /// the tunnel's MTU, which the device's kernel just never acks.
+    /// `TCPSendWindow` splits the reply into MSS-sized segments: a larger one violates the MSS in our SYN-ACK
+    /// and the tunnel's MTU, and the device's kernel never acks it.
     private func writeToDevice(_ data: Data, session: ActiveSession, key: SessionKey, srcIP: String, srcPort: UInt16) {
-        var offset = data.startIndex
-        while offset < data.endIndex {
-            let end = data.index(offset, offsetBy: Self.advertisedMSS, limitedBy: data.endIndex) ?? data.endIndex
-            let chunk = data[offset..<end]
-            let packet = buildIPv4TCPPacket(
-                srcIP: key.dstIP, dstIP: srcIP,
-                srcPort: key.dstPort, dstPort: srcPort,
-                seq: session.serverSeq, ack: session.clientSeq,
-                flags: 0x18, payload: Data(chunk)
-            )
-            session.serverSeq &+= UInt32(truncatingIfNeeded: chunk.count)
-            onPacket(packet, .inbound, true)
-            flow.writePackets([packet], withProtocols: [NSNumber(value: AF_INET)])
-            offset = end
-        }
+        session.sendWindow?.enqueue(data)
+        pump(session, key: key)
         session.lastActivity = Date()
         if !session.firstReplyRecorded, let state = session.relaySignpostState {
             session.firstReplyRecorded = true
@@ -856,11 +965,12 @@ final class PacketForwarder {
     /// is derived from the resulting header length, so the offset byte is
     /// 0x50 only for the no-options case, not hardcoded.
     private func buildIPv4TCPPacket(srcIP: String, dstIP: String,
-                                     srcPort: UInt16, dstPort: UInt16,
-                                     seq: UInt32, ack: UInt32 = 0,
-                                     flags: UInt8 = 0x18,
-                                     payload: Data = Data(),
-                                     options: Data = Data()) -> Data {
+                                    srcPort: UInt16, dstPort: UInt16,
+                                    seq: UInt32, ack: UInt32 = 0,
+                                    flags: UInt8 = 0x18,
+                                    window: UInt16 = 65_535,
+                                    payload: Data = Data(),
+                                    options: Data = Data()) -> Data {
         var opts = options
         while opts.count % 4 != 0 { opts.append(0x00) }
         precondition(opts.count <= 40, "TCP options exceed the 40-byte maximum")
@@ -888,7 +998,7 @@ final class PacketForwarder {
         p.appendBE32(ack)
         p.append(dataOffsetByte)
         p.append(flags)
-        p.appendBE16(65535)                 // window size
+        p.appendBE16(window)
         p.appendBE16(0x0000)               // TCP checksum, patched below
         p.appendBE16(0x0000)               // urgent pointer
         p.append(opts)
@@ -952,8 +1062,10 @@ final class PacketForwarder {
     private func removeIdleSessions() {
         let cutoff = Date().addingTimeInterval(-60)
         sessions = sessions.filter { _, session in
-            if session.lastActivity < cutoff {
+            // While data is unacknowledged the send timer decides: it gives up after about 40 seconds without an answer.
+            if session.lastActivity < cutoff, session.sendWindow?.isDrained ?? true {
                 endSignpostIfNoReply(session)
+                session.endSending()
                 session.connection.cancel()
                 return false
             }
@@ -980,6 +1092,8 @@ final class PacketForwarder {
     private func removeSessionIfCurrent(key: SessionKey, session: ActiveSession) {
         guard sessions[key] === session else { return }
         endSignpostIfNoReply(session)
+        session.endSending()
+        session.connection.cancel()
         sessions.removeValue(forKey: key)
     }
 }
@@ -1009,7 +1123,19 @@ final class ActiveSession {
     // would tell the device every filtered/dropped destination port is open.
     var clientISN: UInt32 = 0
     var clientSeq: UInt32 = 0
-    var serverSeq: UInt32 = 100_000
+    /// Our next sequence number to the device. `sendWindow` owns it from the handshake until `endSending`.
+    var serverSeq: UInt32 { sendWindow?.controlSequence ?? storedServerSeq }
+    private var storedServerSeq: UInt32 = 100_000
+    var synWindow: UInt16 = 0
+    var sendWindow: TCPSendWindow?
+    var sendTimer: DispatchSourceTimer?
+    var sendDeadline = LazyDeadline()
+    /// No upstream read is outstanding because the device has not taken what was already read.
+    var receivePaused = false
+    var upstream = UpstreamSendGate()
+    /// Teardown left the connection open so bytes already acked to the device still go out.
+    var cancelWhenSent = false
+    var writeFailureLogged = false
     var synAckSeq: UInt32?
     var handshakeCompleted = false
     // Guards closeTCPSession against sending its teardown packet twice, e.g.
@@ -1037,6 +1163,14 @@ final class ActiveSession {
         self.connection = connection
         self.srcIP = srcIP
         self.srcPort = srcPort
+    }
+
+    /// Stops sending to the device and returns the budget. Every path that ends or removes a session calls it.
+    func endSending() {
+        storedServerSeq = serverSeq
+        sendWindow = nil
+        sendTimer?.cancel()
+        sendTimer = nil
     }
 }
 
