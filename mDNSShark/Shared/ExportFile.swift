@@ -33,6 +33,16 @@ enum ExportFile {
             .count
     }
 
+    /// Removes every leftover export with this extension, for kinds named after a host.
+    @discardableResult
+    static func purgeStale(ext: String, directory: URL = FileManager.default.temporaryDirectory) -> Int {
+        let fm = FileManager.default
+        let names = (try? fm.contentsOfDirectory(atPath: directory.path)) ?? []
+        return names.filter { $0.hasPrefix("mDNSShark-") && $0.hasSuffix(".\(ext)") }
+            .filter { (try? fm.removeItem(at: directory.appendingPathComponent($0))) != nil }
+            .count
+    }
+
     private static func prefix(_ kind: String) -> String { "mDNSShark-\(kind)-" }
 
     /// Quotes a text cell when it holds a delimiter, and puts a single quote before one a spreadsheet would run as a formula.

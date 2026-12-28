@@ -65,6 +65,7 @@ struct ContentView: View {
             // With no splash (VoiceOver) the banner shows right away instead of after the splash.
             if !showSplash { showOnboardingIfNeeded() }
             Task {
+                ExportFile.purgeStale(ext: "har")
                 await coordinator.packetCaptureManager.purgeExpiredExchangesIfIdle()
                 await coordinator.packetCaptureManager.restoreLastCapture()
             }

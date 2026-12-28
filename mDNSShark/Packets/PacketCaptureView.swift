@@ -250,7 +250,7 @@ struct PacketCaptureScreen: View {
             // An alert, because iOS 27 opens a confirmation dialog away from the button.
             .alert("Export HAR", isPresented: $showHARChoice) {
                 Button("Full (headers, cookies and bodies)") { exportHAR(.full) }
-                Button("Metadata only (no header values or bodies)") { exportHAR(.metadataOnly) }
+                Button("Metadata only (no header or query values, no bodies)") { exportHAR(.metadataOnly) }
                 Button("Cancel", role: .cancel) {}
             } message: {
                 let count = harRows.count
@@ -358,7 +358,7 @@ struct PacketCaptureScreen: View {
         try? fm.removeItem(at: tmp)
         try? fm.copyItem(at: urls.pcap, to: tmp)
 
-        var items: [Any] = [tmp]
+        var items = [tmp]
         if fm.fileExists(atPath: urls.meta.path) {
             let metaTmp = fm.temporaryDirectory.appendingPathComponent("\(stem)-meta.json")
             try? fm.removeItem(at: metaTmp)
@@ -367,7 +367,14 @@ struct PacketCaptureScreen: View {
             }
         }
 
-        SharePresenter.share(items) { if $0 { coordinator.noteSuccess(.share) } }
+        let shared = items
+        Task {
+            switch await SharePresenter.share(shared, removing: shared) {
+            case .completed: coordinator.noteSuccess(.share)
+            case .notShown: actions.notice = ExchangeActions.notShownText
+            case .cancelled: break
+            }
+        }
     }
 
     // Names exports by capture start (meta captureStart, else first packet) so pcap and meta pair up.

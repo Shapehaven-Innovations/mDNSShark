@@ -424,7 +424,7 @@ struct SettingsView: View {
     private func shareGeneratedCert() {
         guard let url = pendingCertExport else { return }
         pendingCertExport = nil
-        SharePresenter.share([url])
+        Task { await SharePresenter.share([url]) }
     }
 
     // MARK: - Import logic

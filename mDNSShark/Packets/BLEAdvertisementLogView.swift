@@ -133,11 +133,8 @@ struct BLEAdvertisementLogView: View {
             return
         }
 
-        if !SharePresenter.share([url], completion: { completed in
-            try? FileManager.default.removeItem(at: url)
-            if completed { coordinator.noteSuccess(.share) }
-        }) {
-            try? fm.removeItem(at: url)
+        Task {
+            if await SharePresenter.share([url], removing: [url]) == .completed { coordinator.noteSuccess(.share) }
         }
     }
 }

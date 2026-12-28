@@ -10,6 +10,8 @@ final class ExchangeActions: ObservableObject {
     @Published var notice: String?
     @Published var exportFailed = false
 
+    static let notShownText = "The share sheet could not open. Try again."
+
     private let store: ExchangeStore
     private let purchase = PurchaseManager.shared
     private let shared: () -> Void
@@ -47,11 +49,11 @@ final class ExchangeActions: ObservableObject {
                 return try? ExportFile.write(data, kind: Self.fileName(name), ext: "har")
             }.value
             guard let file else { exportFailed = true; return }
-            let shown = SharePresenter.share([file]) { [shared] done in
-                try? FileManager.default.removeItem(at: file)
-                if done { shared() }
+            switch await SharePresenter.share([file], removing: [file]) {
+            case .completed: shared()
+            case .notShown: notice = Self.notShownText
+            case .cancelled: break
             }
-            if !shown { try? FileManager.default.removeItem(at: file) }
         }
     }
 

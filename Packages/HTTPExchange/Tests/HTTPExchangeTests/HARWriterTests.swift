@@ -82,7 +82,7 @@ private typealias Object = [String: Any]
         let text = try #require(String(bytes: data, encoding: .utf8))
         #expect(text.contains("SECRET") == false)
         #expect(text.contains(Data("SECRET".utf8).base64EncodedString()) == false)
-        #expect(try log([record], .metadataOnly)["comment"] as? String == "metadata only: header values and bodies omitted")
+        #expect(try log([record], .metadataOnly)["comment"] as? String == "metadata only: header values, query values and bodies omitted")
         let entry = try entry(record, .metadataOnly)
         let request = try #require(entry["request"] as? Object)
         #expect((request["headers"] as? [Object])?.map { $0["name"] as? String } == ["Authorization", "Cookie", "Content-Type"])
@@ -90,6 +90,24 @@ private typealias Object = [String: Any]
         #expect((request["cookies"] as? [Object])?.isEmpty == true)
         #expect(request["bodySize"] as? Int == 6)
         #expect(((entry["response"] as? Object)?["content"] as? Object)?["size"] as? Int == 6)
+    }
+
+    @Test func metadataOnlyKeepsQueryNamesWithoutValues() throws {
+        func request(_ target: String) throws -> Object {
+            let record = exchange(request: requestMessage("GET", target, headers: [("Referer", "https://x/?t=SECRET")]),
+                                  response: responseMessage(302, headers: [("Location", "/cb?code=SECRET")]))
+            let data = try HARWriter.data(records: [record], detail: .metadataOnly, creatorVersion: "2.0") { _ in nil }
+            #expect(String(bytes: data, encoding: .utf8)?.contains("SECRET") == false, "\(target)")
+            return try #require(try entry(record, .metadataOnly)["request"] as? Object)
+        }
+        let plain = try request("/v1/me?token=SECRET&page=SECRET=2&a%20b=SECRET&empty=#SECRET")
+        #expect(plain["url"] as? String == "https://api.example.com/v1/me?token=&page=&a%20b=&empty=")
+        #expect(plain["queryString"] as? [[String: String]] == ["token", "page", "a b", "empty"].map { ["name": $0, "value": ""] })
+        #expect(try request("http://user:SECRET@other.example:8080/a@b?k=SECRET")["url"] as? String == "http://other.example:8080/a@b?k=")
+        // Text without "=" can be a value just as well as a name.
+        #expect(try request("/v1?SECRET")["url"] as? String == "https://api.example.com/v1")
+        #expect(try request("/v1#SECRET")["url"] as? String == "https://api.example.com/v1")
+        #expect(try request("/plain")["url"] as? String == "https://api.example.com/plain")
     }
 
     @Test func queryStringAndCookiesAreParsed() throws {
