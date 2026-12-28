@@ -43,6 +43,21 @@ struct LANScanEntry: Equatable {
 
     func isAnchored(to other: LANScanEntry) -> Bool { LANMatcher.anchored(network, wifi, other.network, other.wifi) }
 
+    /// Moves everything about the records in `map` to the record each one maps to, which keeps its own probe answers.
+    mutating func remapRecords(_ map: [UUID: UUID]) {
+        func moved(_ ids: [UUID]) -> [UUID] {
+            var seen = Set<UUID>()
+            return ids.map { map[$0] ?? $0 }.filter { seen.insert($0).inserted }
+        }
+        bound = moved(bound)
+        seen = moved(seen)
+        for (old, new) in map {
+            guard let snapshot = snapshots.removeValue(forKey: old), snapshots[new] == nil else { continue }
+            snapshots[new] = snapshot
+        }
+        for index in events.indices { events[index].recordID = map[events[index].recordID] ?? events[index].recordID }
+    }
+
     /// Drops everything about records that `keep` refuses.
     mutating func filterRecords(_ keep: (UUID) -> Bool) {
         bound.removeAll { !keep($0) }

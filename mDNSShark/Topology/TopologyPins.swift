@@ -40,6 +40,11 @@ struct TopologyPins: Equatable {
         }
     }
 
+    /// Moves the pins of records that were folded into another one to that record.
+    mutating func follow(_ absorbed: [UUID: UUID]) {
+        for index in pins.indices { pins[index].record = pins[index].record.map { absorbed[$0] ?? $0 } }
+    }
+
     private static func matches(_ pin: Pin, _ recordID: UUID?, _ ip: String, _ network: LANNetwork?) -> Bool {
         if let record = pin.record { return record == recordID }
         guard let pinnedOn = pin.network, let network else { return false }

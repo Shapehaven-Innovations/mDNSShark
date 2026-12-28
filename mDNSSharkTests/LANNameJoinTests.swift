@@ -12,9 +12,18 @@ struct LANNameJoinTests {
     private let workMAC = "02:11:22:33:44:02"
     private let host = "Studio-Desk.local."
 
+    private let defaults = UserDefaults(suiteName: "LANNameJoinTests.\(UUID().uuidString)")!
+    private var pins: TopologyPins { TopologyPins(raw: defaults.string(forKey: TopologyPins.storageKey) ?? "") }
+
     private func inventory() -> LANInventory {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("lan-join-\(UUID().uuidString)/devices.json")
-        return LANInventory(store: LANInventoryStore(fileURL: url), debounce: .seconds(60))
+        return LANInventory(store: LANInventoryStore(fileURL: url), debounce: .seconds(60), defaults: defaults)
+    }
+
+    private func pin(_ record: UUID) {
+        var pins = pins
+        pins.toggle(recordID: record, ip: "10.0.0.7", network: work)
+        defaults.set(pins.raw, forKey: TopologyPins.storageKey)
     }
 
     private func obs(_ ip: String, mac: String?, host: String, type: String? = "computer", at: TimeInterval = 0,
@@ -81,6 +90,25 @@ struct LANNameJoinTests {
         #expect(inv.record(forRow: away.rowID)?.id == id)
         #expect(inv.records.map(\.id) == [id])
         #expect(inv.records.first?.firstSeen == t0 - 100)
+    }
+
+    @Test("folding the duplicate keeps its change history and its pin") func foldKeepsHistory() {
+        let inv = inventory()
+        let first = obs("10.0.0.7", mac: workMAC, host: host, at: -100), other = obs("10.0.0.9", mac: "02:11:22:33:44:09", host: "lamp.local", at: -100)
+        scan(inv, work, first, other)
+        let duplicate = inv.record(forRow: first.rowID)!.id
+        pin(duplicate)
+        let row = obs("192.168.1.20", mac: homeMAC, host: host)
+        scan(inv, home, row)
+        inv.save(LANEdit(name: "Desk"), forRow: row.rowID)
+        let id = inv.record(forRow: row.rowID)!.id
+
+        scan(inv, work, obs("10.0.0.7", mac: workMAC, host: host, at: 100), obs("10.0.0.9", mac: "02:11:22:33:44:09", host: "lamp.local", at: 100))
+        #expect(inv.historyEntries.count == 3)
+        #expect(inv.historyEntries.first?.bound.contains(id) == true)
+        #expect(inv.historyEntries.first?.seen.contains(id) == true)
+        #expect(!inv.historyEntries.contains { $0.bound.contains(duplicate) || $0.seen.contains(duplicate) })
+        #expect(pins.contains(recordID: id, ip: "192.168.1.20", network: home))
     }
 
     @Test("default names never join", arguments: ["iPhone.local", "MacBook-Pro.local.", "macbook-pro-2.local", "mac.lan", "Android-14.local", "printer"])

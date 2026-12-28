@@ -129,6 +129,8 @@ struct LANReconcileResult: Equatable {
     var suggestions: [LANSuggestion]
     /// For each row, the records it could be but was not matched to: several fit, or only the name does.
     var ambiguousCandidates: [UUID: [UUID]] = [:]
+    /// Records this pass removed as duplicates, each with the record that took them in.
+    var absorbed: [UUID: UUID] = [:]
 }
 
 enum LANMatcher {
@@ -520,7 +522,8 @@ enum LANMatcher {
             var seenIDs = Set<UUID>()
             return ids.map(followed).filter { remaining.contains($0) && seenIDs.insert($0).inserted }
         }.filter { !$0.value.isEmpty }
-        return LANReconcileResult(records: recs, bindings: bindings, suggestions: suggestions, ambiguousCandidates: kept)
+        return LANReconcileResult(records: recs, bindings: bindings, suggestions: suggestions, ambiguousCandidates: kept,
+                                  absorbed: absorbed.mapValues(followed).filter { remaining.contains($0.value) })
     }
 
     private struct WriteResult {

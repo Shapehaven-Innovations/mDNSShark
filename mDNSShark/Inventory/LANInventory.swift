@@ -41,6 +41,8 @@ final class LANInventory: ObservableObject {
     let store: LANInventoryStore
     let history: LANChangeStore
     var isWritable: Bool { store.isWritable }
+    /// Where the map's pins are kept.
+    private let defaults: UserDefaults
     private let debounce: Duration
     private var lateTask: Task<Void, Never>?
     private var provisionalTask: Task<Void, Never>?
@@ -52,7 +54,9 @@ final class LANInventory: ObservableObject {
     private let logger = Logger(subsystem: "com.mDNSShark", category: "LANInventory")
 
     /// `history` defaults to a file beside the saved devices.
-    init(store: LANInventoryStore, history: LANChangeStore? = nil, debounce: Duration = .seconds(2), provisionalDelay: Duration = .milliseconds(300)) {
+    init(store: LANInventoryStore, history: LANChangeStore? = nil, debounce: Duration = .seconds(2), provisionalDelay: Duration = .milliseconds(300),
+         defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         self.store = store
         self.history = history ?? LANChangeStore(fileURL: store.fileURL.deletingLastPathComponent().appendingPathComponent("changes.json"))
         self.debounce = debounce
@@ -117,6 +121,22 @@ final class LANInventory: ObservableObject {
             logger.error("Change history write failed: \(error.localizedDescription, privacy: .public)")
         }
         if history.revision != before { historyEntries = history.entries }
+    }
+
+    /// Hands the history and the pins of folded records to the records that took them in. Runs before the next history entry is
+    /// saved, which forgets every record that no longer exists.
+    private func follow(_ absorbed: [UUID: UUID]) {
+        guard !absorbed.isEmpty else { return }
+        updateHistory { try $0.remap(absorbed) }
+        updatePins { $0.follow(absorbed) }
+    }
+
+    private func updatePins(_ change: (inout TopologyPins) -> Void) {
+        let raw = defaults.string(forKey: TopologyPins.storageKey) ?? ""
+        let before = TopologyPins(raw: raw)
+        var pins = before
+        change(&pins)
+        if pins != before || pins.isEmpty != raw.isEmpty { defaults.set(pins.raw, forKey: TopologyPins.storageKey) }
     }
 
     /// The record a live row is bound to; held, ambiguous and unmatched rows have none.
@@ -211,6 +231,7 @@ final class LANInventory: ObservableObject {
         var recs = store.records
         var recordID: UUID?
         var createdFrom: LANObservation?
+        var absorbed: [UUID: UUID] = [:]
         if case .record(let id)? = bindings[rowID], recs.contains(where: { $0.id == id }) { recordID = id }
         if recordID == nil {
             guard let input = input ?? scanVM?.lanScanInput(), var observation = input.observations.first(where: { $0.rowID == rowID }),
@@ -229,6 +250,7 @@ final class LANInventory: ObservableObject {
             default: return .failure(.nothingToSaveAgainst)
             }
             recs = result.records
+            absorbed = result.absorbed
             createdFrom = observation
         }
         guard let id = recordID, let index = recs.firstIndex(where: { $0.id == id }) else { return .failure(.nothingToSaveAgainst) }
@@ -237,6 +259,7 @@ final class LANInventory: ObservableObject {
             logger.error("Saved devices write failed: \(error.localizedDescription, privacy: .public)")
             return .failure(.disabled("The change could not be saved."))
         }
+        follow(absorbed)
         records = store.records
         suppressedRows.remove(rowID)
         bindings[rowID] = .record(id)
@@ -467,6 +490,7 @@ final class LANInventory: ObservableObject {
                 return
             }
         }
+        follow(result.absorbed)
         records = store.records
         // A row that is not settled and matched nothing keeps what it was bound to, so it does not lose its name while the scan runs.
         var next = result.bindings
