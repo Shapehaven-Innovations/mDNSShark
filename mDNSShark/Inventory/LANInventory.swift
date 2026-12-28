@@ -30,6 +30,8 @@ final class LANInventory: ObservableObject {
 
     /// Every recorded scan, oldest first.
     @Published private(set) var historyEntries: [LANScanEntry] = []
+    /// False while the stored history is still being read, when an empty list means nothing yet.
+    @Published private(set) var historyLoaded = false
 
     /// Fires after records or bindings change, so the scan view model can refresh the saved fields on its rows.
     let changes = PassthroughSubject<Void, Never>()
@@ -54,8 +56,11 @@ final class LANInventory: ObservableObject {
         self.provisionalDelay = provisionalDelay
         store.load()
         records = store.records
-        self.history.load()
-        historyEntries = self.history.entries
+        self.history.startLoading { [weak self] in
+            guard let self else { return }
+            self.historyEntries = self.history.entries
+            self.historyLoaded = true
+        }
     }
 
     // MARK: change history
@@ -102,6 +107,8 @@ final class LANInventory: ObservableObject {
     }
 
     private func updateHistory(_ change: (LANChangeStore) throws -> Void) {
+        // The change is worked out from the stored scans, so they must be there first.
+        history.finishLoading()
         let before = history.revision
         do { try change(history) } catch {
             logger.error("Change history write failed: \(error.localizedDescription, privacy: .public)")
@@ -310,6 +317,7 @@ final class LANInventory: ObservableObject {
         do {
             try history.deleteAll()
             historyEntries = []
+            historyLoaded = true
             try store.deleteAll()
         } catch {
             logger.error("Delete all failed: \(error.localizedDescription, privacy: .public)")

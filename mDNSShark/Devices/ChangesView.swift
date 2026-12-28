@@ -32,7 +32,9 @@ struct ChangesView: View {
             if let notice = lanInventory.historyNotice {
                 Section { Label(notice, systemImage: "exclamationmark.triangle") }
             }
-            if entries.isEmpty, lanInventory.historyNotice == nil {
+            if !lanInventory.historyLoaded {
+                ProgressView("Loading change history").frame(maxWidth: .infinity, minHeight: 88).clearListRow()
+            } else if entries.isEmpty, lanInventory.historyNotice == nil {
                 Section {
                     ContentUnavailableView {
                         Label("No changes recorded yet", systemImage: "clock.arrow.circlepath")

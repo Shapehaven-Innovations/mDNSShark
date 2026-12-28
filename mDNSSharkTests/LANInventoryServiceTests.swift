@@ -23,7 +23,9 @@ struct LANInventoryServiceTests {
     }
 
     private func inventory(_ url: URL, debounce: Duration = .seconds(60)) -> LANInventory {
-        LANInventory(store: LANInventoryStore(fileURL: url), debounce: debounce)
+        let inv = LANInventory(store: LANInventoryStore(fileURL: url), debounce: debounce)
+        inv.history.finishLoading()
+        return inv
     }
 
     /// Waits until the view model has seen the scan start and end. The commit runs in the same sink as the end, so it is done by then.
@@ -439,5 +441,74 @@ struct LANInventoryServiceTests {
         #expect(inv.historyNotice?.contains("newer version") == true)
         #expect(inv.deleteAll())
         #expect(inv.historyNotice == nil)
+    }
+
+    // MARK: changes before the history has loaded
+
+    /// A stored history of one scan, and an inventory whose load of it is still held up when this returns.
+    private func slowlyLoading() async -> (inv: LANInventory, fixture: LANFixture, changes: URL) {
+        let url = fileURL()
+        let changes = url.deletingLastPathComponent().appendingPathComponent("changes.json")
+        let f = anchoredFixture()
+        let first = inventory(url)
+        first.connect(to: f.vm, requiresGrant: { false })
+        scanRows(f, [30, 31, 32])
+        await runScan(f)
+        first.history.flush()
+
+        let history = LANChangeStore(fileURL: changes)
+        history.writer.async { Thread.sleep(forTimeInterval: 0.3) }
+        let inv = LANInventory(store: LANInventoryStore(fileURL: url), history: history, debounce: .seconds(60))
+        #expect(!inv.historyLoaded)
+        #expect(inv.historyEntries.isEmpty)
+        return (inv, f, changes)
+    }
+
+    private func stored(_ changes: URL) -> LANChangeStore {
+        let store = LANChangeStore(fileURL: changes)
+        store.load()
+        return store
+    }
+
+    @Test func aScanThatEndsBeforeTheHistoryLoadedIsAddedToIt() async {
+        let (inv, _, changes) = await slowlyLoading()
+        let f = anchoredFixture()
+        inv.connect(to: f.vm, requiresGrant: { false })
+        nextScan(f, after: 60)
+        scanRows(f, [30, 31])
+        inv.scanDidFinish(f.vm.lanScanInput())
+        #expect(inv.historyLoaded)
+        #expect(inv.historyEntries.map { $0.events.map(\.kind) } == [[], [.notSeen]])
+        inv.history.flush()
+        // Dates on disk are rounded to milliseconds, so the rest is compared.
+        #expect(stored(changes).entries.map(\.bound) == inv.historyEntries.map(\.bound))
+        #expect(stored(changes).entries.map { $0.events.map(\.id) } == inv.historyEntries.map { $0.events.map(\.id) })
+    }
+
+    @Test func historyDeletedBeforeItLoadedStaysDeleted() async throws {
+        let (inv, _, changes) = await slowlyLoading()
+        #expect(inv.deleteAll())
+        #expect(inv.historyLoaded)
+        // Past the point where the held-up load would have delivered.
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(inv.historyEntries.isEmpty)
+        #expect(inv.history.entries.isEmpty)
+        #expect(!exists(changes))
+    }
+
+    @Test func aDeviceForgottenBeforeTheHistoryLoadedIsRemovedFromIt() async throws {
+        let (inv, _, changes) = await slowlyLoading()
+        let gone = try #require(inv.records.first?.id)
+        #expect(inv.forget(recordID: gone))
+        inv.history.flush()
+        #expect(stored(changes).entries.map(\.bound.count) == [2])
+        #expect(inv.historyEntries.map(\.bound.count) == [2])
+    }
+
+    @Test func aSettingsVisitSeesLoadingThenTheHistory() async {
+        let (inv, _, _) = await slowlyLoading()
+        #expect(inv.historyNotice == nil)
+        #expect(await waitUntil { inv.historyLoaded })
+        #expect(inv.historyEntries.count == 1)
     }
 }

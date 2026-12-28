@@ -18,8 +18,8 @@ final class LANChangeStore {
     var isWritable: Bool { unavailable == nil }
     /// The records of the last save; nothing needs pruning while all of them still exist.
     private var lastLive: Set<UUID>?
-    /// Serial, so files are written in the order the changes were made.
-    private let writer = DispatchQueue(label: "com.mDNSShark.changeHistory", qos: .utility)
+    /// Serial, so the file is read first and then written in the order the changes were made.
+    let writer = DispatchQueue(label: "com.mDNSShark.changeHistory", qos: .utility)
 
     init(fileURL: URL) { self.fileURL = fileURL }
 
@@ -37,36 +37,79 @@ final class LANChangeStore {
         init(from decoder: Decoder) throws { entry = try? LANScanEntry(from: decoder) }
     }
 
-    /// A missing file means no history; a corrupt one is moved aside; an unreadable or newer one blocks writes.
-    func load() {
-        flush()
-        entries = []
-        revision += 1
-        lastLive = nil
-        unavailable = nil
-        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
-        guard let data = try? Data(contentsOf: fileURL) else {
-            unavailable = .unreadable
-            return
+    // MARK: loading
+
+    private struct Loaded {
+        var entries: [LANScanEntry] = []
+        var unavailable: LANInventoryStore.Unavailable?
+    }
+
+    /// Carries the result from the writer queue. It is written there and read only after that block has run.
+    private final class LoadBox: @unchecked Sendable { var loaded = Loaded() }
+
+    /// The load under way, nil once its result is in `entries` or was made void by `deleteAll`.
+    private var loading: LoadBox?
+    private var onLoad: (() -> Void)?
+    var isLoaded: Bool { loading == nil }
+
+    /// Reads the file off the main thread, then calls `onLoad`. Changes made before that wait for it.
+    func startLoading(onLoad: @escaping () -> Void = {}) {
+        let box = LoadBox()
+        loading = box
+        self.onLoad = onLoad
+        writer.async(qos: .userInitiated) { [fileURL, weak self] in
+            box.loaded = Self.read(fileURL)
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.adopt(box) } }
         }
+    }
+
+    /// Waits for a load under way, so that no change is based on an empty history.
+    func finishLoading() {
+        guard let box = loading else { return }
+        flush()
+        adopt(box)
+    }
+
+    func load() {
+        startLoading()
+        finishLoading()
+    }
+
+    private func adopt(_ box: LoadBox) {
+        guard loading === box else { return }
+        entries = box.loaded.entries
+        unavailable = box.loaded.unavailable
+        lastLive = nil
+        loadEnded()
+    }
+
+    private func loadEnded() {
+        loading = nil
+        revision += 1
+        let done = onLoad
+        onLoad = nil
+        done?()
+    }
+
+    /// A missing file means no history; a corrupt one is moved aside; an unreadable or newer one blocks writes.
+    nonisolated private static func read(_ fileURL: URL) -> Loaded {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return Loaded() }
+        guard let data = try? Data(contentsOf: fileURL) else { return Loaded(unavailable: .unreadable) }
         if let head = try? JSONDecoder().decode(LANJSON.SchemaOnly.self, from: data) {
-            guard head.schema <= Self.schemaVersion else {
-                unavailable = .newerSchema
-                return
-            }
+            guard head.schema <= schemaVersion else { return Loaded(unavailable: .newerSchema) }
             if let envelope = try? LANJSON.decoder().decode(LenientEnvelope.self, from: data) {
-                entries = envelope.scans.compactMap(\.entry).sorted { $0.startedAt < $1.startedAt }
-                return
+                return Loaded(entries: envelope.scans.compactMap(\.entry).sorted { $0.startedAt < $1.startedAt })
             }
         }
         guard let aside = LANJSON.corruptCopyURL(for: fileURL), (try? FileManager.default.moveItem(at: fileURL, to: aside)) != nil else {
-            unavailable = .unreadable
-            return
+            return Loaded(unavailable: .unreadable)
         }
+        return Loaded()
     }
 
     /// Adds a scan, or replaces the stored one with the same start, and forgets records that are not in `live`.
     func upsert(_ entry: LANScanEntry, keeping live: Set<UUID>) throws {
+        finishLoading()
         guard isWritable else { throw LANInventoryStore.StoreError.unavailable }
         var next = entries
         var changed = false
@@ -91,19 +134,20 @@ final class LANChangeStore {
     }
 
     func remove(recordID: UUID) throws {
+        finishLoading()
         guard isWritable else { throw LANInventoryStore.StoreError.unavailable }
         var next = entries
         for index in next.indices { next[index].filterRecords { $0 != recordID } }
         commit(next)
     }
 
-    /// Waits for writes under way, so none of them can bring the file back.
+    /// Waits for a load and writes under way, and drops what that load read, so nothing can bring the history back.
     func deleteAll() throws {
         try writer.sync { try LANJSON.removeWithCorruptCopies(fileURL) }
         entries = []
-        revision += 1
         lastLive = nil
         unavailable = nil
+        loadEnded()
     }
 
     /// Returns once every write so far is on disk.
