@@ -127,7 +127,7 @@ public struct HTTP1MessageParser: Sendable {
 
     /// Bytes arrived that never became a start line.
     package var hasPartialStartLine: Bool {
-        if case .startLine = state { return !line.isEmpty }
+        if case .startLine = state { return !line.isEmpty && line != [0x0D] }
         return false
     }
 
