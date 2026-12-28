@@ -17,7 +17,7 @@ struct ContentView: View {
     var body: some View {
         VStack(spacing: 0) {
             AppHeaderView()
-            TabBarView(selectedTab: $coordinator.selectedTab)
+            TabBarView(selectedTab: $coordinator.navigation.selected)
             if showBanner {
                 OnboardingBannerView(isVisible: $showBanner).padding(.top, 4)
             }
@@ -63,6 +63,7 @@ struct ContentView: View {
             Task { await requestReviewAfterScanIfAllowed() }
         }
         .onOpenURL { coordinator.open($0) }
+        .sheet(isPresented: $coordinator.navigation.showSettings) { SettingsView() }
         .onChange(of: scenePhase) { _, phase in
             coordinator.bluetoothViewModel.scenePhaseChanged(isActive: phase == .active)
             if phase == .active {
@@ -114,13 +115,12 @@ struct ContentView: View {
 
     @ViewBuilder
     private var tabContent: some View {
-        switch coordinator.selectedTab {
+        switch coordinator.navigation.selected {
         case .topology: TopologyView()
         case .devices:  DevicesView()
         case .security: SecurityView()
         case .packets:  PacketCaptureView()
         case .analysis: AnalysisView()
-        case .settings: SettingsView()
         }
     }
 }

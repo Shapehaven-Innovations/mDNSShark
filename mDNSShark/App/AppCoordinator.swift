@@ -10,7 +10,6 @@ enum AppTab: String, CaseIterable {
     case security = "Security"
     case packets  = "Packets"
     case analysis = "Analysis"
-    case settings = "Settings"
 
     var icon: String {
         switch self {
@@ -19,14 +18,48 @@ enum AppTab: String, CaseIterable {
         case .security: return "shield"
         case .packets:  return "waveform"
         case .analysis: return "chart.bar"
-        case .settings: return "gearshape.fill"
+        }
+    }
+}
+
+/// Where a link lands: a tab, or the Settings sheet.
+enum AppDestination: Equatable {
+    case tab(AppTab)
+    case settings
+}
+
+/// The selected tab, the Settings sheet, and a rebuild count for each tab.
+struct TabNavigation: Equatable {
+    var selected: AppTab = .topology
+    var showSettings = false
+    private var generations: [AppTab: Int] = [:]
+
+    init(selected: AppTab = .topology, showSettings: Bool = false) {
+        self.selected = selected
+        self.showSettings = showSettings
+    }
+
+    /// The identity of a tab's root view; a new value drops its open sheets and pushed screens.
+    func generation(_ tab: AppTab) -> Int { generations[tab, default: 0] }
+
+    /// Follows a link. The tab it leaves and the one it opens start fresh, so nothing covers the target.
+    mutating func go(to destination: AppDestination) {
+        switch destination {
+        case .settings:
+            showSettings = true
+        case .tab(let tab):
+            showSettings = false
+            guard tab != selected else { return }
+            generations[selected, default: 0] += 1
+            generations[tab, default: 0] += 1
+            selected = tab
         }
     }
 }
 
 @MainActor
 final class AppCoordinator: ObservableObject {
-    @Published var selectedTab: AppTab = .topology
+    @Published var navigation = TabNavigation()
     /// Set by `showDevices(filter:)`; the Devices tab consumes it.
     @Published var devicesFilterRequest: DevicesFilter?
 
@@ -76,7 +109,7 @@ final class AppCoordinator: ObservableObject {
 
     func showDevices(filter: DevicesFilter) {
         devicesFilterRequest = filter
-        selectedTab = .devices
+        navigation.selected = .devices
     }
 
     /// The header Scan is the LAN scan only; Bluetooth scans only from its own button in Devices.
@@ -87,8 +120,8 @@ final class AppCoordinator: ObservableObject {
     var isAnyScanRunning: Bool { networkScanViewModel.isScanning || bluetoothViewModel.isScanning }
 
     func open(_ url: URL) {
-        if let tab = deepLinkRouter.open(url, devices: networkScanViewModel.devices, isScanning: networkScanViewModel.isScanning) {
-            selectedTab = tab
+        if let destination = deepLinkRouter.open(url, devices: networkScanViewModel.devices, isScanning: networkScanViewModel.isScanning) {
+            navigation.go(to: destination)
         }
     }
 

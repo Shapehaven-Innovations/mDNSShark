@@ -32,8 +32,8 @@ struct RecommendationCardView: View {
                 if let title = rec.actionTitle {
                     Button(title) {
                         switch rec.action {
-                        case .navigateToSecurity: coordinator.selectedTab = .security
-                        case .navigateToTopology: coordinator.selectedTab = .topology
+                        case .navigateToSecurity: coordinator.navigation.selected = .security
+                        case .navigateToTopology: coordinator.navigation.selected = .topology
                         case .none: break
                         }
                     }

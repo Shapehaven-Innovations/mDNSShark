@@ -222,11 +222,7 @@ struct PacketCaptureView: View {
             }
         }
 
-        let ac = UIActivityViewController(activityItems: items, applicationActivities: nil)
-        if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-           let root = scene.windows.first?.rootViewController {
-            root.present(ac, animated: true)
-        }
+        SharePresenter.share(items)
     }
 
     // Names exports by capture start (meta captureStart, else first packet) so pcap and meta pair up.

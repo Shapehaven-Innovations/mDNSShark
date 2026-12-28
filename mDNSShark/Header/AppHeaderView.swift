@@ -51,6 +51,10 @@ struct AppHeaderView: View {
                         .clipShape(Capsule())
                 }
                 .disabled(coordinator.isAnyScanRunning)
+                Button { coordinator.navigation.showSettings = true } label: {
+                    Image(systemName: "gearshape").frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Settings")
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
 

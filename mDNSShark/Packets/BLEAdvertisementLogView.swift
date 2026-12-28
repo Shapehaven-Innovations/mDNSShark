@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 /// The in-memory Bluetooth advertisement log, newest first, with JSON and CSV export.
 struct BLEAdvertisementLogView: View {
@@ -133,21 +132,8 @@ struct BLEAdvertisementLogView: View {
             return
         }
 
-        let ac = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        ac.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: url) }
-        guard let presenter = Self.topViewController() else {
+        if !SharePresenter.share([url], completion: { try? FileManager.default.removeItem(at: url) }) {
             try? fm.removeItem(at: url)
-            return
         }
-        ac.popoverPresentationController?.sourceView = presenter.view
-        presenter.present(ac, animated: true)
-    }
-
-    /// This view is itself a sheet, so the share sheet has to go on the topmost presented controller.
-    private static func topViewController() -> UIViewController? {
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        var top = scene?.windows.first(where: \.isKeyWindow)?.rootViewController ?? scene?.windows.first?.rootViewController
-        while let presented = top?.presentedViewController { top = presented }
-        return top
     }
 }

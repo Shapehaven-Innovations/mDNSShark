@@ -9,6 +9,7 @@ struct SettingsView: View {
     @EnvironmentObject var bluetoothVM: BluetoothViewModel
     // The coordinator publishes only the tab and the Devices filter request, so reading scan and capture state through it adds no scan or packet re-renders.
     @EnvironmentObject private var coordinator: AppCoordinator
+    @Environment(\.dismiss) private var dismiss
     @StateObject private var purchase = PurchaseManager.shared
     @State private var showManageSubscriptions = false
 
@@ -26,6 +27,7 @@ struct SettingsView: View {
     // on the same view: that pattern flashes and auto-dismisses the first presentation
     // on iOS (SwiftUI only reliably tracks one presentation per view identity).
     @State private var activeSheet: TLSSheet?
+    @State private var pendingCertExport: URL?
     @AppStorage("hasSeenTLSWarning") private var hasSeenTLSWarning = false
 
     // LAN devices
@@ -58,7 +60,10 @@ struct SettingsView: View {
             }
             .listStyle(.insetGrouped)
             .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
             // Presentation modifiers (.sheet/.alert) must live on the List, not on a
             // Section inside it: List's row machinery (_VariadicView) enumerates a
             // Section's children and reapplies ambient modifiers to each one, so a
@@ -66,7 +71,7 @@ struct SettingsView: View {
             // row simultaneously. Only the first succeeds; the rest fail with "already
             // presenting" and SwiftUI's recovery resets the bound item back to nil,
             // which reads as the sheet flashing up then immediately back down.
-            .sheet(item: $activeSheet) { sheet in
+            .sheet(item: $activeSheet, onDismiss: shareGeneratedCert) { sheet in
                 switch sheet {
                 case .importPicker: importPickerSheet
                 case .pastePEM:     pastePEMSheet
@@ -336,6 +341,13 @@ struct SettingsView: View {
         }
     }
 
+    /// Runs once the Generate CA sheet has closed, because a share sheet cannot open on one that is closing.
+    private func shareGeneratedCert() {
+        guard let url = pendingCertExport else { return }
+        pendingCertExport = nil
+        SharePresenter.share([url])
+    }
+
     // MARK: - Import logic
 
     private func handleImport(data: Data, ext: String, password: String = "") throws {
@@ -429,12 +441,7 @@ struct SettingsView: View {
         hasSeenTLSWarning = false
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("mDNSShark-CA.cer")
         try certDER.write(to: url)
-        DispatchQueue.main.async {
-            guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-                  let root = scene.windows.first?.rootViewController else { return }
-            let ac = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-            root.present(ac, animated: true)
-        }
+        pendingCertExport = url
     }
 
     // MARK: - TLS Bypass List

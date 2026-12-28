@@ -15,6 +15,20 @@ struct DeepLinkRouterTests {
         }
         #expect(DeepLinkRouter.parse(URL(string: "mdnsshark://tab/Security")!) == .tab(.security))
     }
+    @Test("five tabs, in bar order") func tabOrder() {
+        #expect(AppTab.allCases.map(\.rawValue) == ["Topology", "Devices", "Security", "Packets", "Analysis"])
+    }
+    @Test("the old settings link opens the Settings sheet") func settingsLink() {
+        let url = URL(string: "mdnsshark://tab/settings")!
+        #expect(DeepLinkRouter.parse(url) == .settings)
+        #expect(DeepLinkRouter().open(url, devices: [], isScanning: false) == .settings)
+    }
+    @Test("a Devices link clears the last device link, so it lands on the list") func devicesLinkClearsDevice() {
+        let r = DeepLinkRouter()
+        _ = r.open(URL(string: "mdnsshark://device?mac=aa:bb:cc:dd:ee:ff")!, devices: [tv], isScanning: false)
+        _ = r.open(WidgetLink.devicesTab, devices: [tv], isScanning: false)
+        #expect(r.deviceLinkID == nil)
+    }
     @Test("device links carry mac and ip") func deviceParse() {
         #expect(DeepLinkRouter.parse(URL(string: "mdnsshark://device?mac=AA:BB:CC:DD:EE:FF&ip=192.168.1.34")!)
                 == .device(DeviceTarget(mac: "AA:BB:CC:DD:EE:FF", ip: "192.168.1.34")))
@@ -34,9 +48,9 @@ struct DeepLinkRouterTests {
     }
     @Test("open selects the tab and lands on a matched device") func openMatched() {
         let r = DeepLinkRouter()
-        #expect(r.open(URL(string: "mdnsshark://device?mac=aa:bb:cc:dd:ee:ff")!, devices: [tv], isScanning: false) == .devices)
+        #expect(r.open(URL(string: "mdnsshark://device?mac=aa:bb:cc:dd:ee:ff")!, devices: [tv], isScanning: false) == .tab(.devices))
         #expect(r.deviceLinkID == tv.id)
-        #expect(r.open(URL(string: "mdnsshark://tab/security")!, devices: [], isScanning: false) == .security)
+        #expect(r.open(URL(string: "mdnsshark://tab/security")!, devices: [], isScanning: false) == .tab(.security))
         #expect(r.open(URL(string: "mdnsshark://bogus")!, devices: [], isScanning: false) == nil)
     }
     @Test("a cold-launch link waits for the scan to find the device") func pendingResolvesDuringScan() {
@@ -64,6 +78,35 @@ struct DeepLinkRouterTests {
     }
     @Test("the security widget link parses to the Security tab") func securityLink() {
         #expect(DeepLinkRouter.parse(WidgetLink.securityTab) == .tab(.security))
+    }
+}
+
+@MainActor
+@Suite("Links and the tab shell")
+struct TabNavigationTests {
+    @Test("a link closes the Settings sheet and selects the tab") func linkClosesSettings() {
+        var nav = TabNavigation(selected: .topology, showSettings: true)
+        nav.go(to: .tab(.devices))
+        #expect(nav.selected == .devices)
+        #expect(!nav.showSettings)
+    }
+    @Test("the settings link opens the sheet and keeps the tab") func settingsKeepsTab() {
+        var nav = TabNavigation(selected: .packets)
+        nav.go(to: .settings)
+        #expect(nav.selected == .packets)
+        #expect(nav.showSettings)
+    }
+    @Test("a link to another tab rebuilds both tabs, so no open sheet or pushed screen covers it") func linkRebuildsBothTabs() {
+        var nav = TabNavigation(selected: .topology)
+        nav.go(to: .tab(.devices))
+        #expect(nav.generation(.topology) == 1)
+        #expect(nav.generation(.devices) == 1)
+        #expect(nav.generation(.security) == 0)
+    }
+    @Test("a link to the open tab leaves its screens alone") func sameTabIsKept() {
+        var nav = TabNavigation(selected: .devices)
+        nav.go(to: .tab(.devices))
+        #expect(nav.generation(.devices) == 0)
     }
 }
 
