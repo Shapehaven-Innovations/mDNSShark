@@ -184,7 +184,7 @@ struct TopologyView: View {
 
                                 // Legend - never covered by nodes
                                 FlowLayout(spacing: 14) {
-                                    ForEach(SecurityStatus.allCases, id: \.self) { legendDot($0.color, $0.label) }
+                                    ForEach(visibleStatuses, id: \.self) { legendDot($0.color, $0.label) }
                                 }
                                 .font(.caption)
                                 .padding(.top, 10)
@@ -239,7 +239,7 @@ struct TopologyView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     secChip(nil,             "All")
-                    ForEach(SecurityStatus.allCases, id: \.self) { secChip($0, $0.label) }
+                    ForEach(visibleStatuses, id: \.self) { secChip($0, $0.label) }
                 }
                 .padding(.horizontal, 2)
             }
@@ -251,6 +251,15 @@ struct TopologyView: View {
                 .padding(.horizontal, 2)
             }
         }
+    }
+
+    private var visibleStatuses: [SecurityStatus] {
+        Self.visibleStatuses(present: Set(scanVM.devices.map(securityVM.status(of:))), active: securityFilters)
+    }
+
+    /// "Not checked" is offered only when a device has it, because nearly every device is checked.
+    static func visibleStatuses(present: Set<SecurityStatus>, active: Set<SecurityStatus>) -> [SecurityStatus] {
+        SecurityStatus.allCases.filter { $0 != .notChecked || present.contains($0) || active.contains($0) }
     }
 
     private func secChip(_ status: SecurityStatus?, _ label: String) -> some View {

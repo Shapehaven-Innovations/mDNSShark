@@ -5,7 +5,7 @@ import DeviceFingerprint
 @testable import mDNSShark
 
 @MainActor
-@Suite("Probe this device: a one-scan request probes one off-network address with no ARP and no ARP gate")
+@Suite("Other networks: a device on another network is probed like any other, with no ARP and no ARP gate")
 struct OffNetworkProbeTests {
     private final class Rec {
         var probes: [String] = []
@@ -16,7 +16,6 @@ struct OffNetworkProbeTests {
     }
 
     private let phone = "10.10.30.5"
-    private let paxMAC = "00:17:6f:01:02:03"
 
     private func viewModel(_ rec: Rec) -> NetworkScanViewModel {
         let subnet = LocalInterfaces.IPv4Subnet(network: LocalInterfaces.ipv4Value("10.10.30.0")!, prefixLength: 24)
@@ -38,97 +37,77 @@ struct OffNetworkProbeTests {
         return row
     }
 
-    @Test("a request on an off-subnet IP sends one probe and no ARP read, leaves the row unsettled, and reads Probed")
-    func requestProbesOnce() {
+    @Test("a device on another network is probed once per scan with no ARP read, and reads as checked once the probes answer")
+    func offNetworkIsProbed() {
         let rec = Rec()
         let vm = viewModel(rec)
         let r = row(name: "Cam", ip: "10.10.10.87", host: "cam.local.")
         vm.apply(raw: [r])
-        #expect(rec.probes.isEmpty)
-
-        #expect(vm.probeAnyway(ip: "10.10.10.87"))
         vm.apply(raw: [r])
-
         #expect(rec.probes == ["10.10.10.87"])
         #expect(rec.lookups.isEmpty && rec.triggers.isEmpty)
-        #expect(vm.devices.first?.probesSettled == false)
-        #expect(vm.devices.first?.probeRequested == true)
-    }
+        #expect(vm.devices.first?.probeCoverage == .pending)
 
-    @Test("after a new scan the request is gone: nothing is probed and the row is Not probed again")
-    func resetClearsRequest() {
-        let rec = Rec()
-        let vm = viewModel(rec)
-        let r = row(name: "Cam", ip: "10.10.10.87", host: "cam.local.")
-        _ = vm.merge(raw: [r])
-        #expect(vm.probeAnyway(ip: "10.10.10.87"))
-        _ = vm.merge(raw: [r])
-        #expect(rec.probes == ["10.10.10.87"])
+        vm.ingestEnrichment(ip: "10.10.10.87", enrichments: [])
+        #expect(vm.devices.first?.probeCoverage == .probed)
 
         vm.resetForNewScan()
-        let devices = vm.merge(raw: [r])
-
-        #expect(rec.probes == ["10.10.10.87"])
-        #expect(devices.first?.probesSettled == true)
+        vm.apply(raw: [r])
+        #expect(rec.probes == ["10.10.10.87", "10.10.10.87"])
     }
 
-    @Test("a non-private address and an IPv6-only group are refused")
-    func refusals() {
+    @Test("an IPv6-only device is probed at its first private address; a device with only a public address is not checked")
+    func ipv6AndPublic() {
         let rec = Rec()
         let vm = viewModel(rec)
-        let far = row(name: "Far", ip: "8.8.8.8", host: "far.local.")
-        let v6 = row(type: "_matter._tcp", name: "T", ip: "fd12::1", host: "t.local.")
-        vm.apply(raw: [far, v6])
+        vm.apply(raw: [row(name: "Far", ip: "8.8.8.8", host: "far.local."),
+                       row(type: "_matter._tcp", name: "T", ip: "2001:db8::1", host: "t.local."),
+                       row(type: "_matter._tcp", name: "T", ip: "fe80::1%en0", host: "t.local.")])
+        #expect(rec.probes == ["fe80::1%en0"])
+        let coverage = Dictionary(uniqueKeysWithValues: vm.devices.map { ($0.hostname, $0.probeCoverage) })
+        #expect(coverage == ["far.local.": .refused, "t.local.": .pending])
+    }
 
-        #expect(!vm.probeAnyway(ip: "8.8.8.8"))
-        #expect(!vm.probeAnyway(ip: "fd12::1"))
-        vm.apply(raw: [far, v6])
-
+    @Test("a device that only advertises loopback or self-assigned addresses is never probed, so the phone does not probe itself")
+    func loopbackIsRefused() {
+        let rec = Rec()
+        let vm = viewModel(rec)
+        vm.apply(raw: [row(name: "Lo4", ip: "127.0.0.1", host: "lo4.local."), row(name: "Lo6", ip: "::1", host: "lo6.local."),
+                       row(name: "Self", ip: "169.254.7.7", host: "self.local.")])
         #expect(rec.probes.isEmpty)
+        #expect(vm.devices.map(\.probeCoverage) == [.refused, .refused, .refused])
     }
 
-    @Test("a request for an on-subnet IP does not probe twice")
-    func onSubnetNotTwice() {
-        let rec = Rec()
-        let vm = viewModel(rec)
-        let r = row(name: "Printer", ip: "10.10.30.40", host: "p.local.")
-        vm.apply(raw: [r])
-        vm.probeAnyway(ip: "10.10.30.40")
-        vm.apply(raw: [r])
-        #expect(rec.probes == ["10.10.30.40"])
-        #expect(vm.devices.first?.probeRequested == false)
-    }
-
-    @Test("a request is honoured whatever the MAC vendor is")
-    func requestIgnoresVendor() {
-        let rec = Rec()
-        let vm = viewModel(rec)
-        let r = row(name: "Till", ip: "10.10.10.90", host: "till.local.", txt: ["mac": paxMAC])
-        vm.apply(raw: [r])
-        #expect(rec.probes.isEmpty)
-
-        #expect(vm.probeAnyway(ip: "10.10.10.90"))
-        vm.apply(raw: [r])
-        #expect(rec.probes == ["10.10.10.90"])
-    }
-
-    @Test("the description fetch and Google Wifi probe follow the request")
-    func fetchersFollowAllowed() {
+    @Test("the description fetch and Google Wifi probe also run on another network")
+    func fetchersFollow() {
         let rec = Rec()
         let vm = viewModel(rec)
         let url = URL(string: "http://10.10.10.87:49152/desc.xml")
         let a = row(type: "_googlecast._tcp", name: "Cast", ip: "10.10.10.87", host: "cast.local.")
         let b = row(type: "_googlecast._tcp", name: "Cast2", ip: "10.10.10.87", host: "cast.local.", location: url)
         _ = vm.merge(raw: [a, b])
-        #expect(rec.fetches.isEmpty && rec.wifi.isEmpty)
-
-        #expect(vm.probeAnyway(ip: "10.10.10.87"))
         _ = vm.merge(raw: [a, b])
-        _ = vm.merge(raw: [a, b])
-
         #expect(rec.probes == ["10.10.10.87"])
         #expect(rec.fetches == ["10.10.10.87"])
         #expect(rec.wifi == ["10.10.10.87"])
+    }
+
+    @Test("a device that gains a second off-network address is not probed twice")
+    func gainedAddressNotTwice() {
+        let rec = Rec()
+        let vm = viewModel(rec)
+        let a = row(name: "UDM", ip: "10.10.50.1", host: "udm.local.")
+        let b = row(type: "_ssh._tcp", name: "UDM", ip: "10.10.10.1", host: "udm.local.")
+        vm.apply(raw: [a])
+        vm.apply(raw: [a, b])
+        #expect(rec.probes == ["10.10.50.1"])
+    }
+
+    @Test("Not checked is offered on the map only when a device has it or it is the active filter")
+    func notCheckedChip() {
+        #expect(TopologyView.visibleStatuses(present: [.secure], active: []) == [.pending, .secure, .warning, .critical])
+        #expect(TopologyView.visibleStatuses(present: [.notChecked], active: []) == SecurityStatus.allCases)
+        #expect(TopologyView.visibleStatuses(present: [], active: [.notChecked]) == SecurityStatus.allCases)
     }
 
     // MARK: networkNote
@@ -146,25 +125,24 @@ struct OffNetworkProbeTests {
         #expect(d.networkNote(ownCIDRs: ["10.10.30.0/24"]) == ["Same network as this phone (10.10.30.0/24)", "Bonjour advertisement (_http._tcp)"])
     }
 
-    @Test("networkNote: outside via Bonjour only adds the repeater note and Not probed")
+    @Test("networkNote: outside via Bonjour only adds the repeater note")
     func noteOutside() {
         let d = device(ip: "10.10.10.87", onLocal: false, types: ["_http._tcp"])
         let lines = d.networkNote(ownCIDRs: ["10.10.30.0/24"])
         #expect(lines.first == "Outside this phone's network (device 10.10.10.87, outside: 10.10.30.0/24)")
         #expect(lines.contains("Your router may be repeating this advertisement from another network (not confirmed)."))
-        #expect(lines.last == "Skipped: on another network")
+        #expect(lines.last == "Probes pending")
     }
 
-    @Test("networkNote: SSDP reply drops the repeater note, a request reads Probes pending, then Probed on request")
-    func noteSSDPAndRequest() {
+    @Test("networkNote: SSDP reply drops the repeater note, and the probes read pending, then finished")
+    func noteSSDP() {
         var d = device(ip: "10.10.10.87", onLocal: false, ssdp: "Linux UPnP")
-        d.probeRequested = true
         let lines = d.networkNote(ownCIDRs: ["10.10.30.0/24"])
         #expect(lines.contains("SSDP reply"))
         #expect(!lines.contains { $0.hasPrefix("Your router") })
-        #expect(lines.last == "Requested probes pending")
+        #expect(lines.last == "Probes pending")
         d.probesSettled = true
-        #expect(d.networkNote(ownCIDRs: ["10.10.30.0/24"]).last == "Requested probes finished")
+        #expect(d.networkNote(ownCIDRs: ["10.10.30.0/24"]).last == "Probes finished")
     }
 
     @Test("networkNote: unknown network and refused probe lines")
@@ -172,7 +150,7 @@ struct OffNetworkProbeTests {
         #expect(device(ip: "fd12::1", onLocal: nil).networkNote(ownCIDRs: []).first == "Network not known")
         var v6 = device(ip: "fd12::1", onLocal: nil)
         v6.probeRefused = true
-        #expect(v6.networkNote(ownCIDRs: []).last == "Skipped: IPv6 only or non-local address")
+        #expect(v6.networkNote(ownCIDRs: []).last == "Skipped: not a private address")
     }
 
     // MARK: layout and label
@@ -208,52 +186,6 @@ struct OffNetworkProbeTests {
         let result = TopologyView.layout([off, on])
         #expect(result.hub?.id == on.id)
         #expect(result.others.map(\.id) == [off.id])
-    }
-
-    @Test("the confirmation dialog text is the specified wording with the literal address and CIDRs")
-    func dialogWording() {
-        #expect(DeviceDetailView.probeConfirmation(ip: "10.10.10.87", phoneCIDRs: ["10.10.30.0/24"])
-                == "10.10.10.87 is outside 10.10.30.0/24. mDNSShark will send its standard probes (about 50 packets) to this one address through your router. Only probe networks you are allowed to test.")
-    }
-
-    @Test("a request for one address of a two-address group probes only that address, even after the effective address changes")
-    func requestOneOfTwoAddresses() {
-        let rec = Rec()
-        let vm = viewModel(rec)
-        let a = row(name: "UDM", ip: "10.10.50.1", host: "udm.local.")
-        vm.apply(raw: [a])
-        #expect(vm.probeAnyway(ip: "10.10.50.1"))
-        vm.apply(raw: [a])
-        #expect(rec.probes == ["10.10.50.1"])
-
-        let b = row(type: "_ssh._tcp", name: "UDM", ip: "10.10.10.1", host: "udm.local.")
-        vm.apply(raw: [a, b])
-        vm.apply(raw: [a, b])
-        #expect(rec.probes == ["10.10.50.1"])
-    }
-
-    @Test("a request during the scan-start hold does not re-merge last scan's rows")
-    func requestDuringHold() {
-        let rec = Rec()
-        let vm = viewModel(rec)
-        let r = row(name: "Cam", ip: "10.10.10.87", host: "cam.local.")
-        let near = row(name: "Printer", ip: "10.10.30.40", host: "p.local.")
-        vm.apply(raw: [r, near])
-        #expect(rec.probes == ["10.10.30.40"])
-
-        vm.resetForNewScan()
-        #expect(vm.probeAnyway(ip: "10.10.10.87"))
-        #expect(rec.probes == ["10.10.30.40"])
-
-        vm.apply(raw: [r, near])
-        #expect(Set(rec.probes) == ["10.10.30.40", "10.10.10.87"])
-    }
-
-    @Test("link-local and loopback addresses are refused")
-    func linkLocalRefused() {
-        let vm = viewModel(Rec())
-        #expect(!vm.probeAnyway(ip: "169.254.1.5"))
-        #expect(!vm.probeAnyway(ip: "127.0.0.1"))
     }
 
     @Test("VoiceOver label names an off-network node")

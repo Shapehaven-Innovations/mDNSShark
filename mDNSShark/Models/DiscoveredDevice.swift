@@ -59,7 +59,7 @@ enum MACAddressFacts {
 }
 
 /// How far the port probes got with a device; anything but `probed` means missing ports are unknown, not closed.
-enum ProbeCoverage: Equatable { case probed, pending, refused, otherNetwork }
+enum ProbeCoverage: Equatable { case probed, pending, refused }
 
 struct DiscoveredDevice: Identifiable, Equatable {
     let id: UUID
@@ -84,10 +84,8 @@ struct DiscoveredDevice: Identifiable, Equatable {
     /// Values the probes received, shown in the details.
     var facts: [DeviceFact] = []
     var certificatesByPort: [Int: TLSCertificateSummary] = [:]
-    /// True when probing was refused for this host's addresses (no IPv4 address, or none the coordinator accepts), so its open ports are unknown.
+    /// True when probing was refused for this host's addresses (none of them is private), so its open ports are unknown.
     var probeRefused: Bool = false
-    /// True when the user asked for probes on this off-network host in the current scan only.
-    var probeRequested = false
     /// Ports the subnet sweep's connection check found open, and those it found refused with a TCP reset.
     var sweepOpenPorts: Set<Int> = []
     var sweepRefusedPorts: Set<Int> = []
@@ -119,7 +117,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
             && l.probesSettled == r.probesSettled && l.addresses == r.addresses && l.ssdpServer == r.ssdpServer
             && l.isOnLocalSubnet == r.isOnLocalSubnet && l.isDefaultGateway == r.isDefaultGateway && l.httpRedirectByPort == r.httpRedirectByPort
             && l.facts == r.facts && l.certificatesByPort == r.certificatesByPort
-            && l.probeRefused == r.probeRefused && l.probeRequested == r.probeRequested
+            && l.probeRefused == r.probeRefused
             && l.sweepOpenPorts == r.sweepOpenPorts && l.sweepRefusedPorts == r.sweepRefusedPorts
             && l.heardSSDP == r.heardSSDP && l.isAssumedGateway == r.isAssumedGateway && l.saved == r.saved
     }
@@ -135,7 +133,6 @@ struct DiscoveredDevice: Identifiable, Equatable {
 
     var probeCoverage: ProbeCoverage {
         if probeRefused { return .refused }
-        if isOnLocalSubnet == false, !probeRequested { return .otherNetwork }
         return probesSettled ? .probed : .pending
     }
 
@@ -161,8 +158,8 @@ struct DiscoveredDevice: Identifiable, Equatable {
         if isOnLocalSubnet == false, viaBonjour, ssdpServer == nil {
             lines.append("Your router may be repeating this advertisement from another network (not confirmed).")
         }
-        if probeRefused { lines.append("Skipped: IPv6 only or non-local address") } else if isOnLocalSubnet == false {
-            lines.append(!probeRequested ? "Skipped: on another network" : (probesSettled ? "Requested probes finished" : "Requested probes pending"))
+        if probeRefused { lines.append("Skipped: not a private address") } else if isOnLocalSubnet == false {
+            lines.append(probesSettled ? "Probes finished" : "Probes pending")
         }
         return lines
     }

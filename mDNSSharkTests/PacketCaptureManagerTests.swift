@@ -52,6 +52,23 @@ struct PacketCaptureManagerTests {
         #expect(try files(in: folder).isEmpty)
     }
 
+    @Test func restoringIsShownOnlyWhileASavedCaptureLoads() async throws {
+        let folder = try container(days: 0); defer { try? FileManager.default.removeItem(at: folder) }
+        try writePackets(in: folder)
+        let manager = PacketCaptureManager(container: folder)
+        #expect(!manager.isRestoring)
+        await manager.restoreLastCapture(tunnel: { @MainActor in
+            #expect(manager.isRestoring)
+            return .stopped
+        })
+        #expect(!manager.isRestoring && manager.packets.count == 2)
+        manager.deleteCapture()
+        await manager.restoreLastCapture(tunnel: { @MainActor in
+            #expect(!manager.isRestoring)
+            return .stopped
+        })
+    }
+
     @Test func relaunchWithoutFilesShowsNoCapture() async {
         let manager = PacketCaptureManager(container: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         await manager.restoreLastCapture(tunnel: { .stopped })

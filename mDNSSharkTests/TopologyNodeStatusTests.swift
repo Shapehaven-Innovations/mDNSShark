@@ -121,10 +121,8 @@ struct TopologyNodeStatusTests {
         let id = UUID()
         let warning = SecurityFinding(deviceID: id, deviceName: "d", deviceIcon: "tv", severity: .warning, title: "t", description: "d",
                                       recommendation: "r", source: .portRule)
-        for coverage in [ProbeCoverage.refused, .otherNetwork] {
-            #expect(SecurityStatus.of(findings: [], coverage: coverage) == .notChecked)
-            #expect(SecurityStatus.of(findings: [warning], coverage: coverage) == .warning)
-        }
+        #expect(SecurityStatus.of(findings: [], coverage: .refused) == .notChecked)
+        #expect(SecurityStatus.of(findings: [warning], coverage: .refused) == .warning)
         #expect(SecurityStatus.notChecked.label == "Not checked")
     }
 

@@ -4,7 +4,7 @@ import Foundation
 @testable import mDNSShark
 
 @MainActor
-@Suite("Probe gate: a host off this phone's networks gets no automatic probes and counts as settled")
+@Suite("Probe gate: every host with a private address is probed once, also off this phone's networks")
 struct ProbeGateTests {
     private final class Log { var ips: [String] = [] }
 
@@ -26,8 +26,8 @@ struct ProbeGateTests {
         return row
     }
 
-    @Test("an outside host is never probed, is settled, and is flagged off-subnet")
-    func outsideHostNotProbed() {
+    @Test("an outside host is probed once and is flagged off-subnet")
+    func outsideHostProbed() {
         let log = Log()
         let vm = viewModel(log: log)
         let row = bonjourRow(name: "Cam", ip: "10.10.10.87", host: "cam.local.")
@@ -35,8 +35,8 @@ struct ProbeGateTests {
         let devices = vm.merge(raw: [row])
         _ = vm.merge(raw: [row])
 
-        #expect(log.ips.isEmpty)
-        #expect(devices.map(\.probesSettled) == [true])
+        #expect(log.ips == ["10.10.10.87"])
+        #expect(devices.map(\.probesSettled) == [false])
         #expect(devices.map(\.isOnLocalSubnet) == [false])
     }
 
@@ -66,8 +66,8 @@ struct ProbeGateTests {
         #expect(devices.first?.isOnLocalSubnet == true)
     }
 
-    @Test("an outside host skips the description fetch and Google Wifi probe, an inside googlecast host with a LOCATION runs both")
-    func existingBranchStaysGated() {
+    @Test("an outside and an inside googlecast host with a LOCATION both get the description fetch and the Google Wifi probe")
+    func existingBranchFetches() {
         let log = Log()
         var fetches: [String] = []
         var wifi: [String] = []
@@ -85,13 +85,12 @@ struct ProbeGateTests {
         let devices = vm.merge(raw: [out1, out2, in1, in2])
 
         #expect(devices.count == 2)
-        #expect(log.ips == ["10.10.30.60"])
-        #expect(fetches == ["10.10.30.60"])
-        #expect(wifi == ["10.10.30.60"])
-        #expect(devices.first { $0.isOnLocalSubnet == false }?.probesSettled == true)
+        #expect(log.ips == ["10.10.10.87", "10.10.30.60"])
+        #expect(fetches == ["10.10.10.87", "10.10.30.60"])
+        #expect(wifi == ["10.10.10.87", "10.10.30.60"])
     }
 
-    @Test("an address first refused as off-subnet is still probed once a later merge adds an on-subnet address to its host")
+    @Test("a host first probed off-subnet is also probed at the on-subnet address a later merge adds")
     func laterOnSubnetAddressProbes() {
         let log = Log()
         let vm = viewModel(log: log)
@@ -99,17 +98,16 @@ struct ProbeGateTests {
         let b = bonjourRow(name: "B", ip: "10.10.30.87", host: "h.local.")
 
         let first = vm.merge(raw: [a])
-        #expect(log.ips.isEmpty)
-        #expect(first.map(\.probesSettled) == [true])
+        #expect(first.map(\.isOnLocalSubnet) == [false])
 
         let devices = vm.merge(raw: [a, b])
 
         #expect(devices.count == 1)
-        #expect(log.ips == ["10.10.30.87"])
+        #expect(log.ips == ["10.10.10.87", "10.10.30.87"])
         #expect(devices.map(\.probesSettled) == [false])
     }
 
-    @Test("a host first seen IPv6-only and then given an on-subnet IPv4 is probed at the IPv4 and reads as probed")
+    @Test("a host first seen IPv6-only and then given an on-subnet IPv4 is probed at the IPv4 too")
     func ipv6ThenIPv4Probes() {
         let log = Log()
         let vm = viewModel(log: log)
@@ -117,17 +115,17 @@ struct ProbeGateTests {
         let v4 = bonjourRow(name: "B", ip: "10.10.30.87", host: "h.local.")
 
         let first = vm.merge(raw: [v6])
-        #expect(first.map(\.probeRefused) == [true])
+        #expect(first.map(\.probeRefused) == [false])
 
         let devices = vm.merge(raw: [v6, v4])
 
         #expect(devices.count == 1)
-        #expect(log.ips == ["10.10.30.87"])
+        #expect(log.ips == ["fd12::1", "10.10.30.87"])
         #expect(devices.map(\.probesSettled) == [false])
         #expect(devices.map(\.probeRefused) == [false])
     }
 
-    @Test("an off-subnet first IPv4 that sorts above a later on-subnet one is still un-skipped")
+    @Test("an on-subnet address found later is probed as well as the off-subnet one")
     func laterLowerOnSubnetAddressProbes() {
         let log = Log()
         let vm = viewModel(log: log)
@@ -135,17 +133,17 @@ struct ProbeGateTests {
         let b = bonjourRow(name: "B", ip: "10.10.30.9", host: "h.local.")
 
         _ = vm.merge(raw: [a])
-        #expect(log.ips.isEmpty)
+        #expect(log.ips == ["10.10.50.5"])
 
         let devices = vm.merge(raw: [a, b])
 
-        #expect(log.ips == ["10.10.30.9"])
+        #expect(log.ips == ["10.10.50.5", "10.10.30.9"])
         #expect(devices.map(\.probesSettled) == [false])
         #expect(devices.map(\.probeRefused) == [false])
     }
 
-    @Test("an IPv6-only group (Thread, Matter) is never probed, is settled, and reads Not probed")
-    func ipv6OnlyNotProbed() {
+    @Test("an IPv6-only device (Thread, Matter) is probed once and stays pending until it answers")
+    func ipv6OnlyProbed() {
         let log = Log()
         let vm = viewModel(log: log)
         let row = bonjourRow(type: "_matter._tcp", name: "Sensor", ip: "fd12:3456:789a::1", host: "sensor.local.")
@@ -153,8 +151,8 @@ struct ProbeGateTests {
         let devices = vm.merge(raw: [row])
         _ = vm.merge(raw: [row])
 
-        #expect(log.ips.isEmpty)
-        #expect(devices.map(\.probesSettled) == [true])
+        #expect(log.ips == ["fd12:3456:789a::1"])
+        #expect(devices.map(\.probesSettled) == [false])
     }
 
     @Test("a non-LAN address with no known subnet is refused, settled, and reads Not probed")

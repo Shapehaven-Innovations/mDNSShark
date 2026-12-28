@@ -124,16 +124,16 @@ struct ARPGateTests {
         #expect(reads.value == 3)
     }
 
-    @Test("an off-subnet host is gated by A0 first: no ARP read, no sends, settled")
-    func offSubnetGatedBeforeARP() {
+    @Test("an off-subnet host is probed at once with no ARP read")
+    func offSubnetSkipsARP() {
         let rec = Recorder()
         let vm = viewModel(rec) { _ in .resolved(paxMAC) }
 
         let devices = vm.merge(raw: castRow(ip: "10.10.10.87", host: "cam.local."))
 
         #expect(rec.lookups.isEmpty)
-        #expect(rec.probes.isEmpty && rec.fetches.isEmpty && rec.wifi.isEmpty)
-        #expect(devices.first?.probesSettled == true)
+        #expect(rec.probes == ["10.10.10.87"])
+        #expect(devices.first?.probesSettled == false)
         #expect(devices.first?.isOnLocalSubnet == false)
     }
 
@@ -165,7 +165,7 @@ struct ARPGateTests {
         #expect(rec.probes == ["10.10.30.45"])
     }
 
-    @Test("an IPv6-only effective address is never gated or probed: no ARP read, no probe set")
+    @Test("an IPv6-only effective address is probed without an ARP read")
     func ipv6OnlyPassesUngated() {
         let rec = Recorder()
         let vm = viewModel(rec) { _ in .resolved(paxMAC) }
@@ -173,7 +173,7 @@ struct ARPGateTests {
         let devices = vm.merge(raw: castRow(ip: "fd00::40", host: "v6.local."))
 
         #expect(rec.lookups.isEmpty)
-        #expect(rec.probes.isEmpty)
+        #expect(rec.probes == ["fd00::40"])
     }
 
     @Test("the phone's own row never waits for an ARP entry")

@@ -273,7 +273,9 @@ struct PacketCaptureScreen: View {
     // MARK: - Packets
 
     @ViewBuilder private var frames: some View {
-        if isSearching, search.shown(for: searchScope) == nil {
+        if captureManager.isRestoring, captureManager.packets.isEmpty {
+            ProgressView("Loading the last capture…").frame(maxWidth: .infinity).padding(.top, 40)
+        } else if isSearching, search.shown(for: searchScope) == nil {
             searchProgress
         } else if filtered.isEmpty {
             if isSearching { ContentUnavailableView("No entries match.", systemImage: "waveform") } else { emptyState }

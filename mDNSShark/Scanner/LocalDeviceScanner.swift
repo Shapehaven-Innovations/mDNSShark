@@ -66,7 +66,8 @@ class LocalDeviceScanner {
     }
 
     /// Scans the local /24 (or a narrower subnet) by attempting a TCP connection to each IP, then completes once on the main queue.
-    func scanLocalSubnet(port: NWEndpoint.Port = NWEndpoint.Port(integerLiteral: 80), timeout: TimeInterval = 1.0,
+    /// Four seconds, because sleeping Wi-Fi devices often answer only a repeated request; at one second most quiet hosts were missed.
+    func scanLocalSubnet(port: NWEndpoint.Port = NWEndpoint.Port(integerLiteral: 80), timeout: TimeInterval = 4.0,
                          completion: @escaping (SweepResult) -> Void) {
         // One interface read serves the prefix, the own address, the subnet and the gateway match.
         let own = ownAddressesProvider()

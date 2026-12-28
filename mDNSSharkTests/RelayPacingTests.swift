@@ -75,4 +75,24 @@ struct RelayPacingTests {
         let again = timer.needsTimer(at: 6)
         #expect(again)
     }
+
+    @Test func unansweredConnectionsMakeRoomOldestFirst() {
+        var queue = UnansweredQueue<Int>(limit: 2, timeout: 3)
+        // The repeated 1 is the newest again, so 2 goes first.
+        let dropped = [1, 2, 1, 3].map { queue.sent($0, now: 0) }
+        #expect(dropped == [nil, nil, nil, 2])
+        queue.remove(1)
+        let afterAnswer = queue.sent(4, now: 1)
+        #expect(afterAnswer == nil)
+    }
+
+    @Test func unansweredConnectionsExpireAfterTheLastTry() {
+        var queue = UnansweredQueue<Int>(limit: 10, timeout: 3)
+        _ = queue.sent(1, now: 0)
+        _ = queue.sent(2, now: 0)
+        _ = queue.sent(1, now: 2)
+        let expired = [2.9, 3, 5].map { queue.takeExpired(now: $0) }
+        #expect(expired == [[], [2], [1]])
+        #expect(queue.isEmpty)
+    }
 }

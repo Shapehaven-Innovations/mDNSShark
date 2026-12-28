@@ -52,8 +52,8 @@ struct DeviceRowModelTests {
         #expect(model(pending).badge == "Pending")
         var away = nas
         away.isOnLocalSubnet = false
-        #expect(model(away).badge == "Not checked")
-        #expect(model(away).status == .notChecked)
+        #expect(model(away).badge == "No findings")
+        #expect(model(away).status == .secure)
         #expect(model(away, findings: 1).badge == "1 finding" && model(away, findings: 1).status == .warning)
         var refused = nas
         refused.probeRefused = true

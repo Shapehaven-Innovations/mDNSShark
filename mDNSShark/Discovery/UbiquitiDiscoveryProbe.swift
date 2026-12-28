@@ -51,6 +51,7 @@ final class UbiquitiDiscoveryProbe: Sendable {
         logger.debug("UbiquitiDiscoveryProbe: sendto(\(ip, privacy: .public):\(self.port)) sent \(sent) bytes, waiting for reply")
 
         var buffer = [UInt8](repeating: 0, count: 2048)
+        guard await SocketWait.readable(sock, timeout: timeout) else { return nil }
         let received = recv(sock, &buffer, buffer.count, 0)
         guard received > 0 else {
             // `errno` is only meaningful after a -1 return; a 0 return is

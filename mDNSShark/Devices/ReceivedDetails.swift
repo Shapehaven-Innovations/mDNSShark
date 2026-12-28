@@ -26,7 +26,7 @@ enum ReceivedDetails {
 
     /// True once this device's probes ran, so an empty card means nothing was sent rather than nothing was asked.
     static func wasProbed(_ device: DiscoveredDevice) -> Bool {
-        device.probesSettled && !device.probeRefused && (device.isOnLocalSubnet != false || device.probeRequested)
+        device.probesSettled && !device.probeRefused
     }
 
     static func issuer(_ certificate: TLSCertificateSummary) -> String {

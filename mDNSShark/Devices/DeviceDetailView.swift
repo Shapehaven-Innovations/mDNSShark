@@ -10,7 +10,6 @@ struct DeviceDetailView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     // Navigation-time snapshot. Only a fallback; see `device` below.
     private let snapshot: DiscoveredDevice
-    @State private var confirmingProbe = false
     @State private var editing = false
     @State private var confirmingForget = false
 
@@ -231,16 +230,7 @@ struct DeviceDetailView: View {
                         ForEach(device.networkNote(ownCIDRs: scanVM.ownSubnetCIDRs), id: \.self) { line in
                             Text(verbatim: line).font(.subheadline).textSelection(.enabled)
                         }
-                        if device.isOnLocalSubnet == false, !device.probeRequested {
-                            Button("Probe this device") { confirmingProbe = true }
-                                .buttonStyle(.bordered).controlSize(.large)
-                        }
                     }
-                }
-                .confirmationDialog(Self.probeConfirmation(ip: device.ipAddress, phoneCIDRs: scanVM.ownSubnetCIDRs),
-                                    isPresented: $confirmingProbe, titleVisibility: .visible) {
-                    Button("Probe") { scanVM.probeAnyway(ip: device.ipAddress) }
-                    Button("Cancel", role: .cancel) {}
                 }
 
                 // Never empty: a device with no resolved list still lists the address shown in its header.
@@ -411,10 +401,5 @@ struct DeviceDetailView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 8)
-    }
-
-    /// The confirmation text, with the literal address and this phone's CIDRs.
-    static func probeConfirmation(ip: String, phoneCIDRs: [String]) -> String {
-        "\(ip) is outside \(phoneCIDRs.joined(separator: ", ")). mDNSShark will send its standard probes (about 50 packets) to this one address through your router. Only probe networks you are allowed to test."
     }
 }

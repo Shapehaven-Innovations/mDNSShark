@@ -93,11 +93,7 @@ final class NetworkScanViewModel: ObservableObject {
     private var enrichedIPsThisScan = Set<String>()
     // Addresses whose first row already shows camera evidence; only these get the connect-only camera ports scanned.
     private var cameraHintIPs = Set<String>()
-    // Addresses refused as off-subnet, not marked enriched, so a later merge that adds an on-subnet address can still probe them.
-    private var skippedOffSubnetIPs = Set<String>()
-    // Off-network addresses the user asked to probe, this scan only; cleared at every new scan.
-    private var probeRequestedIPs = Set<String>()
-    // Addresses whose probes were refused (no IPv4 address in the group, or not LAN-local), so their open ports are unknown.
+    // Rows whose probes were refused because the device has no private address, so their open ports are unknown.
     private var refusedProbeIPs = Set<String>()
     // The ARP gate per probed address this scan: the table is read before any probe, fetch or Google Wifi send.
     private enum ARPGateState { case waiting, passed }
@@ -239,9 +235,7 @@ final class NetworkScanViewModel: ObservableObject {
         enrichmentCoordinator.cancelAll()
         enrichedIPsThisScan.removeAll()
         cameraHintIPs.removeAll()
-        skippedOffSubnetIPs.removeAll()
         refusedProbeIPs.removeAll()
-        probeRequestedIPs.removeAll()
         for task in arpGateTasks.values { task.cancel() }
         arpGateTasks.removeAll()
         arpGateByIP.removeAll()
@@ -250,7 +244,10 @@ final class NetworkScanViewModel: ObservableObject {
         heldGoogleWifiIPs.removeAll()
         fetchedDescriptionIPs.removeAll()
         fetchedGoogleWifiIPs.removeAll()
-        for (ip, raw) in rawEnrichmentsByIP { carriedEnrichmentsByIP[ip] = Stamped(value: raw, generation: scanGeneration) }
+        // An address whose probe set was cut short keeps the last complete result instead of a partial one that would count as probed.
+        for (ip, raw) in rawEnrichmentsByIP where settledIPsThisScan.contains(ip) {
+            carriedEnrichmentsByIP[ip] = Stamped(value: raw, generation: scanGeneration)
+        }
         rawEnrichmentsByIP.removeAll()
         settledIPsThisScan.removeAll()
         unopenedPortsByIP.removeAll()
@@ -274,50 +271,31 @@ final class NetworkScanViewModel: ObservableObject {
         return addresses
     }
 
-    /// Fires the probe set for an address once per scan. A host known to be off this phone's networks (reflected from another VLAN)
-    /// and an address the coordinator would refuse (not LAN-local) get no probes and count as settled instead of pending forever.
-    /// `ip` is the row's effective address; probes go to `probeIP`, the group's first address on a connected subnet.
-    private func dispatchProbesIfNeeded(ip: String, group: Set<String>, probeIP: String, locationURL: URL?, onLocalSubnet: Bool?, hasIPv4: Bool, requested: Bool = false) {
-        // The effective address can change as a group gains an address, so lift every earlier skip or refusal for the group first.
-        for address in group where skippedOffSubnetIPs.remove(address) != nil {
-            settledIPsThisScan.remove(address)
-            refusedProbeIPs.remove(address)
-        }
-        if SSDPDescriptionFetcher.isLANLocalAddress(probeIP) { refusedProbeIPs.remove(probeIP) }
-        if onLocalSubnet == false, !requested {
-            skippedOffSubnetIPs.insert(ip)
-            settledIPsThisScan.insert(ip)
-            return
-        }
-        // An IPv6-only group (Thread, Matter, SRP proxies) is never probed: IPv6 scopes are not compared, and those devices are fragile.
-        if !hasIPv4 {
-            skippedOffSubnetIPs.insert(ip)
+    /// The address of a device that gets the probes: one on this phone's subnet, else a private IPv4 reached through the router, else IPv6.
+    /// Among the last two, an address already probed this scan stays the choice. An on-subnet address found later is probed as well,
+    /// because only that one gives a MAC. Loopback and self-assigned addresses lead nowhere, so a device with nothing else gets none.
+    private func probeAddress(ordered: [String], onSubnetIP: String?) -> String? {
+        if let onSubnetIP { return onSubnetIP }
+        let local = ordered.filter { SSDPDescriptionFetcher.isLANLocalAddress($0) }
+        let routed = local.filter { LocalInterfaces.ipv4Value($0) != nil && !$0.hasPrefix("169.254.") && !$0.hasPrefix("127.") }
+        let candidates = routed.isEmpty ? local.filter { $0.contains(":") && $0 != "::1" } : routed
+        return candidates.first { enrichedIPsThisScan.contains($0) } ?? candidates.first
+    }
+
+    /// Fires the probe set once per scan, also for a device on another network or with only IPv6. A device without any private
+    /// address is refused and counts as settled instead of pending forever. `ip` is the row's effective address.
+    private func dispatchProbesIfNeeded(ip: String, group: Set<String>, probeIP: String?, locationURL: URL?, onLocalSubnet: Bool?) {
+        guard let probeIP else {
             refusedProbeIPs.insert(ip)
             settledIPsThisScan.insert(ip)
             return
         }
+        // The group can gain a private address later, which lifts an earlier refusal.
+        for address in group where refusedProbeIPs.remove(address) != nil { settledIPsThisScan.remove(address) }
         probeTargetByIP[ip] = probeIP
-        guard !enrichedIPsThisScan.contains(probeIP) else { return }
-        enrichedIPsThisScan.insert(probeIP)
-        guard SSDPDescriptionFetcher.isLANLocalAddress(probeIP) else {
-            refusedProbeIPs.insert(probeIP)
-            settledIPsThisScan.insert(probeIP)
-            return
-        }
-        // A routed host has no ARP entry, so a requested probe skips the ARP gate and its NBSTAT trigger.
-        if requested { passARPGate(ip: probeIP, locationURL: locationURL, arpMAC: nil) } else { startARPGate(ip: probeIP, locationURL: locationURL) }
-    }
-
-    /// Asks for the standard probes on one off-network IPv4 address for this scan only. Refused (false) for a non-IPv4 or non-private
-    /// address.
-    @discardableResult
-    func probeAnyway(ip: String) -> Bool {
-        guard LocalInterfaces.ipv4Value(ip) != nil, SSDPDescriptionFetcher.isLANLocalAddress(ip),
-              !ip.hasPrefix("169.254."), !ip.hasPrefix("127.") else { return false }
-        probeRequestedIPs.insert(ip)
-        // During the scan-start hold the request waits for the scanner's first publish instead of re-merging last scan's rows.
-        if !holdingUntilFirstResult { apply(raw: lastRaw) }
-        return true
+        guard enrichedIPsThisScan.insert(probeIP).inserted else { return }
+        // A routed host has no ARP entry, so it skips the ARP gate and its NBSTAT trigger.
+        if onLocalSubnet == false { passARPGate(ip: probeIP, locationURL: locationURL, arpMAC: nil) } else { startARPGate(ip: probeIP, locationURL: locationURL) }
     }
 
     /// True only for a real true to false transition with the scanner idle, not the initial seed or a restart.
@@ -724,9 +702,8 @@ final class NetworkScanViewModel: ObservableObject {
                         ?? Self.catalogVendor(serviceType: device.serviceType, txtRecords: device.txtRecords)
                 }
                 byIP[ip] = existing
-                let allowed = existing.isOnLocalSubnet != false || existing.probeRequested
-                dispatchDescriptionFetchIfNeeded(ip: ip, locationURL: device.locationURL, allowed: allowed, pinHost: existing.isOnLocalSubnet == false)
-                dispatchGoogleWifiIfNeeded(ip: ip, serviceType: device.serviceType, allowed: allowed)
+                dispatchDescriptionFetchIfNeeded(ip: ip, locationURL: device.locationURL, pinHost: existing.isOnLocalSubnet == false)
+                dispatchGoogleWifiIfNeeded(ip: ip, serviceType: device.serviceType)
             } else {
                 let mac = device.txtRecords?["mac"]
                 var mfr = mac.flatMap { ouiDB.manufacturer(for: String($0.prefix(8))) }
@@ -746,15 +723,11 @@ final class NetworkScanViewModel: ObservableObject {
                 let onLocalSubnet = LocalInterfaces.isOnLocalSubnet(addresses: Array(group), subnets: own.ipv4Subnets)
                 let ordered = group.sorted(by: NetworkScanner.isAddressOrdered)
                 let onSubnetIP = ordered.first { LocalInterfaces.isOnLocalSubnet(addresses: [$0], subnets: own.ipv4Subnets) == true }
-                // Only the address the user named is probed, even if the group's effective address changes later.
-                let requestedIP = ordered.first { probeRequestedIPs.contains($0) }
-                let requested = onLocalSubnet == false && requestedIP != nil
-                let probeIP = onSubnetIP ?? requestedIP ?? ip
+                let probeIP = probeAddress(ordered: ordered, onSubnetIP: onSubnetIP)
                 if CameraHint.rowLooksLikeCamera(manufacturer: mfr, serviceType: device.serviceType, serviceName: device.serviceName, txtRecords: device.txtRecords) {
-                    cameraHintIPs.insert(probeIP)
+                    cameraHintIPs.insert(probeIP ?? ip)
                 }
-                dispatchProbesIfNeeded(ip: ip, group: group, probeIP: probeIP, locationURL: device.locationURL, onLocalSubnet: onLocalSubnet,
-                                       hasIPv4: group.contains { LocalInterfaces.ipv4Value($0) != nil }, requested: requested)
+                dispatchProbesIfNeeded(ip: ip, group: group, probeIP: probeIP, locationURL: device.locationURL, onLocalSubnet: onLocalSubnet)
                 var newDevice = DiscoveredDevice(
                     id:              stableID(forIdentity: identity, ip: ip),
                     hostname:        hostNameByIP[ip] ?? fallbackNameByIP[ip] ?? ip,
@@ -769,7 +742,6 @@ final class NetworkScanViewModel: ObservableObject {
                 newDevice.ssdpServer = device.ssdpServer
                 newDevice.isDefaultGateway = own.gatewaysIPv4.isEmpty ? nil : !own.gatewaysIPv4.filter(group.contains).isEmpty
                 newDevice.isOnLocalSubnet = onLocalSubnet
-                newDevice.probeRequested = requested
                 newDevice.probeRefused = group.contains { refusedProbeIPs.contains($0) }
                 // Re-merge stored raw enrichments against the fresh baseline, not a stale merged snapshot.
                 let stored = enrichments(forAddresses: group)
@@ -786,8 +758,8 @@ final class NetworkScanViewModel: ObservableObject {
                     newDevice.certificatesByPort = merged.certificatesByPort
                 }
                 byIP[ip] = newDevice
-                dispatchDescriptionFetchIfNeeded(ip: ip, locationURL: device.locationURL, allowed: onLocalSubnet != false || requested, pinHost: onLocalSubnet == false)
-                dispatchGoogleWifiIfNeeded(ip: ip, serviceType: device.serviceType, allowed: onLocalSubnet != false || requested)
+                dispatchDescriptionFetchIfNeeded(ip: ip, locationURL: device.locationURL, pinHost: onLocalSubnet == false)
+                dispatchGoogleWifiIfNeeded(ip: ip, serviceType: device.serviceType)
             }
         }
         // Sweep and SSDP evidence is gathered from every row at an address, so it does not depend on which arrived first.
@@ -861,9 +833,9 @@ final class NetworkScanViewModel: ObservableObject {
     }
 
     /// Fires the SSDP description fetch the first time any row for this IP reveals a `locationURL`, once the ARP gate has passed.
-    /// With `pinHost` (a requested off-network host) the description must come from the one probed address.
-    private func dispatchDescriptionFetchIfNeeded(ip: String, locationURL: URL?, allowed: Bool, pinHost: Bool = false) {
-        guard allowed, let locationURL, !fetchedDescriptionIPs.contains(ip) else { return }
+    /// With `pinHost` (a host on another network) the description must come from the one probed address.
+    private func dispatchDescriptionFetchIfNeeded(ip: String, locationURL: URL?, pinHost: Bool = false) {
+        guard let locationURL, !fetchedDescriptionIPs.contains(ip) else { return }
         if pinHost, locationURL.host != (probeTargetByIP[ip] ?? ip) { return }
         fetchedDescriptionIPs.insert(ip)
         let target = probeTargetByIP[ip] ?? ip
@@ -878,8 +850,8 @@ final class NetworkScanViewModel: ObservableObject {
     }
 
     /// Fires the Google Wifi probe only for hosts that advertise `_googlecast._tcp`, never blindly, and only once the ARP gate has passed.
-    private func dispatchGoogleWifiIfNeeded(ip: String, serviceType: String, allowed: Bool) {
-        guard allowed, serviceType == "_googlecast._tcp", !fetchedGoogleWifiIPs.contains(ip) else { return }
+    private func dispatchGoogleWifiIfNeeded(ip: String, serviceType: String) {
+        guard serviceType == "_googlecast._tcp", !fetchedGoogleWifiIPs.contains(ip) else { return }
         fetchedGoogleWifiIPs.insert(ip)
         let target = probeTargetByIP[ip] ?? ip
         switch arpGateByIP[target] {

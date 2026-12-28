@@ -47,3 +47,36 @@ struct LazyDeadline {
 
     mutating func fired() { firesAt = nil }
 }
+
+/// Connections to LAN addresses that have not answered yet, oldest first. iOS refuses new connections at about 500 per
+/// extension, and a scan of a captured LAN opens hundreds to addresses where nothing lives.
+struct UnansweredQueue<ID: Equatable> {
+    let limit: Int
+    let timeout: TimeInterval
+    private var entries: [(id: ID, lastSent: TimeInterval)] = []
+
+    init(limit: Int, timeout: TimeInterval) {
+        self.limit = limit
+        self.timeout = timeout
+    }
+
+    var isEmpty: Bool { entries.isEmpty }
+
+    /// Notes that the device sent to `id`; returns the oldest entry when there is no room for a new one.
+    mutating func sent(_ id: ID, now: TimeInterval) -> ID? {
+        remove(id)
+        entries.append((id, now))
+        return entries.count > limit ? entries.removeFirst().id : nil
+    }
+
+    mutating func remove(_ id: ID) {
+        if let index = entries.firstIndex(where: { $0.id == id }) { entries.remove(at: index) }
+    }
+
+    /// Takes out every entry the device has not sent to for `timeout`.
+    mutating func takeExpired(now: TimeInterval) -> [ID] {
+        let count = entries.prefix { now - $0.lastSent >= timeout }.count
+        defer { entries.removeFirst(count) }
+        return entries.prefix(count).map(\.id)
+    }
+}

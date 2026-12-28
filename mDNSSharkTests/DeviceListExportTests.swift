@@ -59,7 +59,7 @@ import DeviceFingerprint
         #expect(entry(refused).portsNote == "probing refused")
         var away = device("nas", "10.0.5.9")
         away.isOnLocalSubnet = false
-        #expect(entry(away).portsNote == "not probed")
+        #expect(entry(away).portsNote == "none open")
     }
 
     @Test func exportMarksCarriedPortsAsEarlierScan() throws {
@@ -99,7 +99,7 @@ import DeviceFingerprint
         var d = device("printer-guest", "10.0.5.9")
         d.isOnLocalSubnet = false
         let e = entry(d)
-        #expect(e.portsNote == "not probed")
+        #expect(e.portsNote == "none open")
         #expect(e.networkNotes.contains { $0.contains("Outside this phone's network") })
         #expect(export([e]).text().contains("Outside this phone's network"))
     }
