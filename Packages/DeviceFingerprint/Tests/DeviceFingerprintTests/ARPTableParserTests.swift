@@ -87,6 +87,15 @@ final class ARPTableParserTests: XCTestCase {
         XCTAssertNil(entries[0].macAddress)
     }
 
+    func test_parse_placeholderMAC_isHidden() {
+        let hidden = makeEntry(ip: (192, 168, 1, 1), mac: [2, 0, 0, 0, 0, 0]) + makeEntry(ip: (192, 168, 1, 2), mac: [2, 0, 0, 0, 0, 0])
+        let entries = ARPTableParser.parse(Data(hidden))
+        XCTAssertEqual(entries.map(\.macAddress), [nil, nil])
+        XCTAssertEqual(ARPLookup.state(forIP: "192.168.1.1", in: entries), .hidden)
+        // Only the exact placeholder is hidden, not every locally administered address.
+        XCTAssertEqual(ARPTableParser.parse(Data(makeEntry(ip: (192, 168, 1, 3), mac: [2, 0, 0, 0, 0, 1]))).first?.macAddress, "02:00:00:00:00:01")
+    }
+
     func test_parse_incompleteARPEntry_noLinkLayerAddressYet_macAddressIsNil() {
         let buffer = makeEntry(ip: (192, 168, 1, 3), mac: nil)
         let entries = ARPTableParser.parse(Data(buffer))

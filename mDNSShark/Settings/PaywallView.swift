@@ -164,7 +164,7 @@ struct PaywallView: View {
                 feature("clock.arrow.circlepath", "Full change history", "Earlier scans, not only the latest one")
                 feature("tablecells", "Device list as CSV or JSON", "For spreadsheets and other tools")
             } else {
-                feature("lock.open.fill", "Decrypted HTTPS requests", "From this iPhone, during a capture")
+                feature("lock.open.fill", "Decrypted requests and responses, paired", "From this iPhone, during a capture")
                 feature("checkmark.seal.fill", "Includes Pro Tools", "PDF report, full history, CSV and JSON")
                 feature("info.circle", "Needs a CA certificate you install and trust")
             }

@@ -170,6 +170,9 @@ public enum ARPTableParser {
         return "\(bytes[o]).\(bytes[o + 1]).\(bytes[o + 2]).\(bytes[o + 3])"
     }
 
+    /// iOS also hides an address by returning this fixed one, the same for every device.
+    private static let hiddenMAC: [UInt8] = [2, 0, 0, 0, 0, 0]
+
     /// `sockaddr_dl`'s fixed header is 8 bytes (`sdl_len`, `sdl_family`,
     /// `sdl_index`, `sdl_type`, `sdl_nlen`, `sdl_alen`, `sdl_slen`),
     /// followed by `sdl_data`: the interface name (`sdl_nlen` bytes) then
@@ -191,7 +194,7 @@ public enum ARPTableParser {
         let macStart = offset + 8 + nlen
         guard macStart + 6 <= bytes.count, macStart + 6 <= offset + length else { return nil }
         let macBytes = bytes[macStart..<macStart + 6]
-        guard macBytes.contains(where: { $0 != 0 }) else { return nil }
+        guard macBytes.contains(where: { $0 != 0 }), Array(macBytes) != hiddenMAC else { return nil }
         return macBytes.map { String(format: "%02x", $0) }.joined(separator: ":")
     }
 }

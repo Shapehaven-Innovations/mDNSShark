@@ -1,17 +1,6 @@
 import Foundation
 
-/// The parts of HAR 1.2 the writer fills. Optional fields are left out of the JSON when nil.
-struct HARFile: Encodable {
-    var log: HARLog
-}
-
-struct HARLog: Encodable {
-    var version = "1.2"
-    var creator: HARCreator
-    var entries: [HAREntry]
-    var comment: String?
-}
-
+/// The parts of a HAR 1.2 entry the writer fills. Optional fields are left out of the JSON when nil.
 struct HARCreator: Encodable {
     var name = "mDNSShark"
     var version: String

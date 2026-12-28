@@ -53,6 +53,24 @@ extension String {
     }
 }
 
+extension String {
+    /// For display only: a URL breaks after its separators, and inside a part only when that part is longer than `limit`.
+    func wrappingAsAddress(longerThan limit: Int) -> String {
+        var result = "", part = ""
+        func close() { result += part.wrappingWithoutHyphens(longerThan: limit) }
+        for character in self {
+            part.append(character)
+            if "/?&=.".contains(character) {
+                close()
+                result += "\u{200B}"
+                part = ""
+            }
+        }
+        close()
+        return result
+    }
+}
+
 extension View {
     /// Keeps a MAC address or CVE number on one line, shrinking it to fit instead of breaking or cutting it.
     func wholeValue(_ active: Bool = true) -> some View {

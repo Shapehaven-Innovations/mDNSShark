@@ -72,7 +72,7 @@ struct ChangesView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(entry.startedAt.formatted(date: .abbreviated, time: .shortened)).font(.subheadline.weight(.semibold))
                         Text(verbatim: ChangeHistoryText.network(entry)).font(.footnote)
-                        if let mac = entry.network.gatewayMAC {
+                        if entry.network.knownGatewayMAC != nil, let mac = entry.network.gatewayMAC {
                             AdaptiveRow(spacing: 4) {
                                 Text("Router")
                                 Text(verbatim: mac).wholeValue()

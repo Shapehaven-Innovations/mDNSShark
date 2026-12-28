@@ -11,10 +11,16 @@ final class PacketCaptureManager: ObservableObject {
     // True only once the tunnel reports .disconnected, so deletion can't race the extension's final meta write.
     @Published private(set) var isTunnelDisconnected: Bool = true
 
+    /// The paired requests and responses of the same capture.
+    let exchanges: ExchangeStore
+
     private var tunnelManager: NETunnelProviderManager?
     private var fileReadTimer: Timer?
     private var statusObserver: NSObjectProtocol?
     private var logOffset: UInt64 = 0
+    /// Changes whenever another capture takes over or files are deleted, so a slow read started before never publishes.
+    private var generation = 0
+    private var isReading = false
 
     // Shared formatters so polling does not allocate two per decoded packet. ISO8601DateFormatter is documented thread safe and these are never mutated.
     private nonisolated(unsafe) static let fractionalISO8601: ISO8601DateFormatter = {
@@ -36,13 +42,55 @@ final class PacketCaptureManager: ObservableObject {
             .containerURL(forSecurityApplicationGroupIdentifier: "group.beta.mDNSShark")
             ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         self.container = folder
+        exchanges = ExchangeStore(container: folder)
         sharedFileURL = folder.appendingPathComponent("packets.log")
         pcapFileURL = folder.appendingPathComponent("capture.pcap")
         metaFileURL = folder.appendingPathComponent("capture-meta.json")
         exchangesLogURL = CaptureFileProtection.exchangesLogURL(in: folder)
     }
 
+    enum LaunchTunnel { case stopped, running }
+
+    /// After a relaunch: shows the last capture from its files, or joins a tunnel that is still running.
+    /// `tunnel` replaces the question to the system in tests.
+    func restoreLastCapture(tunnel: (() async -> LaunchTunnel)? = nil) async {
+        guard packets.isEmpty, !isCapturing, isTunnelDisconnected else { return }
+        let started = generation
+        let state = if let tunnel { await tunnel() } else { await joinRunningTunnel() }
+        // A capture started while the system answered wins.
+        guard started == generation, !isCapturing else { return }
+        switch state {
+        case .running:
+            isTunnelDisconnected = false
+            isCapturing = true
+            startPolling()
+            await poll()
+        case .stopped:
+            await poll()
+            guard started == generation, !isCapturing else { return }
+            hasCapture = !packets.isEmpty || exportURLs() != nil
+        }
+    }
+
+    private func joinRunningTunnel() async -> LaunchTunnel {
+        let started = generation
+        let managers = (try? await NETunnelProviderManager.loadAllFromPreferences()) ?? []
+        guard let running = managers.first(where: { Self.isActive($0.connection.status) }), started == generation else { return .stopped }
+        tunnelManager = running
+        observeVPNStatus()
+        return .running
+    }
+
+    private nonisolated static func isActive(_ status: NEVPNStatus) -> Bool {
+        switch status {
+        case .connecting, .connected, .reasserting, .disconnecting: return true
+        case .disconnected, .invalid: return false
+        @unknown default: return false
+        }
+    }
+
     func startCapture() {
+        generation += 1
         configureVPN { [weak self] error in
             guard let self else { return }
             if let error { print("VPN config error: \(error)"); return }
@@ -76,8 +124,10 @@ final class PacketCaptureManager: ObservableObject {
         for url in [sharedFileURL, pcapFileURL, metaFileURL, exchangesLogURL] {
             try? FileManager.default.removeItem(at: url)
         }
+        generation += 1
         packets.removeAll()
         logOffset = 0
+        exchanges.clear()
         hasCapture = false
     }
 
@@ -88,7 +138,7 @@ final class PacketCaptureManager: ObservableObject {
         let isActive = if let tunnelActive { await tunnelActive() } else { await isTunnelActive() }
         // Checked again, because a capture can start while the system answers.
         guard !isActive, isTunnelDisconnected, !isCapturing else { return }
-        CaptureFileProtection.purgeExpiredExchanges(in: container)
+        if CaptureFileProtection.purgeExpiredExchanges(in: container) { exchanges.clear() }
     }
 
     /// Authoritative check for whether the capture tunnel is (or is about
@@ -104,16 +154,7 @@ final class PacketCaptureManager: ObservableObject {
     func isTunnelActive() async -> Bool {
         if isCapturing { return true }
         let managers = (try? await NETunnelProviderManager.loadAllFromPreferences()) ?? []
-        return managers.contains { manager in
-            switch manager.connection.status {
-            case .connecting, .connected, .reasserting, .disconnecting:
-                return true
-            case .disconnected, .invalid:
-                return false
-            @unknown default:
-                return false
-            }
-        }
+        return managers.contains { Self.isActive($0.connection.status) }
     }
 
     /// True once the user has installed the capture profile, connected or not. Only reads; it never installs or asks.
@@ -137,14 +178,18 @@ final class PacketCaptureManager: ObservableObject {
                 case .connected:
                     self.isTunnelDisconnected = false
                     self.isCapturing = true
+                    self.generation += 1
                     self.logOffset = 0
                     self.packets.removeAll()
+                    self.exchanges.clear()
                     self.startPolling()
                 case .disconnected, .invalid:
                     self.isTunnelDisconnected = true
                     self.isCapturing = false
                     self.hasCapture = !self.packets.isEmpty
                     self.stopPolling()
+                    // The extension's last lines were written after the last timer read.
+                    await self.poll()
                 default: break
                 }
             }
@@ -243,8 +288,12 @@ final class PacketCaptureManager: ObservableObject {
     // MARK: - Polling
 
     private func startPolling() {
+        stopPolling()
         fileReadTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.poll() }
+            Task { @MainActor in
+                guard let self, !self.isReading else { return }
+                await self.poll()
+            }
         }
     }
 
@@ -253,39 +302,36 @@ final class PacketCaptureManager: ObservableObject {
         fileReadTimer = nil
     }
 
-    // Reads only bytes past logOffset so the tunnel's open FileHandle is never disturbed.
-    // Advances logOffset by the count of complete lines consumed (up to and including the
-    // last newline). A partial final line (no trailing newline) stays for the next poll.
-    private func poll() {
-        guard let fh = try? FileHandle(forReadingFrom: sharedFileURL) else { return }
-        defer { try? fh.close() }
-        try? fh.seek(toOffset: logOffset)
-        let newData = fh.readDataToEndOfFile()
-        guard !newData.isEmpty else { return }
-
-        let newline = UInt8(ascii: "\n")
-        guard let lastNewlineIdx = newData.lastIndex(of: newline) else { return }
-        let completeBytes = newData[newData.startIndex...lastNewlineIdx]
-        logOffset += UInt64(completeBytes.count)
-
-        let dec = JSONDecoder()
-        // The tunnel writes fractional-second ISO8601; whole-second strings are still accepted.
-        dec.dateDecodingStrategy = .custom { decoder in
-            let c = try decoder.singleValueContainer()
-            let str = try c.decode(String.self)
-            if let d = Self.fractionalISO8601.date(from: str) ?? Self.wholeSecondISO8601.date(from: str) { return d }
-            throw DecodingError.dataCorruptedError(in: c, debugDescription: "Invalid ISO8601 date: \(str)")
-        }
-        let newPackets = completeBytes
-            .split(separator: newline)
-            .compactMap { slice -> PacketModel? in
-                let data = Data(slice)
-                guard !data.isEmpty else { return nil }
-                return try? dec.decode(PacketModel.self, from: data)
-            }
+    // Reads only bytes past logOffset, off the main thread: at launch or after a long lock that can be tens of megabytes.
+    private func poll() async {
+        // The running read covers this one, except when it belongs to an older capture and will be thrown away.
+        while isReading { try? await Task.sleep(for: .milliseconds(50)) }
+        isReading = true
+        defer { isReading = false }
+        let started = generation, offset = logOffset, url = sharedFileURL
+        await exchanges.readNew()
+        let (newPackets, end) = await Task.detached(priority: .userInitiated) { Self.readPackets(url, from: offset) }.value
+        guard started == generation else { return }
+        logOffset = end
         if !newPackets.isEmpty {
             packets.append(contentsOf: newPackets)
             hasCapture = true
         }
+    }
+
+    private nonisolated static func readPackets(_ url: URL, from offset: UInt64) -> ([PacketModel], UInt64) {
+        let decoder = JSONDecoder()
+        // The tunnel writes fractional-second ISO8601; whole-second strings are still accepted.
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let container = try decoder.singleValueContainer()
+            let text = try container.decode(String.self)
+            if let date = fractionalISO8601.date(from: text) ?? wholeSecondISO8601.date(from: text) { return date }
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Invalid ISO8601 date: \(text)")
+        }
+        var packets: [PacketModel] = []
+        let end = LineFile.read(url, from: offset) { line, _ in
+            if let packet = try? decoder.decode(PacketModel.self, from: line) { packets.append(packet) }
+        }
+        return (packets, end)
     }
 }

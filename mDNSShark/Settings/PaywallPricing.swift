@@ -13,7 +13,11 @@ enum ProToolsCardState: Equatable {
 }
 
 /// Which offer the paywall opens with.
-enum PaywallContext: Hashable { case tls, proTools }
+enum PaywallContext: Hashable, Identifiable {
+    case tls, proTools
+
+    var id: Self { self }
+}
 
 /// An amount from the user's own transaction or renewal, not from the product for sale.
 struct SubscriberPrice: Equatable {

@@ -2,25 +2,58 @@ import Foundation
 
 public enum HARDetail: Sendable { case full, metadataOnly }
 
+/// Writes the same HAR file piece by piece, so only one record is in memory at a time.
+public struct HARStreamWriter {
+    private let detail: HARDetail
+    private let bodyText: (HTTPMessageRecord) -> String?
+    private let output: (Data) throws -> Void
+    private let encoder: JSONEncoder
+    private var isFirst = true
+
+    public init(detail: HARDetail, creatorVersion: String, bodyText: @escaping (HTTPMessageRecord) -> String?,
+                output: @escaping (Data) throws -> Void) throws {
+        self.detail = detail
+        self.bodyText = bodyText
+        self.output = output
+        encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let comment = detail == .metadataOnly ? #""comment":"metadata only: header values, query values and bodies omitted","# : ""
+        try output(Data((#"{"log":{"# + comment + #""creator":"#).utf8) + encoder.encode(HARCreator(version: creatorVersion))
+            + Data(#","entries":["#.utf8))
+    }
+
+    /// A record without a request has no entry.
+    public mutating func append(_ record: HTTPExchangeRecord) throws {
+        guard let entry = HARWriter.entry(record, detail: detail, bodyText: bodyText) else { return }
+        try output((isFirst ? Data() : Data(",".utf8)) + encoder.encode(entry))
+        isFirst = false
+    }
+
+    public func finish() throws { try output(Data(#"],"version":"1.2"}}"#.utf8)) }
+}
+
 public enum HARWriter {
     /// A HAR 1.2 file with one entry per record that has a request.
     /// `bodyText` gives the decoded text of a body; when it returns nil the raw bytes are written, as text or base64.
     public static func data(records: [HTTPExchangeRecord], detail: HARDetail, creatorVersion: String,
                             bodyText: (HTTPMessageRecord) -> String?) throws -> Data {
-        let entries = records.compactMap { entry($0, detail: detail, bodyText: bodyText) }
-        let comment = detail == .metadataOnly ? "metadata only: header values and bodies omitted" : nil
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        return try encoder.encode(HARFile(log: HARLog(creator: HARCreator(version: creatorVersion), entries: entries, comment: comment)))
+        var file = Data()
+        try withoutActuallyEscaping(bodyText) { bodyText in
+            var writer = try HARStreamWriter(detail: detail, creatorVersion: creatorVersion, bodyText: bodyText) { file.append($0) }
+            for record in records { try writer.append(record) }
+            try writer.finish()
+        }
+        return file
     }
 
-    private static func entry(_ record: HTTPExchangeRecord, detail: HARDetail, bodyText: (HTTPMessageRecord) -> String?) -> HAREntry? {
+    static func entry(_ record: HTTPExchangeRecord, detail: HARDetail, bodyText: (HTTPMessageRecord) -> String?) -> HAREntry? {
         guard let message = record.request, case .request(let method, let target, let version) = message.startLine,
               let url = record.url else { return nil }
+        let query = detail == .full ? queryString(target) : queryNames(target)
         let body = bodyFields(message, detail: detail, bodyText: bodyText)
         let request = HARRequest(
-            method: method, url: url, httpVersion: version, cookies: detail == .full ? requestCookies(message) : [],
-            headers: headers(message, detail: detail), queryString: queryString(target),
+            method: method, url: detail == .full ? url : metadataURL(url), httpVersion: version, cookies: detail == .full ? requestCookies(message) : [],
+            headers: headers(message, detail: detail), queryString: query,
             postData: message.bodyLength == 0 ? nil : HARPostData(mimeType: mimeType(message, detail: detail), text: body.text,
                                                                   encoding: body.encoding, comment: body.comment),
             headersSize: headersSize(message), bodySize: message.bodyLength)
@@ -82,6 +115,30 @@ public enum HARWriter {
             let pair = nameAndValue(item)
             return HARNameValue(name: pair.name.removingPercentEncoding ?? pair.name, value: pair.value.removingPercentEncoding ?? pair.value)
         }
+    }
+
+    /// Metadata only: the address without user info and fragment, with the query's names but none of its values.
+    private static func metadataURL(_ url: String) -> String {
+        let withoutFragment = url.prefix { $0 != "#" }
+        var base = String(withoutFragment.prefix { $0 != "?" })
+        if let scheme = base.range(of: "://") {
+            let authority = base[scheme.upperBound...].prefix { $0 != "/" }
+            if let at = authority.lastIndex(of: "@") { base.removeSubrange(scheme.upperBound...at) }
+        }
+        let names = rawQueryNames(withoutFragment)
+        return names.isEmpty ? base : base + "?" + names.map { $0 + "=" }.joined(separator: "&")
+    }
+
+    private static func queryNames(_ target: String) -> [HARNameValue] {
+        rawQueryNames(target.prefix { $0 != "#" }).map { HARNameValue(name: $0.removingPercentEncoding ?? $0, value: "") }
+    }
+
+    /// An item without "=" is left out, because it can be a bare token as well as a name.
+    private static func rawQueryNames(_ text: Substring) -> [String] {
+        guard let mark = text.firstIndex(of: "?") else { return [] }
+        return text[text.index(after: mark)...].split(separator: "&").compactMap { item in
+            item.firstIndex(of: "=").map { String(item[..<$0]) }
+        }.filter { !$0.isEmpty }
     }
 
     private static func requestCookies(_ message: HTTPMessageRecord) -> [HARCookie] {

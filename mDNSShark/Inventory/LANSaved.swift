@@ -114,7 +114,7 @@ enum LANEditError: Error, Equatable {
         case .disabled(let reason): return reason
         case .invalidMAC: return "Enter the address as six pairs of letters and numbers, like aa:bb:cc:dd:ee:ff."
         case .notOwnMAC:
-            return "Not a device's own address: all zeros, all ones, a multicast address "
+            return "Not a device's own address: all zeros, all ones, 02:00:00:00:00:00, a multicast address "
                 + "or a shared virtual router address."
         case .nothingToSaveAgainst: return "This device has not been heard in a finished scan yet, so it cannot be saved. Scan again and retry."
         }

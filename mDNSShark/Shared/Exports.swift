@@ -37,7 +37,6 @@ struct ExportState {
         }
     }
 
-    var isChoosing = false
     var sheet: Sheet?
     var failed = false
 
@@ -56,38 +55,22 @@ struct ExportState {
 }
 
 extension View {
-    /// The format question, then the share sheet or the Pro Tools paywall. `export` makes the chosen format and is only called for an unlocked one.
-    func exports(_ title: String, formats: [ExportFormat], kind: String, state: Binding<ExportState>, export: @escaping (ExportFormat) -> Void) -> some View {
-        modifier(ExportsModifier(title: title, formats: formats, kind: kind, state: state, export: export))
+    /// The share sheet or the Pro Tools paywall that an `ExportButton` opens.
+    func exports(kind: String, state: Binding<ExportState>) -> some View {
+        modifier(ExportsModifier(kind: kind, state: state))
     }
 }
 
 private struct ExportsModifier: ViewModifier {
     @EnvironmentObject private var coordinator: AppCoordinator
     @ObservedObject private var purchase = PurchaseManager.shared
-    let title: String
-    let formats: [ExportFormat]
     let kind: String
     @Binding var state: ExportState
-    let export: (ExportFormat) -> Void
-    @State private var chosen: ExportFormat?
     /// The file behind the open share sheet, deleted when the sheet closes.
     @State private var sharedFile: URL?
 
     func body(content: Content) -> some View {
         content
-            .confirmationDialog(title, isPresented: $state.isChoosing, titleVisibility: .visible) {
-                ForEach(formats) { format in
-                    Button(format.title(hasProTools: purchase.hasProTools)) { chosen = format }
-                }
-                Button("Cancel", role: .cancel) {}
-            }
-            // A sheet cannot open over a dialog that is still closing.
-            .onChange(of: state.isChoosing) { _, isChoosing in
-                guard !isChoosing, let format = chosen else { return }
-                chosen = nil
-                if format.needsProTools, !purchase.hasProTools { state.sheet = .proTools } else { export(format) }
-            }
             .sheet(item: $state.sheet, onDismiss: removeSharedFile) { sheet in
                 switch sheet {
                 case .share(_, let items, let file):
@@ -102,10 +85,7 @@ private struct ExportsModifier: ViewModifier {
             } message: {
                 Text("The file could not be written. Check that this device has free storage.")
             }
-            .onLinkArrival {
-                chosen = nil
-                state.closeAll()
-            }
+            .onLinkArrival { state.closeAll() }
             .onAppear { ExportFile.purgeStale(kind: kind) }
     }
 
@@ -115,14 +95,29 @@ private struct ExportsModifier: ViewModifier {
     }
 }
 
-/// The share button of a tab.
+/// The share button of a tab. A menu, because iOS 27 opens a confirmation dialog away from the button.
 struct ExportButton: View {
     let label: String
+    let title: String
+    let formats: [ExportFormat]
     @Binding var state: ExportState
+    /// Makes the chosen format; only called for an unlocked one.
+    let export: (ExportFormat) -> Void
+    @ObservedObject private var purchase = PurchaseManager.shared
 
     var body: some View {
-        Button { state.isChoosing = true } label: { Image(systemName: "square.and.arrow.up").font(.title3).tapTarget() }
-            .buttonStyle(.borderless)
-            .accessibilityLabel(label)
+        Menu {
+            Section(title) {
+                ForEach(formats) { format in
+                    Button(format.title(hasProTools: purchase.hasProTools)) {
+                        if format.needsProTools, !purchase.hasProTools { state.sheet = .proTools } else { export(format) }
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "square.and.arrow.up").font(.title3).tapTarget()
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(label)
     }
 }

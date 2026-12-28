@@ -38,6 +38,9 @@ struct SettingsView: View {
     @State private var showDeleteAllDevices = false
     @State private var deleteAllResult = LANInventory.DeleteAllResult.done
 
+    @State private var recordExchanges = SharedSettings.exchangeRecordingEnabled
+    @State private var recordResponseBodies = SharedSettings.exchangeResponseBodies
+
     // Bypass list
     @State private var bypassList: [String] = SharedSettings.tlsBypassList
     @State private var newBypassDomain = ""
@@ -203,12 +206,20 @@ struct SettingsView: View {
                 .disabled(installedCert == nil && !tlsEnabled)
 
                 if let cert = installedCert {
-                    CertDetailCard(cert: cert).listRowInsets(EdgeInsets())
+                    CertDetailCard(cert: cert)
                 } else {
                     Text("Install a CA certificate to enable")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
+
+                Toggle("Record requests and responses", isOn: $recordExchanges)
+                    .tint(AppColors.info)
+                    .onChange(of: recordExchanges) { SharedSettings.exchangeRecordingEnabled = recordExchanges }
+                Toggle("Response bodies (beta)", isOn: $recordResponseBodies)
+                    .tint(AppColors.info)
+                    .disabled(!recordExchanges)
+                    .onChange(of: recordResponseBodies) { SharedSettings.exchangeResponseBodies = recordResponseBodies }
 
                 Button("Import from Files…") { activeSheet = .importPicker }
                 Button("Paste PEM / P12…")   { activeSheet = .pastePEM }
@@ -242,7 +253,7 @@ struct SettingsView: View {
         } header: {
             Text("TLS Inspection")
         } footer: {
-            Text(purchase.hasAccess ? "Needs a trusted CA certificate. HTTPS is decrypted only while this is on." : "Every TLS plan includes Pro Tools.")
+            Text(purchase.hasAccess ? "Needs a trusted CA certificate. HTTPS is decrypted only while this is on. Recording changes apply from the next capture. With recording off, only request text is logged. Headers and sizes are always recorded; response bodies use more memory during a capture." : "Every TLS plan includes Pro Tools.")
                 .font(.caption)
         }
     }
@@ -413,7 +424,7 @@ struct SettingsView: View {
     private func shareGeneratedCert() {
         guard let url = pendingCertExport else { return }
         pendingCertExport = nil
-        SharePresenter.share([url])
+        Task { await SharePresenter.share([url]) }
     }
 
     // MARK: - Import logic

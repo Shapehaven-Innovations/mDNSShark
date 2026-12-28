@@ -87,7 +87,7 @@ struct PacketDetailView: View {
                             .padding(.bottom, 2)
                         }
                         ScrollView(.horizontal, showsIndicators: true) {
-                            Text(formattedHexDump(packet.hexDump))
+                            Text(HexDump.format(stored: packet.hexDump))
                                 .font(.system(.caption, design: .monospaced))
                                 .padding(.vertical, 4)
                         }
@@ -97,30 +97,6 @@ struct PacketDetailView: View {
             .padding(.horizontal).padding(.top, 8)
         }
         .detailScreen(packet.isDecryptedRequest ? "Decrypted \(packet.frameLabel)" : "Frame \(packet.frameNumber)")
-    }
-
-    private func formattedHexDump(_ raw: String) -> String {
-        // A capped dump ends with a line that counts the bytes left out; it is shown as is.
-        let parts = raw.split(separator: "\n", maxSplits: 1)
-        let tokens = (parts.first ?? "").split(separator: " ").map { String($0) }
-        guard !tokens.isEmpty else { return raw }
-        var lines: [String] = []
-        var i = 0
-        while i < tokens.count {
-            // 8 bytes per row so offset, hex and ASCII fit a phone-width card without scrolling.
-            let chunk = Array(tokens[i..<min(i + 8, tokens.count)])
-            let offset = String(format: "%04x", i)
-            let hex = chunk.joined(separator: " ")
-            let padded = hex.padding(toLength: 8 * 3 - 1, withPad: " ", startingAt: 0)
-            let ascii = chunk
-                .compactMap { UInt8($0, radix: 16) }
-                .map { ($0 >= 32 && $0 < 127) ? String(UnicodeScalar($0)) : "." }
-                .joined()
-            lines.append("\(offset)  \(padded)  \(ascii)")
-            i += 8
-        }
-        if parts.count > 1 { lines.append(String(parts[1])) }
-        return lines.joined(separator: "\n")
     }
 
     private func row(_ label: String, _ value: String) -> some View {

@@ -115,6 +115,8 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
     // Instance of the local subnet scanner.
     private let localScanner = LocalDeviceScanner()
     private var cancellables = Set<AnyCancellable>()
+    /// True once a scan ran its full time; false before the first scan, during one and after a cancelled one.
+    private(set) var lastScanCompleted = false
     // Held so cancelScan() can stop the pending end-of-scan block from ending a restarted scan early.
     private var scanEndWorkItem: DispatchWorkItem?
     /// Bumped by `scanNetwork` and `cancelScan`; anything an earlier scan queued carries an old value and is dropped. Main queue only.
@@ -194,6 +196,7 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         for browser in bonjourBrowsers { browser.cancel() }
         bonjourBrowsers.removeAll()
         devices.removeAll()
+        lastScanCompleted = false
         isScanning = true
         stopActiveResolves()
         scanToken += 1
@@ -210,6 +213,7 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
             guard let self = self else { return }
             for browser in self.bonjourBrowsers { browser.cancel() }
             self.bonjourBrowsers.removeAll()
+            self.lastScanCompleted = true
             self.isScanning = false
             self.scanEndWorkItem = nil
             self.logger.info("Scan ended after \(duration) seconds.")

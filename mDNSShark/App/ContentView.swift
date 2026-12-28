@@ -64,7 +64,11 @@ struct ContentView: View {
         .onAppear {
             // With no splash (VoiceOver) the banner shows right away instead of after the splash.
             if !showSplash { showOnboardingIfNeeded() }
-            Task { await coordinator.packetCaptureManager.purgeExpiredExchangesIfIdle() }
+            Task {
+                ExportFile.purgeStale(ext: "har")
+                await coordinator.packetCaptureManager.purgeExpiredExchangesIfIdle()
+                await coordinator.packetCaptureManager.restoreLastCapture()
+            }
             let reason = SharedSettings.tlsInterceptorLastError
             coordinator.tlsError = SharedSettings.userFacingTLSDropMessage(reason) ?? ""
         }
