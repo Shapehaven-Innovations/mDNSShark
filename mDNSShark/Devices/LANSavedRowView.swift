@@ -11,24 +11,25 @@ struct LANSavedRowView: View {
     static let maybeLiveText = "May be a device above"
 
     var body: some View {
-        CardView {
-            HStack(spacing: 12) {
-                // Only the icon dims, so the text keeps full contrast.
-                Image(systemName: record.offlineIcon).font(.title2).foregroundColor(AppColors.info).frame(width: 32)
-                    .opacity(Self.dimmedIconOpacity)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: record.offlineTitle).font(.headline).lineLimit(1)
-                    if let host = record.offlineRawHost {
-                        Text(verbatim: host).font(.caption).foregroundColor(.secondary).lineLimit(1)
-                    }
-                    Text(maybeLive ? Self.maybeLiveText : BLESavedDeviceRowView.notSeenText).font(.subheadline).foregroundColor(.secondary)
+        HStack(spacing: 12) {
+            // Only the icon dims, so the text keeps full contrast.
+            Image(systemName: record.offlineIcon).font(.title2).foregroundColor(AppColors.info).frame(width: 32)
+                .opacity(Self.dimmedIconOpacity)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: record.offlineTitle).font(.headline)
+                if let host = record.offlineRawHost {
+                    Text(verbatim: host).font(.footnote).foregroundColor(.secondary)
                 }
-                Spacer()
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(.secondary)
-                    .accessibilityHidden(true)
+                Text(maybeLive ? Self.maybeLiveText : BLESavedDeviceRowView.notSeenText).font(.footnote).foregroundColor(.secondary)
             }
+            Spacer()
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(.secondary)
+                .accessibilityHidden(true)
         }
+        .padding(.vertical, 4)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 }

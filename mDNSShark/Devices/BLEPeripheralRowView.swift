@@ -12,27 +12,28 @@ struct BLEPeripheralRowView: View {
 
     var body: some View {
         let dim = peripheral.lifecycle(now: now) == .dim
-        CardView {
-            HStack(spacing: 12) {
-                // Only the icon dims, so the text keeps full contrast.
-                Image(systemName: peripheral.icon).font(.title3).foregroundColor(AppColors.info).frame(width: 28)
-                    .opacity(dim ? Self.dimmedIconOpacity : 1)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(peripheral.displayName).font(.body.weight(.semibold)).lineLimit(1)
-                        Image(systemName: BluetoothSymbol.name).font(.caption).foregroundColor(AppColors.info)
-                            .accessibilityLabel("Bluetooth")
-                    }
-                    Text(Self.detailLine(company: peripheral.parsed.companyName, typeLabel: peripheral.typeLabel,
-                                         rssi: peripheral.rssi, distance: peripheral.distance.label,
-                                         lastSeenSeconds: dim ? max(0, Int(now.timeIntervalSince(peripheral.lastSeen))) : nil))
-                        .font(.caption).foregroundColor(.secondary).lineLimit(2)
+        HStack(spacing: 12) {
+            // Only the icon dims, so the text keeps full contrast.
+            Image(systemName: peripheral.icon).font(.title3).foregroundColor(AppColors.info).frame(width: 28)
+                .opacity(dim ? Self.dimmedIconOpacity : 1)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(peripheral.displayName).font(.body.weight(.semibold))
+                    Image(systemName: BluetoothSymbol.name).font(.caption).foregroundColor(AppColors.info)
+                        .accessibilityLabel("Bluetooth")
                 }
-                Spacer()
-                Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary).accessibilityHidden(true)
+                Text(Self.detailLine(company: peripheral.parsed.companyName, typeLabel: peripheral.typeLabel,
+                                     rssi: peripheral.rssi, distance: peripheral.distance.label,
+                                     lastSeenSeconds: dim ? max(0, Int(now.timeIntervalSince(peripheral.lastSeen))) : nil))
+                    .font(.footnote).foregroundColor(.secondary)
             }
+            Spacer()
+            Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary).accessibilityHidden(true)
         }
+        .padding(.vertical, 4)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         // Same action as the leading swipe, for rows reached some other way.
         .contextMenu {
@@ -72,25 +73,26 @@ struct BLESavedDeviceRowView: View {
     static let notSeenText = "Saved, not seen now"
 
     var body: some View {
-        CardView {
-            HStack(spacing: 12) {
-                // Only the icon dims, so the text keeps full contrast.
-                Image(systemName: device.icon).font(.title2).foregroundColor(AppColors.info).frame(width: 32)
-                    .opacity(BLEPeripheralRowView.dimmedIconOpacity)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(device.displayName).font(.headline).lineLimit(1)
-                        Image(systemName: BluetoothSymbol.name).font(.caption).foregroundColor(AppColors.info)
-                            .accessibilityLabel("Bluetooth")
-                    }
-                    Text(BLEPeripheralRowView.companyLine(company: device.companyName, typeLabel: device.typeLabel))
-                        .font(.subheadline).foregroundColor(.secondary)
-                    Text(Self.notSeenText).font(.subheadline).foregroundColor(.secondary)
+        HStack(spacing: 12) {
+            // Only the icon dims, so the text keeps full contrast.
+            Image(systemName: device.icon).font(.title2).foregroundColor(AppColors.info).frame(width: 32)
+                .opacity(BLEPeripheralRowView.dimmedIconOpacity)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(device.displayName).font(.headline)
+                    Image(systemName: BluetoothSymbol.name).font(.caption).foregroundColor(AppColors.info)
+                        .accessibilityLabel("Bluetooth")
                 }
-                Spacer()
+                Text(BLEPeripheralRowView.companyLine(company: device.companyName, typeLabel: device.typeLabel))
+                    .font(.subheadline).foregroundColor(.secondary)
+                Text(Self.notSeenText).font(.subheadline).foregroundColor(.secondary)
             }
+            Spacer()
         }
+        .padding(.vertical, 4)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .contextMenu {
             if !mergeTargets.isEmpty {

@@ -38,13 +38,7 @@ struct DevicesView: View {
             .navigationDestination(item: $deepLinks.deviceLinkID) { id in
                 if let device = scanVM.devices.first(where: { $0.id == id }) { DeviceDetailView(device: device) }
             }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .navigationBar)
-        }
-        .onChange(of: coordinator.devicesFilterRequest, initial: true) { _, request in
-            guard let request else { return }
-            filter = request
-            coordinator.devicesFilterRequest = nil
+            .titleRow(.devices)
         }
     }
 
@@ -58,40 +52,52 @@ struct DevicesView: View {
                                         lanOrder: LANViewOrder(rawValue: lanOrderRaw) ?? .default, savedLAN: offline,
                                         maybeLive: lanInventory.possiblyLiveRecordIDs(liveRowIDs: scanVM.devices.map(\.id)))
         List {
-            Picker("Show", selection: $filter) {
-                ForEach(DevicesFilter.allCases) { Text($0.rawValue).tag($0) }
+            Section {
+                filterPicker
+                NetworkLineView(line: NetworkLine(cidr: scanVM.networkCIDR, total: scanVM.devices.count,
+                                                  counts: securityVM.statusCounts(among: scanVM.devices), isScanning: scanVM.isScanning))
+                    .clearListRow()
             }
-            .pickerStyle(.segmented)
-            .accessibilityLabel("Device filter")
-            .plainListRow()
+            TabBanners(tab: .devices)
 
             if plan.isEmpty {
-                emptyState.plainListRow()
+                Section { emptyState.clearListRow() }
             } else {
-                ForEach(plan.sections) { section in
-                    if !section.rows.isEmpty {
-                        Section {
-                            ForEach(section.rows) { row in lanRow(row) }
-                        } header: {
-                            if !section.title.isEmpty {
-                                Text(section.title).font(.headline).foregroundColor(.primary).textCase(nil)
-                                    .accessibilityAddTraits(.isHeader)
-                            }
-                        }
-                        .listSectionSeparator(.hidden)
-                    }
-                }
+                sections(of: plan) { lanRow($0) }
             }
 
             if !scanVM.unattachedServices.isEmpty {
-                UnattachedServicesSection(services: scanVM.unattachedServices).padding(.top, 8).plainListRow()
+                UnattachedServicesSection(services: scanVM.unattachedServices)
             }
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
+        .listStyle(.insetGrouped)
+        .contentMargins(.top, 8, for: .scrollContent)
+        .listSectionSpacing(.compact)
         .animation(.default, value: plan.sections.flatMap(\.rows).map(\.id))
         .sheet(item: $editingDevice) { device in
             LANRecordEditSheet(device: device, isOwnPhone: device.isOwnPhone(ownKeys: scanVM.ownAddressMatchKeys))
+        }
+    }
+
+    private var filterPicker: some View {
+        Picker("Show", selection: $filter) {
+            ForEach(DevicesFilter.allCases) { Text($0.rawValue).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .accessibilityLabel("Device filter")
+        .clearListRow()
+    }
+
+    /// The plan's sections as grouped list sections; an empty title draws no header.
+    private func sections(of plan: DevicesListPlan, @ViewBuilder row: @escaping (DevicesListPlan.Row) -> some View) -> some View {
+        ForEach(plan.sections) { section in
+            if !section.rows.isEmpty {
+                Section {
+                    ForEach(section.rows) { row($0) }
+                } header: {
+                    if !section.title.isEmpty { Text(section.title).accessibilityAddTraits(.isHeader) }
+                }
+            }
         }
     }
 
@@ -101,16 +107,13 @@ struct DevicesView: View {
                 LANSavedRowView(record: record, maybeLive: maybeLive)
                 NavigationLink(value: SavedRecordLink(id: record.id)) { EmptyView() }.opacity(0)
             }
-            .plainListRow()
         } else if case .lan(let device) = row {
             let findings = securityVM.findings.filter { $0.deviceID == device.id }
-            let badgeColor = SecurityStatus.of(findings: findings, settled: device.probesSettled).badgeColor
             ZStack {
-                DeviceCardView(device: device, issueCount: findings.count, badgeColor: badgeColor,
-                               isOwnPhone: device.isOwnPhone(ownKeys: scanVM.ownAddressMatchKeys))
+                DeviceRowView(model: DeviceRowModel(device: device, findings: findings,
+                                                    isOwnPhone: device.isOwnPhone(ownKeys: scanVM.ownAddressMatchKeys)))
                 NavigationLink(destination: DeviceDetailView(device: device)) { EmptyView() }.opacity(0)
             }
-            .plainListRow()
             .swipeActions(edge: .leading, allowsFullSwipe: false) {
                 Button { editingDevice = device } label: { Label("Edit", systemImage: "pencil") }
                     .tint(AppColors.info)
@@ -136,44 +139,30 @@ struct DevicesView: View {
                                             saved: bluetoothVM.saved, now: context.date)
             let state = accessState
             List {
-                Picker("Show", selection: $filter) {
-                    ForEach(DevicesFilter.allCases) { Text($0.rawValue).tag($0) }
+                Section {
+                    filterPicker
+                    if state == .ready {
+                        scanStatusLine(now: context.date).clearListRow()
+                    } else {
+                        BluetoothAccessView(state: state, onAllow: { bluetoothVM.allowAndScan() }).clearListRow()
+                    }
                 }
-                .pickerStyle(.segmented)
-                .accessibilityLabel("Device filter")
-                .plainListRow()
-
-                if state == .ready {
-                    scanStatusLine(now: context.date).plainListRow()
-                } else {
-                    BluetoothAccessView(state: state, onAllow: { bluetoothVM.allowAndScan() }).plainListRow()
-                }
+                TabBanners(tab: .devices)
 
                 if plan.isEmpty {
-                    emptyState.plainListRow()
+                    Section { emptyState.clearListRow() }
                 } else {
-                    ForEach(plan.sections) { section in
-                        if !section.rows.isEmpty {
-                            Section {
-                                ForEach(section.rows) { row in bluetoothRow(row, now: context.date) }
-                            } header: {
-                                if !section.title.isEmpty {
-                                    Text(section.title).font(.headline).foregroundColor(.primary).textCase(nil)
-                                        .accessibilityAddTraits(.isHeader)
-                                }
-                            }
-                            .listSectionSeparator(.hidden)
-                        }
-                    }
+                    sections(of: plan) { bluetoothRow($0, now: context.date) }
                 }
 
                 if state == .ready {
                     // Draws only the footer in the ready state, so the privacy note shows in every state.
-                    BluetoothAccessView(state: .ready, onAllow: {}).plainListRow()
+                    BluetoothAccessView(state: .ready, onAllow: {}).clearListRow()
                 }
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
+            .listStyle(.insetGrouped)
+            .contentMargins(.top, 8, for: .scrollContent)
+            .listSectionSpacing(.compact)
             .contentMargins(.bottom, 88, for: .scrollContent)
             .animation(.default, value: plan.sections.flatMap(\.rows).map(\.id))
         }
@@ -188,7 +177,6 @@ struct DevicesView: View {
                 // The system chevron is hidden; the row draws its own.
                 NavigationLink(destination: BLEPeripheralDetailView(peripheralID: p.id)) { EmptyView() }.opacity(0)
             }
-            .plainListRow()
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                 if canAdd {
                     Button { bluetoothVM.addToDevices(p.id) } label: { Label("Add", systemImage: "plus.circle") }
@@ -201,7 +189,7 @@ struct DevicesView: View {
                 }
             }
         case .saved(let entry):
-            savedRow(entry).plainListRow()
+            savedRow(entry)
         case .lan, .savedLAN:
             EmptyView()
         }
@@ -222,6 +210,7 @@ struct DevicesView: View {
             if nearby > 0 {
                 Text(Self.idleText(nearby: nearby, scannedAt: summary.scannedAt))
                     .font(.subheadline).foregroundColor(.secondary)
+                    .accessibilityLabel(BluetoothStatus.accessibilityLabel(nearby: nearby, scannedAt: summary.scannedAt))
             }
         }
     }
@@ -262,10 +251,7 @@ struct DevicesView: View {
     @ViewBuilder private var emptyState: some View {
         switch filter {
         case .lan:
-            VStack(spacing: 12) {
-                Image(systemName: "magnifyingglass").font(.largeTitle).foregroundColor(.secondary)
-                Text("No devices discovered yet.").foregroundColor(.secondary)
-            }.frame(maxWidth: .infinity).padding(scanVM.unattachedServices.isEmpty ? 40 : 20)
+            ScanEmptyState(symbol: "magnifyingglass", title: "No devices yet", text: "Scan to find the devices on your network.")
         case .bluetooth:
             if accessState == .ready, !bluetoothVM.isScanning {
                 Text(bluetoothVM.hasScannedThisSession ? "No Bluetooth devices nearby." : "Tap the Bluetooth button to list nearby devices.")
@@ -275,11 +261,10 @@ struct DevicesView: View {
     }
 }
 
-private extension View {
-    /// A List row drawn like the card layout: no separator, no row background, card spacing.
-    func plainListRow() -> some View {
-        listRowSeparator(.hidden)
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+/// What VoiceOver says for the idle Bluetooth line; the count comes from advertisements and never joins the LAN device count.
+enum BluetoothStatus {
+    static func accessibilityLabel(nearby: Int, scannedAt: Date) -> String {
+        "\(nearby) Bluetooth \(nearby == 1 ? "device" : "devices") nearby, from advertisements. "
+            + "Last scan \(scannedAt.formatted(date: .omitted, time: .shortened))"
     }
 }

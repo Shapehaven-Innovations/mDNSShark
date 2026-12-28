@@ -64,14 +64,10 @@ struct DeviceDetailView: View {
         let titles: [LANIdentifierKind: String] = [.mac: "MAC address", .host: "Host name", .ip: "IP address"]
         return ScrollView {
             VStack(spacing: 16) {
-                HStack {
-                    Button { dismiss() } label: { Label("Back", systemImage: "chevron.left") }
-                    Spacer()
-                }
                 if let record {
                     CardView {
                         VStack(alignment: .leading, spacing: 12) {
-                            HStack(spacing: 16) {
+                            AdaptiveRow {
                                 Image(systemName: record.offlineIcon).font(.largeTitle).foregroundColor(AppColors.info)
                                     .opacity(LANSavedRowView.dimmedIconOpacity)
                                 VStack(alignment: .leading, spacing: 4) {
@@ -85,26 +81,25 @@ struct DeviceDetailView: View {
                                 }
                                 Spacer()
                             }
-                            HStack(spacing: 16) {
+                            AdaptiveRow {
                                 AppBadge(text: "Saved", color: AppColors.Badge.info)
                                 Spacer()
-                                Button("Edit") { editing = true }.disabled(savedOnlyAvailability != .available)
-                                Button("Reset", role: .destructive) { confirmingForget = true }.disabled(!lanInventory.isWritable)
+                                Button { editing = true } label: { Text("Edit").tapTarget() }.disabled(savedOnlyAvailability != .available)
+                                Button(role: .destructive) { confirmingForget = true } label: { Text("Reset").tapTarget() }.disabled(!lanInventory.isWritable)
                             }
                             .font(.subheadline)
                             if case .disabled(let reason) = savedOnlyAvailability {
                                 Text(reason).font(.caption).foregroundColor(.secondary)
                             }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     FCCCardView(fccID: record.fccID, isModule: record.fccIsModule ?? false,
                                 disabledReason: savedOnlyDisabledReason) { id, isModule in
                         lanInventory.setFCCID(id, isModule: isModule, forRecord: record.id)
                     }
-                    CardView {
+                    TitledCard(title: "Saved") {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("Saved").font(.headline)
-                            Divider()
                             let name = record.userName?.trimmingCharacters(in: .whitespacesAndNewlines)
                             DetailRow(label: "Name", value: (name?.isEmpty ?? true) ? "Not set" : (name ?? ""))
                             if let known = record.known { DetailRow(label: "Status", value: known ? "Known" : "Unrecognized") }
@@ -123,10 +118,8 @@ struct DeviceDetailView: View {
                             }
                         }
                     }
-                    CardView {
+                    TitledCard(title: "Last seen values") {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("Last seen values").font(.headline)
-                            Divider()
                             if let name = record.lastObserved.name { DetailRow(label: "Name", value: name, selectable: true) }
                             if let ip = record.lastObserved.ip { DetailRow(label: "Address", value: ip, selectable: true) }
                             DetailRow(label: "Manufacturer", value: record.lastObserved.manufacturer ?? "Unknown")
@@ -138,7 +131,7 @@ struct DeviceDetailView: View {
             }
             .padding(.horizontal).padding(.vertical, 8)
         }
-        .toolbar(.hidden, for: .navigationBar)
+        .detailScreen("Device details")
         .sheet(isPresented: $editing) { if let record { LANRecordEditSheet(record: record) } }
         .confirmationDialog("Reset \(record?.offlineTitle ?? "this device")? It is removed from your saved devices, with its name, notes, type and FCC ID.",
                             isPresented: $confirmingForget, titleVisibility: .visible) {
@@ -169,14 +162,9 @@ struct DeviceDetailView: View {
         let device = self.device
         ScrollView {
             VStack(spacing: 16) {
-                // Drawn in content, not as a system bar: the roots hide the bar, and a bar appearing on push shifts the layout.
-                HStack {
-                    Button { dismiss() } label: { Label("Back", systemImage: "chevron.left") }
-                    Spacer()
-                }
                 CardView {
                     VStack(alignment: .leading, spacing: 12) {
-                        HStack(spacing: 16) {
+                        AdaptiveRow {
                             Image(systemName: device.shownIcon).font(.largeTitle)
                                 .foregroundColor(SecurityStatus.of(findings: device.securityFindings, settled: device.probesSettled).color)
                             VStack(alignment: .leading, spacing: 4) {
@@ -201,18 +189,29 @@ struct DeviceDetailView: View {
                         }
                         savedControls(device)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
-                CardView {
+                if !device.securityFindings.isEmpty {
+                    TitledCard(title: "Findings") {
+                        VStack(alignment: .leading, spacing: 10) {
+                            ForEach(device.securityFindings) { finding in
+                                FindingRowView(finding: finding, showDeviceName: false)
+                                if finding.id != device.securityFindings.last?.id { Divider() }
+                            }
+                        }
+                    }
+                }
+
+                TitledCard(title: "Device Info") {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Device Info").font(.headline)
-                        Divider()
                         let isOwnPhone = device.isOwnPhone(ownKeys: scanVM.ownAddressMatchKeys)
                         DetailRow(label: "MAC Address", value: device.macDisplay(isOwnPhone: isOwnPhone))
                         if let note = device.macNote(vendorLookup: { OUIDatabase.shared.manufacturer(for: $0) }) {
                             Text(note).font(.caption).foregroundColor(.secondary)
                         }
-                        DetailRow(label: "Manufacturer", value: device.manufacturer ?? "Unknown")
+                        DetailRow(label: "Manufacturer", value: device.manufacturer ?? (device.hasLocallyAdministeredMAC ? "Unknown (private MAC)" : "Unknown"))
+                        DetailRow(label: "Type", value: device.shownType.label)
                         if device.isApplianceMaker { AppBadge(text: "Appliance maker (vendor name is on the appliance list)", color: AppColors.Badge.neutral) }
                         DetailRow(label: "Inferred OS", value: device.displayInferredOS ?? "Unknown")
                         if let server = device.ssdpServer { DetailRow(label: "Server header", value: server, selectable: true) }
@@ -228,10 +227,8 @@ struct DeviceDetailView: View {
 
                 portsCard(device)
 
-                CardView {
+                TitledCard(title: "Network") {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Network").font(.headline)
-                        Divider()
                         ForEach(device.networkNote(ownCIDRs: scanVM.ownSubnetCIDRs), id: \.self) { line in
                             Text(verbatim: line).font(.subheadline).textSelection(.enabled)
                         }
@@ -241,7 +238,7 @@ struct DeviceDetailView: View {
                                     .font(.caption).foregroundColor(.secondary)
                             } else {
                                 Button("Probe this device") { confirmingProbe = true }
-                                    .buttonStyle(.bordered)
+                                    .buttonStyle(.bordered).controlSize(.large)
                             }
                         }
                     }
@@ -255,25 +252,10 @@ struct DeviceDetailView: View {
                 // Never empty: a device with no resolved list still lists the address shown in its header.
                 let addresses = device.addresses.isEmpty ? [device.ipAddress] : device.addresses
                 if !addresses.isEmpty {
-                    CardView {
+                    TitledCard(title: "Addresses") {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("Addresses").font(.headline)
-                            Divider()
                             ForEach(addresses, id: \.self) { address in
                                 DetailRow(label: address.contains(":") ? "IPv6" : "IPv4", value: address, selectable: true)
-                            }
-                        }
-                    }
-                }
-
-                if !device.securityFindings.isEmpty {
-                    CardView {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Security Findings").font(.headline)
-                            Divider()
-                            ForEach(device.securityFindings) { finding in
-                                FindingRowView(finding: finding)
-                                if finding.id != device.securityFindings.last?.id { Divider() }
                             }
                         }
                     }
@@ -281,19 +263,19 @@ struct DeviceDetailView: View {
             }
             .padding(.horizontal).padding(.vertical, 8)
         }
-        .toolbar(.hidden, for: .navigationBar)
+        .detailScreen("Device details")
     }
 
     /// The Saved badge with Edit and Reset, laid out like the Bluetooth saved controls. Edit opens the sheet,
     /// and says why when it is off.
     @ViewBuilder private func savedControls(_ device: DiscoveredDevice) -> some View {
         let availability = lanInventory.editAvailability(forRow: device.id)
-        HStack(spacing: 16) {
+        AdaptiveRow {
             if device.saved?.isEdited == true { AppBadge(text: "Saved", color: AppColors.Badge.info) }
             Spacer()
-            Button("Edit") { editing = true }.disabled(availability != .available)
+            Button { editing = true } label: { Text("Edit").tapTarget() }.disabled(availability != .available)
             if device.saved != nil {
-                Button("Reset", role: .destructive) { confirmingForget = true }
+                Button(role: .destructive) { confirmingForget = true } label: { Text("Reset").tapTarget() }
                     .disabled(!lanInventory.isWritable)
             }
         }
@@ -313,10 +295,8 @@ struct DeviceDetailView: View {
         }
         let when: (Date) -> String = { $0.formatted(date: .abbreviated, time: .shortened) }
         let titles: [LANIdentifierKind: String] = [.mac: "MAC address", .host: "Host name", .ip: "IP address"]
-        return CardView {
+        return TitledCard(title: "Saved") {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Saved").font(.headline)
-                Divider()
                 DetailRow(label: "Name", value: device.saved?.displayName ?? "Not set")
                 if let known = device.saved?.known { DetailRow(label: "Status", value: known ? "Known" : "Unrecognized") }
                 if device.shownType != device.deviceType { DetailRow(label: "Type", value: device.shownType.label) }
@@ -366,10 +346,8 @@ struct DeviceDetailView: View {
     /// What is open, advertised or refused on this device, with the advertisement names and TXT records behind a disclosure.
     private func portsCard(_ device: DiscoveredDevice) -> some View {
         let summary = PortsAndServices(device: device)
-        return CardView {
+        return TitledCard(title: "Ports and Services") {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Ports and Services").font(.headline)
-                Divider()
                 if summary.isEmpty {
                     Text("No open or advertised ports.").font(.caption).foregroundColor(.secondary)
                 }
