@@ -43,12 +43,7 @@ final class ExchangeActions: ObservableObject {
         guard purchase.hasAccess else { paywall = .tls; return }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         Task {
-            let records = await store.full(rows)
-            let file = await Task.detached(priority: .userInitiated) { () -> URL? in
-                guard let data = try? HARWriter.data(records: records, detail: detail, creatorVersion: version, bodyText: Self.bodyText) else { return nil }
-                return try? ExportFile.write(data, kind: Self.fileName(name), ext: "har")
-            }.value
-            guard let file else { exportFailed = true; return }
+            guard let file = await store.writeHAR(rows, detail: detail, version: version, kind: Self.fileName(name)) else { exportFailed = true; return }
             switch await SharePresenter.share([file], removing: [file]) {
             case .completed: shared()
             case .notShown: notice = Self.notShownText

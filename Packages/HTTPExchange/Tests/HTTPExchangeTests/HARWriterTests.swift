@@ -110,6 +110,22 @@ private typealias Object = [String: Any]
         #expect(try request("/plain")["url"] as? String == "https://api.example.com/plain")
     }
 
+    @Test func streamWritesOneRecordAtATimeAndTheSameFile() throws {
+        let records = (0..<50).map { exchange(request: requestMessage("GET", "/\($0)"), response: responseMessage(body: Data(repeating: 65, count: 10_000))) }
+        for detail in [HARDetail.full, .metadataOnly] {
+            var pieces: [Data] = []
+            var writer = try HARStreamWriter(detail: detail, creatorVersion: "2.0", bodyText: { _ in nil }, output: { pieces.append($0) })
+            for record in records + [exchange(request: nil)] { try writer.append(record) }
+            try writer.finish()
+            #expect(pieces.count == 52)
+            #expect(pieces.allSatisfy { $0.count < 12_000 })
+            let same = try HARWriter.data(records: records, detail: detail, creatorVersion: "2.0") { _ in nil } == pieces.reduce(Data(), +)
+            #expect(same)
+        }
+        let empty = try log([])
+        #expect((empty["entries"] as? [Object])?.isEmpty == true)
+    }
+
     @Test func queryStringAndCookiesAreParsed() throws {
         let record = exchange(
             request: requestMessage("GET", "/s?q=a%20b&flag&bad=%zz&x=1=2#frag", headers: [("Cookie", "a=1; b=x=y"), ("cookie", "c=3")]),

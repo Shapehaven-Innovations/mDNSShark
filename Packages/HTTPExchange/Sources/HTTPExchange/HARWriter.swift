@@ -2,19 +2,51 @@ import Foundation
 
 public enum HARDetail: Sendable { case full, metadataOnly }
 
+/// Writes the same HAR file piece by piece, so only one record is in memory at a time.
+public struct HARStreamWriter {
+    private let detail: HARDetail
+    private let bodyText: (HTTPMessageRecord) -> String?
+    private let output: (Data) throws -> Void
+    private let encoder: JSONEncoder
+    private var isFirst = true
+
+    public init(detail: HARDetail, creatorVersion: String, bodyText: @escaping (HTTPMessageRecord) -> String?,
+                output: @escaping (Data) throws -> Void) throws {
+        self.detail = detail
+        self.bodyText = bodyText
+        self.output = output
+        encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let comment = detail == .metadataOnly ? #""comment":"metadata only: header values, query values and bodies omitted","# : ""
+        try output(Data((#"{"log":{"# + comment + #""creator":"#).utf8) + encoder.encode(HARCreator(version: creatorVersion))
+            + Data(#","entries":["#.utf8))
+    }
+
+    /// A record without a request has no entry.
+    public mutating func append(_ record: HTTPExchangeRecord) throws {
+        guard let entry = HARWriter.entry(record, detail: detail, bodyText: bodyText) else { return }
+        try output((isFirst ? Data() : Data(",".utf8)) + encoder.encode(entry))
+        isFirst = false
+    }
+
+    public func finish() throws { try output(Data(#"],"version":"1.2"}}"#.utf8)) }
+}
+
 public enum HARWriter {
     /// A HAR 1.2 file with one entry per record that has a request.
     /// `bodyText` gives the decoded text of a body; when it returns nil the raw bytes are written, as text or base64.
     public static func data(records: [HTTPExchangeRecord], detail: HARDetail, creatorVersion: String,
                             bodyText: (HTTPMessageRecord) -> String?) throws -> Data {
-        let entries = records.compactMap { entry($0, detail: detail, bodyText: bodyText) }
-        let comment = detail == .metadataOnly ? "metadata only: header values, query values and bodies omitted" : nil
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        return try encoder.encode(HARFile(log: HARLog(creator: HARCreator(version: creatorVersion), entries: entries, comment: comment)))
+        var file = Data()
+        try withoutActuallyEscaping(bodyText) { bodyText in
+            var writer = try HARStreamWriter(detail: detail, creatorVersion: creatorVersion, bodyText: bodyText) { file.append($0) }
+            for record in records { try writer.append(record) }
+            try writer.finish()
+        }
+        return file
     }
 
-    private static func entry(_ record: HTTPExchangeRecord, detail: HARDetail, bodyText: (HTTPMessageRecord) -> String?) -> HAREntry? {
+    static func entry(_ record: HTTPExchangeRecord, detail: HARDetail, bodyText: (HTTPMessageRecord) -> String?) -> HAREntry? {
         guard let message = record.request, case .request(let method, let target, let version) = message.startLine,
               let url = record.url else { return nil }
         let query = detail == .full ? queryString(target) : queryNames(target)

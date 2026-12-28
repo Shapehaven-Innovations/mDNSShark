@@ -21,6 +21,21 @@ enum ExportFile {
         return url
     }
 
+    /// Writes the file in pieces: `body` gets the function that appends one. A failed file is removed.
+    static func write(kind: String, ext: String, now: Date = Date(), directory: URL = FileManager.default.temporaryDirectory,
+                      body: (_ append: @escaping (Data) throws -> Void) throws -> Void) throws -> URL {
+        let url = try write(Data(), kind: kind, ext: ext, now: now, directory: directory)
+        do {
+            let handle = try FileHandle(forWritingTo: url)
+            defer { try? handle.close() }
+            try body { try handle.write(contentsOf: $0) }
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            throw error
+        }
+        return url
+    }
+
     /// Removes exports of this kind that a share never cleaned up, for example when the app was closed mid-share.
     @discardableResult
     static func purgeStale(kind: String, directory: URL = FileManager.default.temporaryDirectory) -> Int {

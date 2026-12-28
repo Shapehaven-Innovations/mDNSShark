@@ -23,6 +23,10 @@ final class ExchangeStore: ObservableObject {
     private let container: URL
     private let fileURL: URL
     private var offset: UInt64 = 0
+    /// The file's size at the last read. An unchanged file is not read again, also when its rows belong to an older capture.
+    private var readSize: UInt64?
+    /// How often the file was parsed, for tests.
+    private(set) var reads = 0
     /// Changes on `clear`, so a read started before it never publishes.
     private var generation = 0
 
@@ -34,12 +38,21 @@ final class ExchangeStore: ObservableObject {
     func clear() {
         generation += 1
         offset = 0
+        readSize = nil
         rows = []
     }
 
     /// Adds the complete lines written since the last call.
     func readNew() async {
-        let started = generation, from = offset, url = fileURL
+        let url = fileURL
+        let before = generation
+        guard let size = await Task.detached(priority: .userInitiated, operation: { Self.size(of: url) }).value,
+              before == generation, size != readSize else { return }
+        // Smaller than before means that a new capture replaced the file.
+        if let readSize, size < readSize { clear() }
+        readSize = size
+        reads += 1
+        let started = generation, from = offset
         let container = rows.isEmpty ? container : nil
         let (new, end) = await Task.detached(priority: .userInitiated) { () -> ([Row], UInt64) in
             let (rows, end) = Self.read(url, from: from)
@@ -54,23 +67,45 @@ final class ExchangeStore: ObservableObject {
     }
 
     /// The record with its bodies, read again from the file.
+    /// Nil when its line is gone, for example after Delete Capture.
     func full(_ row: Row) async -> HTTPExchangeRecord? {
-        await full([row]).first
-    }
-
-    /// Records whose lines are gone, for example after Delete Capture, are left out.
-    func full(_ rows: [Row]) async -> [HTTPExchangeRecord] {
         let url = fileURL
         return await Task.detached(priority: .userInitiated) {
-            guard let handle = try? FileHandle(forReadingFrom: url) else { return [] }
+            guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
             defer { try? handle.close() }
-            return rows.compactMap { row in
-                autoreleasepool {
-                    guard (try? handle.seek(toOffset: row.offset)) != nil, let line = try? handle.read(upToCount: row.length) else { return nil }
-                    return ExchangeLineCoding.decode(line).records.first { $0.id == row.id }
+            return Self.record(of: row, in: handle)
+        }.value
+    }
+
+    /// Writes a HAR one record at a time, so a large capture never sits in memory. Nil when the file could not be written.
+    func writeHAR(_ rows: [Row], detail: HARDetail, version: String, kind: String,
+                  directory: URL = FileManager.default.temporaryDirectory) async -> URL? {
+        let url = fileURL
+        return await Task.detached(priority: .userInitiated) {
+            try? ExportFile.write(kind: kind, ext: "har", directory: directory) { output in
+                var writer = try HARStreamWriter(detail: detail, creatorVersion: version, bodyText: ExchangeActions.bodyText, output: output)
+                if let handle = try? FileHandle(forReadingFrom: url) {
+                    defer { try? handle.close() }
+                    for row in rows {
+                        try autoreleasepool {
+                            if let record = Self.record(of: row, in: handle) { try writer.append(record) }
+                        }
+                    }
                 }
+                try writer.finish()
             }
         }.value
+    }
+
+    private nonisolated static func record(of row: Row, in handle: FileHandle) -> HTTPExchangeRecord? {
+        guard (try? handle.seek(toOffset: row.offset)) != nil, let line = try? handle.read(upToCount: row.length) else { return nil }
+        return ExchangeLineCoding.decode(line).records.first { $0.id == row.id }
+    }
+
+    private nonisolated static func size(of url: URL) -> UInt64? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        return try? handle.seekToEnd()
     }
 
     /// The metadata has whole seconds, so a record from the same second counts.

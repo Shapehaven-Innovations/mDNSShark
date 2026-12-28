@@ -26,8 +26,7 @@ struct PacketCaptureScreen: View {
     @State private var showPaywall = false
     @State private var showHARChoice = false
     @State private var searchText: String
-    /// Frames that match the search; nil until the first result for this text is ready.
-    @State private var found: [PacketModel]?
+    @StateObject private var search = TrafficSearch()
     private let protocols = PacketCaptureChip.all
 
     init(captureManager: PacketCaptureManager, coordinator: AppCoordinator, chip: String = "All", decryptedOnly: Bool = false,
@@ -42,7 +41,7 @@ struct PacketCaptureScreen: View {
     }
 
     private var filtered: [PacketModel] {
-        if isSearching { return found ?? [] }
+        if isSearching { return search.shown(for: searchScope)?.packets ?? [] }
         return captureManager.packets.filtered(byChip: selectedProtocol, decryptedOnly: decryptedOnly)
     }
 
@@ -51,27 +50,24 @@ struct PacketCaptureScreen: View {
     /// A capture made without recording has no exchanges; its decrypted requests are then listed as entries.
     private var showsExchanges: Bool { decryptedOnly && !exchanges.rows.isEmpty }
 
-    private var foundExchanges: [ExchangeStore.Row] { PacketSearch.exchanges(exchanges.rows, matching: searchText) }
+    /// Nil until the first result of a search is ready.
+    private var shownExchanges: [ExchangeStore.Row]? { isSearching ? search.shown(for: searchScope)?.rows : exchanges.rows }
+
+    private var searchScope: TrafficSearch.Scope {
+        .init(text: searchText, chip: selectedProtocol, decryptedOnly: decryptedOnly, exchanges: showsExchanges)
+    }
 
     private struct SearchKey: Equatable {
-        let text: String, chip: String, decryptedOnly: Bool, count: Int, first: UUID?
+        let scope: TrafficSearch.Scope, count: Int, first: UUID?
     }
 
     private var searchKey: SearchKey {
-        SearchKey(text: searchText, chip: selectedProtocol, decryptedOnly: decryptedOnly,
-                  count: captureManager.packets.count, first: captureManager.packets.first?.id)
+        showsExchanges ? SearchKey(scope: searchScope, count: exchanges.rows.count, first: exchanges.rows.first?.id)
+            : SearchKey(scope: searchScope, count: captureManager.packets.count, first: captureManager.packets.first?.id)
     }
 
-    private func searchPackets() async {
-        guard isSearching, !showsExchanges else { found = nil; return }
-        let packets = captureManager.packets, text = searchText, chip = selectedProtocol, decryptedOnly = decryptedOnly
-        // A short pause, so fast typing starts one search.
-        try? await Task.sleep(for: .milliseconds(150))
-        guard !Task.isCancelled else { return }
-        let result = await Task.detached(priority: .userInitiated) {
-            PacketSearch.packets(packets.filtered(byChip: chip, decryptedOnly: decryptedOnly), matching: text)
-        }.value
-        if !Task.isCancelled { found = result }
+    private func startSearch() {
+        search.update(isSearching ? .init(scope: searchScope, packets: captureManager.packets, rows: exchanges.rows) : nil)
     }
 
     var body: some View {
@@ -102,7 +98,7 @@ struct PacketCaptureScreen: View {
             .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search traffic")
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
-            .task(id: searchKey) { await searchPackets() }
+            .onChange(of: searchKey, initial: true) { startSearch() }
             .sheet(isPresented: $showWarning) {
                 CaptureWarningSheet(
                     onConfirm: { captureManager.startCapture() },
@@ -210,9 +206,16 @@ struct PacketCaptureScreen: View {
 
     // MARK: - Requests and responses
 
-    private var exchangeList: some View {
-        let shown = foundExchanges
-        return VStack(alignment: .leading, spacing: 8) {
+    @ViewBuilder private var exchangeList: some View {
+        if let shownExchanges { exchangeList(shownExchanges) } else { searchProgress }
+    }
+
+    private var searchProgress: some View {
+        ProgressView().frame(maxWidth: .infinity).padding(.top, 40).accessibilityLabel("Searching")
+    }
+
+    private func exchangeList(_ shown: [ExchangeStore.Row]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             caption(PacketSearch.exchangeCaption(shown: shown.count, of: exchanges.rows.count, isSearching: isSearching))
             if shown.isEmpty {
                 ContentUnavailableView("No entries match.", systemImage: "waveform")
@@ -245,6 +248,7 @@ struct PacketCaptureScreen: View {
                 Button(purchase.hasAccess ? "Export HAR…" : "Export HAR, TLS plan") {
                     if purchase.hasAccess { showHARChoice = true } else { showPaywall = true }
                 }
+                .disabled(harRows == nil)
             } label: { label }
             .accessibilityLabel("Export")
             // An alert, because iOS 27 opens a confirmation dialog away from the button.
@@ -253,22 +257,24 @@ struct PacketCaptureScreen: View {
                 Button("Metadata only (no header or query values, no bodies)") { exportHAR(.metadataOnly) }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                let count = harRows.count
+                let count = harRows?.count ?? 0
                 Text("\(count) \(count == 1 ? "request" : "requests"). A full HAR contains cookies and tokens from the captured apps. Share it only with people you trust.")
             }
         }
     }
 
-    /// What the list shows during a search, else everything.
-    private var harRows: [ExchangeStore.Row] { showsExchanges && isSearching ? foundExchanges : exchanges.rows }
+    /// What the search found, else everything; nil while the search for the current text still runs.
+    private var harRows: [ExchangeStore.Row]? { showsExchanges && isSearching ? search.exact(for: searchScope)?.rows : exchanges.rows }
 
-    private func exportHAR(_ detail: HARDetail) { actions.exportHAR(harRows, detail: detail, name: "requests") }
+    private func exportHAR(_ detail: HARDetail) {
+        if let harRows { actions.exportHAR(harRows, detail: detail, name: "requests") }
+    }
 
     // MARK: - Packets
 
     @ViewBuilder private var frames: some View {
-        if isSearching && found == nil {
-            ProgressView().frame(maxWidth: .infinity).padding(.top, 40).accessibilityLabel("Searching")
+        if isSearching, search.shown(for: searchScope) == nil {
+            searchProgress
         } else if filtered.isEmpty {
             if isSearching { ContentUnavailableView("No entries match.", systemImage: "waveform") } else { emptyState }
         } else {
@@ -295,7 +301,7 @@ struct PacketCaptureScreen: View {
 
     private var emptyState: some View {
         ContentUnavailableView {
-            Label(captureManager.isCapturing ? "Waiting for packets…" : "No packets", systemImage: "waveform")
+            Label(decryptedOnly ? decryptedEmptyState.title : captureManager.isCapturing ? "Waiting for packets…" : "No packets", systemImage: "waveform")
         } description: {
             if let emptyText { Text(emptyText) }
         } actions: {
@@ -307,18 +313,18 @@ struct PacketCaptureScreen: View {
         }
     }
 
+    private var decryptedEmptyState: DecryptedEmptyState {
+        .make(isCapturing: captureManager.isCapturing, hasAccess: purchase.hasAccess, inspectionOn: SharedSettings.tlsInspectionEnabled,
+              hasCertificate: KeychainStore.loadCACert() != nil, recordingOn: SharedSettings.exchangeRecordingEnabled)
+    }
+
     private var emptyText: String? {
         if selectedProtocol == "mDNS" {
             return MDNSEmptyState.text(isCapturing: captureManager.isCapturing,
                                        filterOn: SharedSettings.captureFilterProtocols.contains("mDNS"),
                                        listenerStatus: SharedSettings.mdnsListenerStatus)
         }
-        if decryptedOnly {
-            if captureManager.isCapturing, purchase.hasAccess {
-                return "Waiting for HTTPS connections… Only traffic from now on is decrypted; earlier rows stay encrypted."
-            }
-            return "Decrypted requests and responses appear here while TLS Inspection is on in Settings and the mDNSShark CA is installed and trusted. Hosts on the Bypass List are relayed without decryption."
-        }
+        if decryptedOnly { return decryptedEmptyState.text }
         return captureManager.isCapturing ? nil : "Start a capture to see this iPhone's traffic."
     }
 

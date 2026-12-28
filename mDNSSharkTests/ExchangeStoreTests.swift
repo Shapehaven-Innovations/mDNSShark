@@ -65,7 +65,8 @@ struct ExchangeStoreTests {
         try append([ExchangeFixture.record("two.example")], in: folder)
         await store.readNew()
         #expect(store.rows.map(\.record.host) == ["one.example", "two.example"])
-        #expect(await store.full(store.rows).map(\.host) == ["one.example", "two.example"])
+        #expect(await store.full(store.rows[1])?.host == "two.example")
+        #expect(store.reads == 2)
     }
 
     @Test func clearEmptiesExchangesAndDeletedFilesGiveNoRecord() async throws {
@@ -86,7 +87,52 @@ struct ExchangeStoreTests {
         try JSONSerialization.data(withJSONObject: meta).write(to: folder.appendingPathComponent("capture-meta.json"))
         let store = ExchangeStore(container: folder)
         await store.readNew()
+        await store.readNew()
         #expect(store.rows.isEmpty)
+        #expect(store.reads == 1)
+        // The capture extension then starts its own file.
+        try FileManager.default.removeItem(at: CaptureFileProtection.exchangesLogURL(in: folder))
+        try append([ExchangeFixture.record("new.example"), ExchangeFixture.record("newer.example")], in: folder)
+        await store.readNew()
+        #expect(store.rows.map(\.record.host) == ["new.example", "newer.example"])
+    }
+
+    @Test func aSmallerFileReplacesTheRows() async throws {
+        let folder = try folder([ExchangeFixture.record("one.example"), ExchangeFixture.record("two.example")])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = ExchangeStore(container: folder)
+        await store.readNew()
+        try FileManager.default.removeItem(at: CaptureFileProtection.exchangesLogURL(in: folder))
+        try append([ExchangeFixture.record("new.example")], in: folder)
+        await store.readNew()
+        #expect(store.rows.map(\.record.host) == ["new.example"])
+    }
+
+    @Test func anUnfinishedLineIsReadOnceUntilItGrows() async throws {
+        let line = try ExchangeLineCoding.encode(ExchangeFixture.record("one.example"))
+        let folder = try folder([]); defer { try? FileManager.default.removeItem(at: folder) }
+        let url = CaptureFileProtection.exchangesLogURL(in: folder)
+        try line.prefix(40).write(to: url)
+        let store = ExchangeStore(container: folder)
+        for _ in 0..<3 { await store.readNew() }
+        #expect(store.reads == 1 && store.rows.isEmpty)
+        try line.write(to: url)
+        await store.readNew()
+        #expect(store.rows.map(\.record.host) == ["one.example"])
+    }
+
+    @Test func writesHARForTheGivenRowsOnly() async throws {
+        let body = Data(repeating: 65, count: 200_000)
+        let records = (0..<5).map { ExchangeFixture.record("h\($0).example", response: ExchangeFixture.response(body: body)) }
+        let folder = try folder(records); defer { try? FileManager.default.removeItem(at: folder) }
+        let store = ExchangeStore(container: folder)
+        await store.readNew()
+        let file = try #require(await store.writeHAR([store.rows[1], store.rows[3]], detail: .full, version: "2.0", kind: "requests", directory: folder))
+        let root = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: [String: Any]]
+        let entries = try #require(root?["log"]?["entries"] as? [[String: Any]])
+        #expect(entries.compactMap { ($0["request"] as? [String: Any])?["url"] as? String } == ["https://h1.example/", "https://h3.example/"])
+        let missing = folder.appendingPathComponent("missing")
+        #expect(await store.writeHAR(store.rows, detail: .full, version: "2.0", kind: "requests", directory: missing) == nil)
     }
 
     @Test func missingFileShowsNothing() async {
