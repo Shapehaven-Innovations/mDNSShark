@@ -94,7 +94,7 @@ public enum TypeSymbol {
         // Kept for snapshots written before "Other Apple" became "Other".
         "Other Apple": "laptopcomputer.and.iphone", "Computer": "laptopcomputer",
         "Printer": "printer", "TV": "tv", "Camera": "video", "Audio": "hifispeaker", "Smart Home": "lightbulb",
-        "NAS": "externaldrive.connected.to.line.below", "Payment terminal": "creditcard.and.123", "Unknown": "questionmark.circle", TypeBreakdown.otherLabel: other,
+        "NAS": "externaldrive.connected.to.line.below", "Payment terminal": "creditcard.and.123", "Unknown": "questionmark.circle", TypeBreakdown.otherLabel: other
     ]
 
     public static func symbol(for label: String) -> String { table[label] ?? fallback }
