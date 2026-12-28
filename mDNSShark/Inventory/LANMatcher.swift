@@ -1,14 +1,55 @@
 import Foundation
 
-/// What this scan's TCP probes found on one device.
+/// What this scan's TCP probes found on one device. A port that timed out is in neither list: it may be open or closed.
 struct LANProbeSnapshot: Codable, Equatable {
     var open: [Int]
-    /// Every port the probe set tried, so a port tried for the first time is not mistaken for one that opened.
-    var probedPorts: [Int]
-    /// Port to the SHA-256 of the certificate it showed.
-    var certificates: [Int: String]
-    /// True when a port was open or refused. Without it silence may only mean the device was asleep, so no port is called closed.
-    var tcpAnswered: Bool
+    /// Ports that actively refused the connection, the only proof that a port is closed.
+    var refused: [Int]
+    /// Port to the certificate it showed.
+    var certificates: [Int: LANCertificate]
+
+    init(open: [Int], refused: [Int] = [], certificates: [Int: LANCertificate] = [:]) {
+        self.open = open
+        self.refused = refused
+        self.certificates = certificates
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        open = try c.decodeIfPresent([Int].self, forKey: .open) ?? []
+        refused = try c.decodeIfPresent([Int].self, forKey: .refused) ?? []
+        certificates = try c.decodeIfPresent([Int: LANCertificate].self, forKey: .certificates) ?? [:]
+    }
+}
+
+/// What change history keeps of a certificate.
+struct LANCertificate: Codable, Equatable {
+    var sha256: String
+    var subject: String?
+    var issuer: String?
+
+    init(sha256: String, subject: String? = nil, issuer: String? = nil) {
+        self.sha256 = sha256
+        self.subject = subject
+        self.issuer = issuer
+    }
+
+    /// The first builds stored only the hash, as plain text.
+    init(from decoder: Decoder) throws {
+        if let hash = try? decoder.singleValueContainer().decode(String.self) {
+            self.init(sha256: hash)
+            return
+        }
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(sha256: try c.decode(String.self, forKey: .sha256), subject: try c.decodeIfPresent(String.self, forKey: .subject),
+                  issuer: try c.decodeIfPresent(String.self, forKey: .issuer))
+    }
+
+    /// Whether the name or issuer differs from `earlier`; nil when the earlier one has neither, so there is nothing to compare.
+    func hasNewIdentity(since earlier: LANCertificate) -> Bool? {
+        guard earlier.subject != nil || earlier.issuer != nil else { return nil }
+        return subject != earlier.subject || issuer != earlier.issuer
+    }
 }
 
 /// One row of the current scan, reduced to the evidence matching needs.

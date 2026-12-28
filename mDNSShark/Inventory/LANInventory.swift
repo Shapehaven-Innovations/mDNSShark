@@ -74,28 +74,39 @@ final class LANInventory: ObservableObject {
         return nil
     }
 
-    /// Row id to the ports whose certificate differs from the one seen before the latest scan.
-    var certificateChangesByRow: [UUID: [Int]] {
+    /// Why change history is not kept, nil while it is.
+    var historyNotice: String? {
+        switch history.unavailable {
+        case .unreadable: return "Change history cannot be saved because its file could not be read."
+        case .newerSchema: return "Change history was written by a newer version of mDNSShark, so it cannot be shown or saved."
+        case nil: return nil
+        }
+    }
+
+    /// Row id to the certificates that differ from the ones seen before the latest scan.
+    var certificateChangesByRow: [UUID: [CertificateChange]] {
         guard let events = latestEntry?.events.filter({ $0.kind == .certificateChanged }), !events.isEmpty else { return [:] }
-        let ports = Dictionary(grouping: events, by: \.recordID).mapValues { $0.compactMap(\.port) }
+        let changed = Dictionary(grouping: events, by: \.recordID)
+            .mapValues { $0.compactMap { e in e.port.map { CertificateChange(port: $0, identityChanged: e.identityChanged) } } }
         return bindings.compactMapValues { binding in
             guard case .record(let id) = binding else { return nil }
-            return ports[id]
+            return changed[id]
         }
     }
 
     private func recordHistory(_ input: LANScanInput, live: [LANObservation], ambiguous: [UUID: [UUID]]) {
         guard let network = input.network, !network.subnet.isEmpty, let startedAt = live.first?.seenAt else { return }
-        let scan = LANChangeDiff.Scan(startedAt: startedAt, network: network, wifi: input.wifi, observations: live,
+        let scan = LANChangeDiff.Scan(startedAt: startedAt, network: network, wifi: input.wifi, isShort: input.isShort, observations: live,
                                       bindings: bindings, ambiguousCandidates: ambiguous)
         updateHistory { try $0.upsert(LANChangeDiff.entry(for: scan, records: records, history: $0.entries), keeping: Set(records.map(\.id))) }
     }
 
     private func updateHistory(_ change: (LANChangeStore) throws -> Void) {
+        let before = history.revision
         do { try change(history) } catch {
             logger.error("Change history write failed: \(error.localizedDescription, privacy: .public)")
         }
-        if historyEntries != history.entries { historyEntries = history.entries }
+        if history.revision != before { historyEntries = history.entries }
     }
 
     /// The record a live row is bound to; held, ambiguous and unmatched rows have none.

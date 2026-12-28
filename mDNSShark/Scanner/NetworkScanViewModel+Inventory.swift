@@ -9,6 +9,8 @@ struct LANScanInput: Equatable {
     /// True when the ARP table hides MACs this scan, so no ARP MAC or gateway MAC was offered.
     var macsHidden: Bool
     var wifi: WiFiNetwork?
+    /// A shortened scan, such as one from the widget, which may have missed devices.
+    var isShort = false
 }
 
 extension NetworkScanViewModel {
@@ -35,7 +37,7 @@ extension NetworkScanViewModel {
                                                entries: entries, hidden: hidden, seenAt: seenAt,
                                                isOwnPhone: !ownKeys.isDisjoint(with: group.map(LocalInterfaces.addressMatchKey))))
         }
-        return LANScanInput(observations: observations, network: network, macsHidden: hidden, wifi: wifiThisScan)
+        return LANScanInput(observations: observations, network: network, macsHidden: hidden, wifi: wifiThisScan, isShort: isShortScan)
     }
 
     private func lanObservation(row: DiscoveredDevice, rows: [NetworkScanner.Device], group: Set<String>, hostName: String?,
@@ -86,14 +88,21 @@ extension NetworkScanViewModel {
 
     /// Nil unless a probe set ran on one of `addresses` this scan; carried results and skipped devices never count.
     private func probeSnapshot(rows: [NetworkScanner.Device], addresses: Set<String>, enrichments: [DeviceEnrichment]) -> LANProbeSnapshot? {
-        let probed = addresses.compactMap { probedPortsByIP[$0] }
+        let probed = addresses.compactMap { refusedPortsByIP[$0] }
         guard !probed.isEmpty else { return nil }
-        var open = Set(enrichments.flatMap(\.openPorts))
-        for case .open(let port)? in rows.map(\.sweepAnswer) { open.insert(port) }
-        var certificates: [Int: String] = [:]
-        for e in enrichments { certificates.merge(e.certificatesByPort.mapValues(\.sha256)) { first, _ in first } }
-        return LANProbeSnapshot(open: open.sorted(), probedPorts: Set(probed.joined()).sorted(), certificates: certificates,
-                                tcpAnswered: !open.isEmpty || rows.contains { $0.sweepAnswer != nil })
+        var open = Set(enrichments.flatMap(\.openPorts)), refused = Set(probed.joined())
+        for answer in rows.compactMap(\.sweepAnswer) {
+            switch answer {
+            case .open(let port): open.insert(port)
+            case .refused(let port): refused.insert(port)
+            }
+        }
+        var certificates: [Int: LANCertificate] = [:]
+        for e in enrichments {
+            let kept = e.certificatesByPort.mapValues { LANCertificate(sha256: $0.sha256, subject: $0.subjectCN, issuer: $0.issuerCN) }
+            certificates.merge(kept) { first, _ in first }
+        }
+        return LANProbeSnapshot(open: open.sorted(), refused: refused.subtracting(open).sorted(), certificates: certificates)
     }
 
     /// Decided once per scan from the gateway lookup: hidden, or an empty table with no resolved MAC. Without a gateway it stays undecided.

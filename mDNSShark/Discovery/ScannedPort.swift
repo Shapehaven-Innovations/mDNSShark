@@ -244,10 +244,12 @@ class PortScanner {
 
     /// Scans an explicit, possibly non-contiguous, set of ports on one host
     /// and calls `completion` once with everything found open (with banners
-    /// where grabbable). Meant for programmatic per-IP calls from
+    /// where grabbable) and the ports that refused the connection; a port in
+    /// neither list timed out or failed in another way. Meant for programmatic per-IP calls from
     /// DeviceEnrichmentCoordinator, one `PortScanner` instance per call.
-    func scan(ip: String, ports: [Int], timeout: TimeInterval, completion: @escaping ([ScannedPort]) -> Void) {
+    func scan(ip: String, ports: [Int], timeout: TimeInterval, completion: @escaping (_ open: [ScannedPort], _ refused: [Int]) -> Void) {
         var results: [ScannedPort] = []
+        var refused: [Int] = []
         let resultsQueue = DispatchQueue(label: "PortScanner.results")
         let group = DispatchGroup()
         let queue = DispatchQueue.global(qos: .userInitiated)
@@ -329,7 +331,7 @@ class PortScanner {
                             group.leave()
                         }
                     }
-                case .failed, .waiting:
+                case .failed(let error), .waiting(let error):
                     // NWConnection reports a LAN connection-refused as
                     // `.waiting(error)`, not `.failed`; treat both as a
                     // closed port and resolve immediately rather than
@@ -342,7 +344,11 @@ class PortScanner {
                     // port, even though it was TCP-reachable. See the
                     // TLS-min-version comment in connectionParameters(tls:ip:)
                     // for why this is intentionally not fixed here.
-                    if flag.setCompleted() { connection.cancel(); group.leave() }
+                    if flag.setCompleted() {
+                        if case .posix(.ECONNREFUSED) = error { resultsQueue.sync { refused.append(port) } }
+                        connection.cancel()
+                        group.leave()
+                    }
                 default: break
                 }
             }
@@ -363,7 +369,7 @@ class PortScanner {
         }
 
         group.notify(queue: .main) {
-            resultsQueue.sync { completion(results) }
+            resultsQueue.sync { completion(results, refused.sorted()) }
         }
     }
 }

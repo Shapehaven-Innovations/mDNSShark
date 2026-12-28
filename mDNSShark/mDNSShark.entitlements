@@ -4,7 +4,7 @@
 <dict>
 	<key>com.apple.developer.networking.multicast</key>
 	<true/>
-	<!-- Access Wi-Fi Information must be enabled on the App ID. Without it the Wi-Fi name reads as nil and change history relies on the router. -->
+	<!-- Reads the Wi-Fi name that change history uses to recognise a network; iOS returns nil until the capture profile is installed. -->
 	<key>com.apple.developer.networking.wifi-info</key>
 	<true/>
 	<key>com.apple.developer.networking.networkextension</key>

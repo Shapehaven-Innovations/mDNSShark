@@ -269,7 +269,7 @@ struct LANInventoryServiceTests {
         let rows = (hosts + unsettled).map { LANFixture.bonjour("192.168.1.\($0)", host: "host\($0).local.") }
         f.vm.scanner.devices = rows
         f.vm.apply(raw: rows)
-        for host in hosts { f.settle("192.168.1.\(host)", probed: [22]) }
+        for host in hosts { f.settle("192.168.1.\(host)", refused: []) }
     }
 
     private func nextScan(_ f: LANFixture, after seconds: TimeInterval) {
@@ -305,6 +305,7 @@ struct LANInventoryServiceTests {
         scanRows(f, [30, 31, 32, 33])
         await runScan(f)
         #expect(kinds(inv) == [.firstSeen, .returned])
+        inv.history.flush()
         #expect(inventory(url).historyEntries.map { $0.events.map(\.kind) } == [[], [.notSeen], [], [.firstSeen, .returned]])
     }
 
@@ -328,7 +329,7 @@ struct LANInventoryServiceTests {
         scanRows(f, [30, 31], unsettled: [32])
         await runScan(f)
         #expect(inv.historyEntries.last?.bound.count == 2)
-        f.settle("192.168.1.32", probed: [22])
+        f.settle("192.168.1.32", refused: [])
         #expect(await waitUntil { inv.historyEntries.last?.bound.count == 3 })
         #expect(inv.historyEntries.count == 1)
     }
@@ -369,6 +370,7 @@ struct LANInventoryServiceTests {
         let gone = try #require(inv.records.first?.id)
         #expect(inv.forget(recordID: gone))
         #expect(inv.historyEntries.last?.bound.count == 1)
+        inv.history.flush()
         #expect(try !String(contentsOf: changes, encoding: .utf8).contains(gone.uuidString))
         #expect(inv.deleteAll())
         #expect(!exists(changes))
@@ -399,12 +401,43 @@ struct LANInventoryServiceTests {
             scanRows(f, [30])
             let certificate = TLSCertificateSummary(sha256: hash, isSelfSigned: true)
             f.settle("192.168.1.30", [DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: [443], source: .portBanner,
-                                                       certificatesByPort: [443: certificate])], probed: [443])
+                                                       certificatesByPort: [443: certificate])], refused: [])
             await runScan(f)
         }
         let row = try #require(f.vm.devices.first)
-        #expect(inv.certificateChangesByRow == [row.id: [443]])
+        #expect(inv.certificateChangesByRow == [row.id: [CertificateChange(port: 443, identityChanged: nil)]])
         let record = try #require(inv.record(forRow: row.id))
         #expect(inv.lastChange(forRecord: record.id)?.event.previousSHA256 == "aa")
+    }
+
+    @Test func aShortScanCallsNothingMissingAndIsNoBaseline() async {
+        let inv = inventory(fileURL())
+        let f = anchoredFixture()
+        inv.connect(to: f.vm, requiresGrant: { false })
+        scanRows(f, [30, 31, 32])
+        await runScan(f)
+        nextScan(f, after: 60)
+        f.vm.noteDuration(10)
+        scanRows(f, [30, 31])
+        await runScan(f)
+        #expect(inv.historyEntries.last?.isShort == true)
+        #expect(kinds(inv).isEmpty)
+        nextScan(f, after: 120)
+        f.vm.noteDuration(25)
+        scanRows(f, [30, 31, 32])
+        await runScan(f)
+        #expect(kinds(inv).isEmpty)
+    }
+
+    @Test func aHistoryFileFromANewerVersionIsReported() throws {
+        let url = fileURL()
+        let changes = url.deletingLastPathComponent().appendingPathComponent("changes.json")
+        #expect(inventory(url).historyNotice == nil)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"schema":99}"#.utf8).write(to: changes)
+        let inv = inventory(url)
+        #expect(inv.historyNotice?.contains("newer version") == true)
+        #expect(inv.deleteAll())
+        #expect(inv.historyNotice == nil)
     }
 }

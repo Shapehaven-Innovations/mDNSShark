@@ -32,7 +32,7 @@ struct LANChangeRowModel: Equatable {
             detail = [Self.ports(event.opened, "open"), Self.ports(event.closed, "closed")].compactMap { $0 }.joined(separator: " · ")
         case .certificateChanged:
             symbol = "lock.rotation"
-            detail = event.port.map { "Port \($0)" } ?? ""
+            detail = [event.port.map { "Port \($0)" }, event.identityChanged == true ? "new name or issuer" : nil].compactMap { $0 }.joined(separator: " · ")
             hashes = [event.previousSHA256.map { "Was \($0)" }, event.currentSHA256.map { "Now \($0)" }].compactMap { $0 }
         }
         self.hashes = hashes
@@ -64,7 +64,8 @@ struct LANChangeRowView: View {
         case .firstSeen: return AppColors.info
         case .returned: return AppColors.secure
         case .notSeen: return AppColors.pending
-        case .portsChanged, .certificateChanged: return AppColors.warning
+        case .portsChanged: return AppColors.warning
+        case .certificateChanged: return event.identityChanged == true ? AppColors.warning : AppColors.info
         }
     }
 

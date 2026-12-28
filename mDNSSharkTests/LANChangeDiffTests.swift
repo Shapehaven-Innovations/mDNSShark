@@ -14,8 +14,8 @@ struct LANChangeDiffTests {
                   lastObserved: LANLastObserved(name: name, ip: "192.168.1.30"), ownPhone: own)
     }
 
-    private func probe(_ open: [Int], probed: [Int] = [22, 80, 443, 445], certificates: [Int: String] = [:], answered: Bool? = nil) -> LANProbeSnapshot {
-        LANProbeSnapshot(open: open, probedPorts: probed, certificates: certificates, tcpAnswered: answered ?? !open.isEmpty)
+    private func probe(_ open: [Int], refused: [Int] = [], certificates: [Int: LANCertificate] = [:]) -> LANProbeSnapshot {
+        LANProbeSnapshot(open: open, refused: refused, certificates: certificates)
     }
 
     /// One row of a scan: the record it is bound to, and how.
@@ -27,7 +27,7 @@ struct LANChangeDiffTests {
     }
 
     private func scan(at seconds: TimeInterval, _ rows: [Row], on network: LANNetwork? = nil, wifi: WiFiNetwork? = nil,
-                      candidates: [UUID] = []) -> LANChangeDiff.Scan {
+                      candidates: [UUID] = [], short: Bool = false) -> LANChangeDiff.Scan {
         var observations: [LANObservation] = [], bindings: [UUID: LANBinding] = [:]
         for row in rows {
             let o = LANObservation(settled: row.settled, answered: row.settled, seenAt: t0.addingTimeInterval(seconds),
@@ -35,7 +35,7 @@ struct LANChangeDiffTests {
             observations.append(o)
             bindings[o.rowID] = row.binding ?? .record(row.record.id)
         }
-        return LANChangeDiff.Scan(startedAt: t0.addingTimeInterval(seconds), network: network ?? home, wifi: wifi, observations: observations,
+        return LANChangeDiff.Scan(startedAt: t0.addingTimeInterval(seconds), network: network ?? home, wifi: wifi, isShort: short, observations: observations,
                                   bindings: bindings, ambiguousCandidates: candidates.isEmpty ? [:] : [UUID(): candidates])
     }
 
@@ -127,8 +127,8 @@ struct LANChangeDiffTests {
     }
 
     @Test func openedAndClosedPortsAreListed() {
-        #expect(ports(probe([22, 80]), probe([80, 445])) == [[445], [22]])
-        #expect(ports(probe([22]), probe([22])) == nil)
+        #expect(ports(probe([22, 80], refused: [445]), probe([80, 445], refused: [22])) == [[445], [22]])
+        #expect(ports(probe([22], refused: [80]), probe([22], refused: [80])) == nil)
     }
 
     @Test func aRowThatWasNotProbedHasNoPortChange() {
@@ -136,39 +136,78 @@ struct LANChangeDiffTests {
         #expect(ports(nil, probe([22])) == nil)
     }
 
-    @Test func aSleepingDeviceNeitherClosesNorOpensPorts() {
-        #expect(ports(probe([22, 445]), probe([], answered: false)) == nil)
-        #expect(ports(probe([], answered: false), probe([22, 445])) == nil)
-        // The scan before it slept is still the one compared with.
+    @Test func aTimeoutNeitherClosesNorOpensAPort() {
+        #expect(ports(probe([22]), probe([], refused: [80])) == nil)
+        #expect(ports(probe([], refused: [80]), probe([22])) == nil)
+        // The port keeps the state it had before the timeout, for the scan after it.
         let a = record("a")
-        let entries = run([scan(at: 0, [Row(record: a, probed: probe([22]))]), scan(at: 60, [Row(record: a, probed: probe([], answered: false))]),
-                           scan(at: 120, [Row(record: a, probed: probe([22, 80]))])], records: [a])
-        #expect(entries.map { $0.events.first?.opened } == [nil, nil, [80]])
+        func last(_ first: LANProbeSnapshot, _ third: LANProbeSnapshot) -> [LANChangeEvent] {
+            run([scan(at: 0, [Row(record: a, probed: first)]), scan(at: 60, [Row(record: a, probed: probe([80]))]),
+                 scan(at: 120, [Row(record: a, probed: third)])], records: [a])[2].events
+        }
+        #expect(last(probe([22, 80]), probe([22, 80])).isEmpty)
+        #expect(last(probe([22, 80]), probe([80], refused: [22])).first?.closed == [22])
+        #expect(last(probe([80], refused: [22]), probe([22, 80])).first?.opened == [22])
     }
 
-    @Test func aRefusedConnectionProvesPortsClosed() {
-        #expect(ports(probe([22]), probe([], answered: true)) == [[], [22]])
+    // MARK: short scans
+
+    @Test func aShortScanSaysNothingAboutPresence() {
+        let r = [record("a"), record("b"), record("c")]
+        let all = r.map { Row(record: $0) }, two = Array(all.prefix(2))
+        let entries = run([scan(at: 0, all), scan(at: 60, two, short: true), scan(at: 120, all), scan(at: 180, two, short: true), scan(at: 240, two)], records: r)
+        #expect(entries.map { $0.events.map(\.kind) } == [[], [], [], [], [.notSeen]])
+        // A network seen only by a short scan is still unknown to the first full one.
+        #expect(kinds([scan(at: 0, two, short: true), scan(at: 60, all)], r).isEmpty)
     }
 
-    @Test func onlyPortsTriedBothTimesAreCompared() {
-        #expect(ports(probe([80], probed: [80]), probe([80, 8554], probed: [80, 8554])) == nil)
-        #expect(ports(probe([80, 8554], probed: [80, 8554]), probe([80], probed: [80])) == nil)
+    @Test func aDeviceFirstFoundByAShortScanIsNewToTheNextFullOne() {
+        let a = record("a"), b = record("b", first: 60)
+        let entries = run([scan(at: 0, [Row(record: a)]), scan(at: 60, [Row(record: a), Row(record: b)], short: true),
+                           scan(at: 120, [Row(record: a), Row(record: b)]), scan(at: 180, [Row(record: a), Row(record: b)])], records: [a, b])
+        #expect(entries.map { $0.events.map(\.kind) } == [[], [], [.firstSeen], []])
+    }
+
+    // MARK: networks that cannot be recognised
+
+    @Test func theSameAddressRangeWithOtherDevicesIsAFirstScan() {
+        let mine = [record("a"), record("b"), record("c")], theirs = [record("x", first: 60), record("y", first: 60)]
+        let extra = record("d", first: 60)
+        let first = scan(at: 0, mine.map { Row(record: $0) }, on: bare)
+        #expect(kinds([first, scan(at: 60, theirs.map { Row(record: $0) }, on: bare)], mine + theirs).isEmpty)
+        #expect(kinds([first, scan(at: 60, ([mine[0], mine[1], extra]).map { Row(record: $0) }, on: bare)], mine + [extra]) == [.firstSeen])
+    }
+
+    @Test func aDifferentRouterOutweighsTheSameWiFiName() {
+        let r = [record("a"), record("b"), record("c")]
+        let wifi = WiFiNetwork(ssid: "Example"), other = LANNetwork(subnet: "192.168.1.0/24", gatewayMAC: "3c:aa:00:00:00:02")
+        #expect(kinds([scan(at: 0, r.map { Row(record: $0) }, wifi: wifi),
+                       scan(at: 60, r.prefix(2).map { Row(record: $0) }, on: other, wifi: wifi)], r).isEmpty)
     }
 
     // MARK: certificates
 
     @Test func aDifferentCertificateIsAChangeButAFirstOneIsNot() {
         let a = record("a")
-        let entries = run([scan(at: 0, [Row(record: a, probed: probe([443]))]),
-                           scan(at: 60, [Row(record: a, probed: probe([443], certificates: [443: "aa"]))]),
-                           scan(at: 120, [Row(record: a, probed: probe([443]))]),
-                           scan(at: 180, [Row(record: a, probed: probe([443], certificates: [443: "bb"]))])], records: [a])
-        #expect(entries.map(\.events.count) == [0, 0, 0, 1])
-        let event = entries[3].events.first
-        #expect(event?.kind == .certificateChanged)
-        #expect(event?.port == 443)
-        #expect(event?.previousSHA256 == "aa")
-        #expect(event?.currentSHA256 == "bb")
+        let maker = LANCertificate(sha256: "aa", subject: "nas", issuer: "nas")
+        func last(_ certificate: LANCertificate, after earlier: LANCertificate = maker) -> LANChangeEvent? {
+            let entries = run([scan(at: 0, [Row(record: a, probed: probe([443]))]),
+                               scan(at: 60, [Row(record: a, probed: probe([443], certificates: [443: earlier]))]),
+                               scan(at: 120, [Row(record: a, probed: probe([443]))]),
+                               scan(at: 180, [Row(record: a, probed: probe([443], certificates: [443: certificate]))])], records: [a])
+            #expect(entries.prefix(3).flatMap(\.events).isEmpty)
+            return entries[3].events.first
+        }
+        #expect(last(maker) == nil)
+        let renewed = last(LANCertificate(sha256: "bb", subject: "nas", issuer: "nas"))
+        #expect(renewed?.kind == .certificateChanged)
+        #expect(renewed?.port == 443)
+        #expect(renewed?.previousSHA256 == "aa")
+        #expect(renewed?.currentSHA256 == "bb")
+        #expect(renewed?.identityChanged == false)
+        #expect(last(LANCertificate(sha256: "bb", subject: "other", issuer: "nas"))?.identityChanged == true)
+        #expect(last(LANCertificate(sha256: "bb", subject: "nas", issuer: "CA"))?.identityChanged == true)
+        #expect(last(LANCertificate(sha256: "bb", subject: "nas", issuer: "CA"), after: LANCertificate(sha256: "aa"))?.identityChanged == .some(nil))
     }
 
     @Test func eventsUseTheSavedNameFirst() {

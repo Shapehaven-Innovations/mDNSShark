@@ -53,9 +53,9 @@ struct LANFixture {
         return d
     }
 
-    /// `probed` is the port list of a probe set that ran; nil stands for an address that was settled without probing.
-    func settle(_ ip: String, _ enrichments: [DeviceEnrichment] = [], probed: [Int]? = nil) {
-        vm.ingestEnrichment(ip: ip, enrichments: enrichments, completesProbeSet: true, probedPorts: probed)
+    /// `refused` is what a probe set that ran was refused on; nil stands for an address that was settled without probing.
+    func settle(_ ip: String, _ enrichments: [DeviceEnrichment] = [], refused: [Int]? = nil) {
+        vm.ingestEnrichment(ip: ip, enrichments: enrichments, completesProbeSet: true, refusedPorts: refused)
     }
 
     func observation(_ ip: String) -> LANObservation? {
@@ -331,8 +331,10 @@ struct LANScanEvidenceTests {
         let f = LANFixture()
         f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
         #expect(f.observation("192.168.1.30")?.probed == nil)
-        f.settle("192.168.1.30", [banner([443, 22], certificates: [443: TLSCertificateSummary(sha256: "aa", isSelfSigned: true)])], probed: [22, 80, 443])
-        #expect(f.observation("192.168.1.30")?.probed == LANProbeSnapshot(open: [22, 443], probedPorts: [22, 80, 443], certificates: [443: "aa"], tcpAnswered: true))
+        let certificate = TLSCertificateSummary(subjectCN: "tv", issuerCN: "Maker", sha256: "aa", isSelfSigned: false)
+        f.settle("192.168.1.30", [banner([443, 22], certificates: [443: certificate])], refused: [80])
+        #expect(f.observation("192.168.1.30")?.probed
+                == LANProbeSnapshot(open: [22, 443], refused: [80], certificates: [443: LANCertificate(sha256: "aa", subject: "tv", issuer: "Maker")]))
     }
 
     @Test func aDeviceSettledWithoutProbingHasNoSnapshot() {
@@ -343,27 +345,37 @@ struct LANScanEvidenceTests {
         #expect(f.observation("192.168.1.30")?.probed == nil)
     }
 
-    @Test func allTimeoutsGiveAnEmptySnapshotWithNoTCPAnswer() {
+    @Test func timeoutsAreInNeitherList() {
         let f = LANFixture()
         f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
-        f.settle("192.168.1.30", probed: [22])
-        #expect(f.observation("192.168.1.30")?.probed == LANProbeSnapshot(open: [], probedPorts: [22], certificates: [:], tcpAnswered: false))
+        f.settle("192.168.1.30", refused: [])
+        #expect(f.observation("192.168.1.30")?.probed == LANProbeSnapshot(open: []))
     }
 
-    @Test func aSweepAnswerCountsAsATCPAnswer() {
+    @Test func aSweepAnswerCountsForItsPort() {
         let f = LANFixture()
         f.vm.apply(raw: [LANFixture.sweep("192.168.1.30", answer: .refused(port: 80)), LANFixture.sweep("192.168.1.31", answer: .open(port: 80))])
-        f.settle("192.168.1.30", probed: [22, 80])
-        f.settle("192.168.1.31", probed: [22, 80])
-        #expect(f.observation("192.168.1.30")?.probed?.tcpAnswered == true)
-        #expect(f.observation("192.168.1.30")?.probed?.open == [])
-        #expect(f.observation("192.168.1.31")?.probed?.open == [80])
+        f.settle("192.168.1.30", refused: [22])
+        f.settle("192.168.1.31", refused: [22, 80])
+        #expect(f.observation("192.168.1.30")?.probed == LANProbeSnapshot(open: [], refused: [22, 80]))
+        #expect(f.observation("192.168.1.31")?.probed == LANProbeSnapshot(open: [80], refused: [22]))
+    }
+
+    @Test func aScanBelowTheStandardLengthIsMarkedShort() {
+        let f = LANFixture()
+        f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
+        #expect(f.vm.lanScanInput()?.isShort == false)
+        f.vm.noteDuration(10)
+        #expect(f.vm.lanScanInput()?.isShort == true)
+        f.vm.noteDuration(NetworkScanViewModel.standardScanDuration)
+        #expect(f.vm.lanScanInput()?.isShort == false)
+        #expect(NetworkScanViewModel.standardScanDuration == WidgetScanLimits.standard.standardScan)
     }
 
     @Test func probeSnapshotNeverComesFromTheLastScan() {
         let f = LANFixture()
         f.vm.apply(raw: [LANFixture.bonjour("192.168.1.30", host: "tv.local.")])
-        f.settle("192.168.1.30", [banner([22])], probed: [22])
+        f.settle("192.168.1.30", [banner([22])], refused: [])
         f.vm.noteWiFi(WiFiNetwork(ssid: "Example"))
         #expect(f.vm.lanScanInput()?.wifi?.ssid == "Example")
         f.vm.resetForNewScan()

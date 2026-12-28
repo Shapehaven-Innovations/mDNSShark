@@ -158,6 +158,8 @@ import DeviceFingerprint
         certificate.currentSHA256 = "bb"
         #expect(LANChangeRowModel(event: certificate).detail == "Port 443")
         #expect(LANChangeRowModel(event: certificate).hashes == ["Was aa", "Now bb"])
+        certificate.identityChanged = true
+        #expect(LANChangeRowModel(event: certificate).detail == "Port 443 · new name or issuer")
         #expect(LANChangeRowModel(event: event()).detail == "192.168.1.30")
         var missing = event(.notSeen)
         #expect(LANChangeRowModel(event: missing).detail.isEmpty)
@@ -172,7 +174,7 @@ import DeviceFingerprint
         entry.wifi = WiFiNetwork(ssid: "Example")
         #expect(ChangeHistoryText.footer(for: entry) == ChangeHistoryText.addressOnly)
         entry.network.gatewayMAC = "3c:aa:00:00:00:01"
-        #expect(ChangeHistoryText.network(entry) == "192.168.1.0/24 · Example · router 3c:aa:00:00:00:01")
+        #expect(ChangeHistoryText.network(entry) == "192.168.1.0/24 · Example")
     }
 }
 

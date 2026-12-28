@@ -34,8 +34,8 @@ final class DeviceEnrichmentCoordinator {
         let completesProbeSet: Bool
         /// The UPnP `friendlyName` from a device description, when one answered; a display-name candidate, not an enrichment field.
         var upnpName: String? = nil
-        /// The TCP ports this probe set tried, nil when it did not scan ports.
-        var probedPorts: [Int]?
+        /// The TCP ports that refused this probe set, nil when it did not scan ports.
+        var refusedPorts: [Int]?
     }
 
     let results = PassthroughSubject<Result, Never>()
@@ -161,7 +161,8 @@ final class DeviceEnrichmentCoordinator {
                                                      openPorts: Self.confirmedPorts(descriptionURL: locationURL), source: .ssdpDescription,
                                                      facts: Self.facts(ssdp: r)))
             }
-            let scannedPorts = await ports
+            let scan = await ports
+            let scannedPorts = scan.open
             if !scannedPorts.isEmpty {
                 var bannerManufacturer: String?
                 var bannerOS: String?
@@ -182,7 +183,7 @@ final class DeviceEnrichmentCoordinator {
             // A scan restart cancels this task; its late answer must not land in the new scan's state.
             guard !Task.isCancelled else { return }
             results.send(Result(ip: ip, enrichments: enrichments, completesProbeSet: true, upnpName: upnpName,
-                                probedPorts: PortScanner.ports(cameraHint: cameraHint)))
+                                refusedPorts: scan.refused))
         }
         activeTasks[taskID] = task
     }
@@ -377,12 +378,12 @@ final class DeviceEnrichmentCoordinator {
         return await ssdpFetcher.fetch(locationURL: locationURL, timeout: fetchTimeout)
     }
 
-    private func limitedPortScan(ip: String, cameraHint: Bool) async -> [ScannedPort] {
+    private func limitedPortScan(ip: String, cameraHint: Bool) async -> (open: [ScannedPort], refused: [Int]) {
         await limiter.acquire()
         defer { Task { await limiter.release() } }
         return await withCheckedContinuation { continuation in
-            PortScanner().scan(ip: ip, ports: PortScanner.ports(cameraHint: cameraHint), timeout: portScanTimeout) { scanned in
-                continuation.resume(returning: scanned)
+            PortScanner().scan(ip: ip, ports: PortScanner.ports(cameraHint: cameraHint), timeout: portScanTimeout) { open, refused in
+                continuation.resume(returning: (open, refused))
             }
         }
     }

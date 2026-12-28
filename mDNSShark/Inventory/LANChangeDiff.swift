@@ -7,6 +7,7 @@ enum LANChangeDiff {
         var startedAt: Date
         var network: LANNetwork
         var wifi: WiFiNetwork?
+        var isShort = false
         var observations: [LANObservation]
         /// What each row was finally bound to, after rows that kept an earlier binding.
         var bindings: [UUID: LANBinding]
@@ -36,9 +37,10 @@ enum LANChangeDiff {
         }
 
         func sorted(_ ids: Set<UUID>) -> [UUID] { ids.filter { byID[$0] != nil }.sorted { $0.uuidString < $1.uuidString } }
-        var entry = LANScanEntry(startedAt: scan.startedAt, updatedAt: now, network: scan.network, wifi: scan.wifi,
+        var entry = LANScanEntry(startedAt: scan.startedAt, updatedAt: now, network: scan.network, wifi: scan.wifi, isShort: scan.isShort,
                                  bound: sorted(bound), seen: sorted(seen), snapshots: snapshots, events: [])
-        let earlier = history.filter { $0.startedAt < scan.startedAt }
+        // Only scans that may have been on this network; everything below compares with these.
+        let earlier = history.filter { $0.startedAt < scan.startedAt && LANMatcher.compatible($0.network, scan.network) && !differentWiFi($0, entry) }
         let events = presence(entry, seen: seen, earlier: earlier, tracked: tracked)
             + entry.bound.flatMap { id in tracked(id).map { probeChanges($0, entry, earlier: earlier) } ?? [] }
         entry.events = ordered(events, reusing: history.first { $0.startedAt == scan.startedAt }?.events ?? [])
@@ -48,14 +50,18 @@ enum LANChangeDiff {
     // MARK: presence
 
     private static func presence(_ entry: LANScanEntry, seen: Set<UUID>, earlier: [LANScanEntry], tracked: (UUID) -> LANRecord?) -> [LANChangeEvent] {
-        let anchored = earlier.filter { $0.isAnchored(to: entry) }
+        guard !entry.isShort else { return [] }
+        let full = earlier.filter { !$0.isShort }
+        let anchored = full.filter { $0.isAnchored(to: entry) }
         // The first scan of a network has nothing to be compared with, so its devices are not "new".
-        let knownNetwork = earlier.contains { LANMatcher.compatible($0.network, entry.network) && !differentWiFi($0, entry) }
+        let known = full.last { $0.isAnchored(to: entry) || sharesMostDevices($0, seen: seen) }
+        // A device that a short scan found in between is still new to this one.
+        let newSince = known.flatMap { k in earlier.first { $0.isShort && $0.startedAt > k.startedAt } }?.startedAt ?? entry.startedAt
         var events: [LANChangeEvent] = []
         for id in entry.bound {
             guard let record = tracked(id) else { continue }
-            if record.firstSeen >= entry.startedAt {
-                if knownNetwork { events.append(event(.firstSeen, record)) }
+            if record.firstSeen >= newSince {
+                if known != nil { events.append(event(.firstSeen, record)) }
             } else if anchored.last(where: { e in e.events.contains { $0.recordID == id } })?.events.last(where: { $0.recordID == id })?.kind == .notSeen {
                 events.append(event(.returned, record))
             }
@@ -71,6 +77,11 @@ enum LANChangeDiff {
         return events
     }
 
+    /// Without a router ID or Wi-Fi name, the same address range is taken for the same network only when at least half its devices are here.
+    private static func sharesMostDevices(_ earlier: LANScanEntry, seen: Set<UUID>) -> Bool {
+        !earlier.bound.isEmpty && earlier.bound.filter(seen.contains).count * 2 >= earlier.bound.count
+    }
+
     /// True only when both names are known; a missing one says nothing.
     private static func differentWiFi(_ a: LANScanEntry, _ b: LANScanEntry) -> Bool {
         guard let x = a.wifi?.ssid, let y = b.wifi?.ssid else { return false }
@@ -79,37 +90,42 @@ enum LANChangeDiff {
 
     // MARK: ports and certificates
 
-    /// Compares a device with its own last useful probe, so the network needs no router ID here.
+    /// Compares each port with the last scan that got a clear answer from it, so a timeout in between changes nothing.
     private static func probeChanges(_ record: LANRecord, _ entry: LANScanEntry, earlier: [LANScanEntry]) -> [LANChangeEvent] {
         guard let current = entry.snapshots[record.id] else { return [] }
-        let past = earlier.reversed().lazy.filter { LANMatcher.compatible($0.network, entry.network) }.compactMap { $0.snapshots[record.id] }
-        var events: [LANChangeEvent] = []
-        // A probe that got no TCP answer (a sleeping device) is no baseline: every port would seem to open when it wakes.
-        if current.tcpAnswered, let previous = past.first(where: \.tcpAnswered) {
-            let open = Set(current.open), before = Set(previous.open)
-            let opened = open.subtracting(before).intersection(previous.probedPorts).sorted()
-            let closed = before.subtracting(open).intersection(current.probedPorts).sorted()
-            if !opened.isEmpty || !closed.isEmpty {
-                var changed = event(.portsChanged, record)
-                changed.opened = opened
-                changed.closed = closed
-                events.append(changed)
+        let past = earlier.reversed().compactMap { $0.snapshots[record.id] }
+        func wasOpen(_ port: Int) -> Bool? {
+            for p in past {
+                if p.open.contains(port) { return true }
+                if p.refused.contains(port) { return false }
             }
+            return nil
         }
-        for (port, hash) in current.certificates.sorted(by: { $0.key < $1.key }) {
-            guard let previous = past.compactMap({ $0.certificates[port] }).first, previous != hash else { continue }
+        var events: [LANChangeEvent] = []
+        let opened = current.open.filter { wasOpen($0) == false }, closed = current.refused.filter { wasOpen($0) == true }
+        if !opened.isEmpty || !closed.isEmpty {
+            var changed = event(.portsChanged, record)
+            changed.opened = opened
+            changed.closed = closed
+            events.append(changed)
+        }
+        for (port, certificate) in current.certificates.sorted(by: { $0.key < $1.key }) {
+            guard let previous = past.lazy.compactMap({ $0.certificates[port] }).first, previous.sha256 != certificate.sha256 else { continue }
             var changed = event(.certificateChanged, record)
             changed.port = port
-            changed.previousSHA256 = previous
-            changed.currentSHA256 = hash
+            changed.previousSHA256 = previous.sha256
+            changed.currentSHA256 = certificate.sha256
+            changed.identityChanged = certificate.hasNewIdentity(since: previous)
             events.append(changed)
         }
         return events
     }
 
+    /// Two rows of one device: a port open on either is open.
     private static func union(_ a: LANProbeSnapshot, _ b: LANProbeSnapshot) -> LANProbeSnapshot {
-        LANProbeSnapshot(open: Set(a.open).union(b.open).sorted(), probedPorts: Set(a.probedPorts).union(b.probedPorts).sorted(),
-                         certificates: a.certificates.merging(b.certificates) { first, _ in first }, tcpAnswered: a.tcpAnswered || b.tcpAnswered)
+        let open = Set(a.open).union(b.open)
+        return LANProbeSnapshot(open: open.sorted(), refused: Set(a.refused).union(b.refused).subtracting(open).sorted(),
+                                certificates: a.certificates.merging(b.certificates) { first, _ in first })
     }
 
     // MARK: events

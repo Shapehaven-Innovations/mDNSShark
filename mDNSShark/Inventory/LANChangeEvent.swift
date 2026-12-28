@@ -19,6 +19,8 @@ struct LANChangeEvent: Codable, Equatable, Identifiable {
     var port: Int?
     var previousSHA256: String?
     var currentSHA256: String?
+    /// Whether the certificate's name or issuer changed too; nil when the earlier one was stored without them.
+    var identityChanged: Bool?
 }
 
 /// What one scan found, kept so the next scan has something to be compared with.
@@ -27,6 +29,8 @@ struct LANScanEntry: Equatable {
     var updatedAt: Date
     var network: LANNetwork
     var wifi: WiFiNetwork?
+    /// A shortened scan, which never counts for who is new, missing or back.
+    var isShort = false
     /// Saved devices that answered and were identified by more than an address.
     var bound: [UUID]
     /// Every saved device this scan may have shown in some form; none of these is "not seen".
@@ -49,7 +53,7 @@ struct LANScanEntry: Equatable {
 }
 
 extension LANScanEntry: Codable {
-    private enum CodingKeys: String, CodingKey { case startedAt, updatedAt, network, wifi, bound, seen, snapshots, events }
+    private enum CodingKeys: String, CodingKey { case startedAt, updatedAt, network, wifi, isShort, bound, seen, snapshots, events }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -57,6 +61,7 @@ extension LANScanEntry: Codable {
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? startedAt
         network = try c.decode(LANNetwork.self, forKey: .network)
         wifi = try c.decodeIfPresent(WiFiNetwork.self, forKey: .wifi)
+        isShort = try c.decodeIfPresent(Bool.self, forKey: .isShort) ?? false
         bound = try c.decodeIfPresent([UUID].self, forKey: .bound) ?? []
         seen = try c.decodeIfPresent([UUID].self, forKey: .seen) ?? []
         let named = try c.decodeIfPresent([String: LANProbeSnapshot].self, forKey: .snapshots) ?? [:]
@@ -70,6 +75,7 @@ extension LANScanEntry: Codable {
         try c.encode(updatedAt, forKey: .updatedAt)
         try c.encode(network, forKey: .network)
         try c.encodeIfPresent(wifi, forKey: .wifi)
+        if isShort { try c.encode(true, forKey: .isShort) }
         try c.encode(bound, forKey: .bound)
         try c.encode(seen, forKey: .seen)
         // Text keys make this a JSON object; UUID keys would be written as one flat list.

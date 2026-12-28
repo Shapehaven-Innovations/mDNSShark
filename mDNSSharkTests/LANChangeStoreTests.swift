@@ -16,7 +16,7 @@ struct LANChangeStoreTests {
         let id = record ?? device
         let start = t0.addingTimeInterval(Double(minute) * 60)
         return LANScanEntry(startedAt: start, updatedAt: start, network: LANNetwork(subnet: "192.168.1.0/24"), wifi: nil, bound: [id], seen: [id],
-                            snapshots: [id: LANProbeSnapshot(open: [22], probedPorts: [22, 80], certificates: [443: "aa"], tcpAnswered: true)],
+                            snapshots: [id: LANProbeSnapshot(open: [22], refused: [80], certificates: [443: LANCertificate(sha256: "aa", subject: "tv", issuer: "Maker")])],
                             events: (0..<events).map { LANChangeEvent(kind: .portsChanged, recordID: id, name: "\(minute)-\($0)", opened: [22], closed: []) })
     }
 
@@ -33,6 +33,7 @@ struct LANChangeStoreTests {
         amended.wifi = WiFiNetwork(ssid: "Example", bssid: nil)
         try store.upsert(amended, keeping: [device])
         #expect(store.entries == [amended])
+        store.flush()
         let again = LANChangeStore(fileURL: url)
         again.load()
         #expect(again.entries == [amended])
@@ -91,5 +92,41 @@ struct LANChangeStoreTests {
         #expect(store.entries.count == 1)
         #expect(store.entries.first?.updatedAt == t0)
         #expect(store.entries.first?.events.isEmpty == true)
+    }
+
+    @Test func theFirstFormatStillLoads() throws {
+        let url = makeURL()
+        try write(#"""
+        {"schema":1,"scans":[{"startedAt":"2027-01-15T08:00:00Z","network":{"subnet":"192.168.1.0/24"},"snapshots":
+        {"\#(device.uuidString)":{"open":[443],"probedPorts":[22,443],"certificates":{"443":"aa"},"tcpAnswered":true}}}]}
+        """#, to: url)
+        let store = LANChangeStore(fileURL: url)
+        store.load()
+        #expect(store.entries.first?.snapshots[device] == LANProbeSnapshot(open: [443], certificates: [443: LANCertificate(sha256: "aa")]))
+        #expect(store.entries.first?.isShort == false)
+    }
+
+    @Test func writesLandInOrderAndNoneSurvivesDeleteAll() throws {
+        let url = makeURL()
+        let store = LANChangeStore(fileURL: url)
+        for minute in 0..<20 { try store.upsert(entry(minute, events: 50), keeping: [device]) }
+        store.flush()
+        let again = LANChangeStore(fileURL: url)
+        again.load()
+        #expect(again.entries == store.entries)
+        for minute in 20..<30 { try store.upsert(entry(minute, events: 50), keeping: [device]) }
+        try store.deleteAll()
+        store.flush()
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
+
+    @Test func anUnchangedScanIsNotWrittenAgain() throws {
+        let store = LANChangeStore(fileURL: makeURL())
+        try store.upsert(entry(0), keeping: [device])
+        let revision = store.revision
+        var later = entry(0)
+        later.updatedAt = t0.addingTimeInterval(9)
+        try store.upsert(later, keeping: [device])
+        #expect(store.revision == revision)
     }
 }
