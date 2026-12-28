@@ -22,7 +22,8 @@ struct SecurityView: View {
                 Section { SecurityStatsView(stats: SecurityStats(findings: vm.findings, vulnerableDevices: vm.vulnerableDeviceCount)) }
                 if !vm.findings.isEmpty || vm.coverage != nil { controls }
                 if vm.onScreenFindings.isEmpty {
-                    ScanEmptyState(symbol: "checkmark.shield", title: "No findings", text: vm.coverage?.text ?? "Run a scan to assess your network.")
+                    ScanEmptyState(symbol: vm.coverage?.checked == 0 ? "questionmark.circle" : "checkmark.shield",
+                                   title: vm.coverage?.emptyTitle ?? "No findings", text: vm.coverage?.text ?? "Run a scan to assess your network.")
                         .clearListRow()
                 } else {
                     findingsContent

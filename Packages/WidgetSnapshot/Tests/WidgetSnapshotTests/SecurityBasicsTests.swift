@@ -26,6 +26,26 @@ struct SecurityBasicsTests {
         #expect(c(12, 0, 0, 0).securityVerdict == .allClear)
     }
 
+    @Test("a scan that checked nothing is never All clear")
+    func notChecked() {
+        let none = StatusCounts(total: 4, secure: 0, warning: 0, critical: 0, pending: 0, notChecked: 4)
+        #expect(none.securityVerdict != .allClear)
+        #expect(SecurityAccessoryModel.inlineText(none, stale: false) == "Not checked")
+        #expect(none.securityVerdict.hero == .title("Not checked"))
+        #expect(none.securityVerdict.stateSymbol(isStale: false) == "questionmark.circle")
+        #expect(SnapshotFormatting.securityAccessibilityLabel(counts: none, scannedAt: t, now: t, isStale: false, isScanRunning: false)
+                == "Not checked. 0 secure, 4 not checked, scanned just now")
+        #expect(SnapshotFormatting.statusPhrases(none).last == "4 not checked")
+        let some = StatusCounts(total: 4, secure: 1, warning: 0, critical: 0, pending: 0, notChecked: 3)
+        #expect(some.securityVerdict == .allClear)
+    }
+
+    @Test("counts saved before not checked existed still load")
+    func oldCounts() throws {
+        let old = Data(#"{"total":3,"secure":2,"warning":1,"critical":0,"pending":0}"#.utf8)
+        #expect(try JSONDecoder().decode(StatusCounts.self, from: old) == StatusCounts(total: 3, secure: 2, warning: 1, critical: 0, pending: 0))
+    }
+
     @Test("worst kind ranks critical, warning, pending, secure")
     func worst() {
         #expect(c(9, 2, 1, 0).worstKind == .critical)

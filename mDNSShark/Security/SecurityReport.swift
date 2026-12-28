@@ -18,6 +18,9 @@ struct ScanCoverage: Equatable {
         notProbed = devices.count - checked
     }
 
+    /// The title of an empty findings list.
+    var emptyTitle: String { checked == 0 ? "Nothing checked" : "No findings" }
+
     var text: String {
         func count(_ n: Int) -> String { n == 1 ? "1 device" : "\(n) devices" }
         let rest = notProbed == 0 ? "" : "; \(count(notProbed)) \(notProbed == 1 ? "was" : "were") not probed (refused, on another network or not finished)"

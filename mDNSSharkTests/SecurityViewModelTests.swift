@@ -393,6 +393,11 @@ struct SecurityViewModelTests {
         #expect(vm.exportText.contains("No findings on the 3 devices checked."))
     }
 
+    @Test func anEmptyListSaysWhenNothingWasChecked() {
+        #expect(ScanCoverage(checked: 0, notProbed: 4).emptyTitle == "Nothing checked")
+        #expect(ScanCoverage(checked: 1, notProbed: 4).emptyTitle == "No findings")
+    }
+
     @Test func aReportOnUnprobedDevicesNeverReadsAsClean() {
         let vm = makeViewModel()
         vm.assess(devices: [plain("192.168.1.6", settled: false)])
