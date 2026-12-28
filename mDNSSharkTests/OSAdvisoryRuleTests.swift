@@ -61,9 +61,10 @@ struct OSAdvisoryRuleTests {
         #expect(advisory(v(26, 7, 4), isPad: true, machine: "iPad7,11")?.title == "Update iPadOS")
     }
 
-    @Test func cardLineIsTheOneSentence() {
-        let card = advisory(v(27, 3, 0), machine: "iPhone12,1")
-        #expect(card?.line == "Fixes a flaw that could let someone on an unsafe network intercept your traffic.")
+    @Test("the second line names the CVE and where to update, for known and unknown models", arguments: ["iPhone12,1", "arm64"])
+    func subtitleNamesCVEAndWhereToUpdate(machine: String) {
+        let card = advisory(v(27, 3, 0), machine: machine)
+        #expect(card?.subtitle == "CVE-2026-114015 · Update in Settings")
         #expect(card?.path == "Settings > General > Software Update")
     }
 
@@ -77,7 +78,8 @@ struct OSAdvisoryRuleTests {
     @Test func noFixWordingWhenTableSaysNoFix() throws {
         let card = try #require(OSAdvisoryRule.advisory(v(18, 7, 12), isPad: false, machine: "iPhone11,2", fixes: [.xsClass: nil]))
         #expect(card.title == "No iOS fix for this iPhone")
-        #expect(card.line == "Apple has not released a fix for this model. Use only networks you trust until it does.")
+        #expect(card.subtitle == "CVE-2026-114015 · Tap to read more")
+        #expect(card.details.hasSuffix("Apple has not released a fix for this model. Use only networks you trust until it does."))
         #expect(card.path == nil)
         #expect(!card.finding.recommendation.contains("install"))
     }

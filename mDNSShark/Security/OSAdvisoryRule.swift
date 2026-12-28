@@ -50,10 +50,10 @@ enum OSAdvisoryRule {
 
     // MARK: - Text
 
-    /// Everything the card and the Details sheet show.
+    /// Everything the Security row and its Details sheet show.
     struct Advisory: Equatable {
         let title: String
-        let line: String
+        let subtitle: String
         /// Nil when there is no update to install.
         let path: String?
         let details: String
@@ -76,14 +76,13 @@ enum OSAdvisoryRule {
         } else {
             title = "Update \(system)"
         }
-        let line = hasNoFix
-            ? "Apple has not released a fix for this model. Use only networks you trust until it does."
-            : "Fixes a flaw that could let someone on an unsafe network intercept your traffic."
+        let subtitle = "\(cveID) · " + (hasNoFix ? "Tap to read more" : "Update in Settings")
         let fixedIn = isPad
             ? "iPadOS 17.7.12, 18.7.13, 26.7.5 and 27.3.1, depending on the model."
             : "iOS 18.7.13 (iPhone XS, XS Max and XR) and iOS 27.3.1 (iPhone 11 and later)."
         let details = "\(system) \(v.majorVersion).\(v.minorVersion).\(v.patchVersion) is affected by \(cveID), a certificate validation flaw. "
             + "Someone controlling the network, such as public Wi-Fi, may be able to intercept traffic. Apple fixed it in \(fixedIn)"
+            + (hasNoFix ? " Apple has not released a fix for this model. Use only networks you trust until it does." : "")
 
         let finding = SecurityFinding(
             deviceID: phoneDeviceID,
@@ -99,6 +98,6 @@ enum OSAdvisoryRule {
             cveID: cveID,
             referenceURL: referenceURL
         )
-        return Advisory(title: title, line: line, path: hasNoFix ? nil : updatePath, details: details, finding: finding)
+        return Advisory(title: title, subtitle: subtitle, path: hasNoFix ? nil : updatePath, details: details, finding: finding)
     }
 }
