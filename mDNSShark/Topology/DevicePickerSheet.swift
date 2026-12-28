@@ -2,15 +2,23 @@
 import SwiftUI
 
 struct DevicePickerSheet: View {
-    @Binding var pinnedIPsRaw: String
+    @EnvironmentObject private var scanVM: NetworkScanViewModel
+    @EnvironmentObject private var lanInventory: LANInventory
+    @Binding var pinsRaw: String
     let allDevices: [DiscoveredDevice]
     let findings: [SecurityFinding]
 
     @Environment(\.presentationMode) private var presentationMode
     @State private var searchText = ""
 
-    private var pinnedIPs: Set<String> {
-        Set(pinnedIPsRaw.split(separator: ",").map(String.init).filter { !$0.isEmpty })
+    private var pins: TopologyPins { TopologyPins(raw: pinsRaw) }
+    private var network: LANNetwork? { lanInventory.network(forCIDR: scanVM.networkCIDR) }
+
+    private var pinnedIDs: Set<UUID> {
+        let pins = pins, network = network
+        return Set(allDevices.filter {
+            pins.contains(recordID: lanInventory.recordID(forRow: $0.id), ip: $0.ipAddress, network: network)
+        }.map(\.id))
     }
 
     private func rank(_ d: DiscoveredDevice) -> Int {
@@ -28,17 +36,15 @@ struct DevicePickerSheet: View {
         }
     }
 
-    private var sortedDevices: [DiscoveredDevice] {
-        let pinned    = allDevices.filter {  pinnedIPs.contains($0.ipAddress) }
-        let nonPinned = allDevices.filter { !pinnedIPs.contains($0.ipAddress) }
+    private func sortedDevices(pinnedIDs: Set<UUID>) -> [DiscoveredDevice] {
+        let pinned    = allDevices.filter {  pinnedIDs.contains($0.id) }
+        let nonPinned = allDevices.filter { !pinnedIDs.contains($0.id) }
         let sorted    = nonPinned.sorted { a, b in
             let ra = rank(a), rb = rank(b)
             return ra != rb ? ra < rb : a.ipAddress < b.ipAddress
         }
         return pinned + sorted
     }
-
-    private var filteredDevices: [DiscoveredDevice] { Self.search(sortedDevices, query: searchText) }
 
     /// Devices whose saved name, raw network name or address contains the query.
     static func search(_ devices: [DiscoveredDevice], query: String) -> [DiscoveredDevice] {
@@ -49,13 +55,14 @@ struct DevicePickerSheet: View {
         }
     }
 
-    private func toggle(_ ip: String) {
-        var ips = pinnedIPs
-        if ips.contains(ip) { ips.remove(ip) } else { ips.insert(ip) }
-        pinnedIPsRaw = ips.joined(separator: ",")
+    private func toggle(_ device: DiscoveredDevice) {
+        var pins = pins
+        pins.toggle(recordID: lanInventory.recordID(forRow: device.id), ip: device.ipAddress, network: network)
+        pinsRaw = pins.raw
     }
 
     var body: some View {
+        let pinnedIDs = self.pinnedIDs
         NavigationStack {
             VStack(spacing: 0) {
                 HStack {
@@ -70,18 +77,18 @@ struct DevicePickerSheet: View {
                 .padding(.horizontal)
                 .padding(.vertical, 8)
 
-                if !pinnedIPsRaw.isEmpty {
+                if !pins.isEmpty {
                     HStack {
                         Spacer()
-                        Button { pinnedIPsRaw = "" } label: { Text("Clear All").font(.subheadline).tapTarget() }
+                        Button { pinsRaw = "" } label: { Text("Clear All").font(.subheadline).tapTarget() }
                             .foregroundColor(AppColors.criticalText)
                     }
                     .padding(.horizontal)
                     .padding(.bottom, 6)
                 }
 
-                List(filteredDevices) { device in
-                    Button { toggle(device.ipAddress) } label: {
+                List(Self.search(sortedDevices(pinnedIDs: pinnedIDs), query: searchText)) { device in
+                    Button { toggle(device) } label: {
                         HStack(spacing: 12) {
                             Image(systemName: device.shownIcon)
                                 .font(.body)
@@ -97,7 +104,7 @@ struct DevicePickerSheet: View {
                                     .foregroundColor(.secondary)
                             }
                             Spacer()
-                            if pinnedIPs.contains(device.ipAddress) {
+                            if pinnedIDs.contains(device.id) {
                                 Image(systemName: "checkmark.circle.fill")
                                     .foregroundColor(AppColors.secure)
                                     .accessibilityLabel("Pinned")

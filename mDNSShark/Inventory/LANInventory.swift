@@ -125,6 +125,17 @@ final class LANInventory: ObservableObject {
         return records.first { $0.id == recordID }
     }
 
+    /// The same record's id, also from the read-only match while a scan runs.
+    func recordID(forRow id: UUID) -> UUID? {
+        bindings[id] == nil ? provisional[id] : record(forRow: id)?.id
+    }
+
+    /// The phone's network: the last pass's while it still has this address range, else the range alone.
+    func network(forCIDR cidr: String) -> LANNetwork? {
+        if let currentNetwork, currentNetwork.subnet == cidr { return currentNetwork }
+        return cidr == "Unknown" ? nil : LANNetwork(subnet: cidr)
+    }
+
     /// What a row shows from its record: the saved fields, nothing, or "keep what you had" before any pass decided it.
     func overlay(forRow id: UUID) -> LANOverlay {
         guard let binding = bindings[id] else {

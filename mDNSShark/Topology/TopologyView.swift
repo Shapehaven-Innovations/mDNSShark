@@ -4,6 +4,7 @@ import SwiftUI
 struct TopologyView: View {
     @EnvironmentObject var scanVM: NetworkScanViewModel
     @EnvironmentObject var securityVM: SecurityViewModel
+    @EnvironmentObject var lanInventory: LANInventory
     // Only the id, not a DiscoveredDevice snapshot: `DiscoveredDevice` is a
     // struct, so a stored value here would freeze mac/manufacturer/
     // inferredOS at whatever they were at tap time. Re-deriving the live
@@ -19,17 +20,15 @@ struct TopologyView: View {
     @State private var showingPicker = false
     @State private var showingServices = false
     @State private var showingNetworks = false
-    @AppStorage("pinnedDeviceIPs") private var pinnedIPsRaw: String = ""
-
-    private var pinnedIPs: Set<String> {
-        Set(pinnedIPsRaw.split(separator: ",").map(String.init).filter { !$0.isEmpty })
-    }
+    @AppStorage(TopologyPins.storageKey) private var pinsRaw: String = ""
 
     /// The filters run over every device before any is left out, so changing a chip can move the nodes to new slots.
     private var selection: TopologySelection {
         let findings = securityVM.findings
-        let ips = pinnedIPs
-        return TopologySelection(sorted: prioritySorted(scanVM.devices, findings: findings), isPinned: { ips.contains($0.ipAddress) }, matches: {
+        let pins = TopologyPins(raw: pinsRaw), network = lanInventory.network(forCIDR: scanVM.networkCIDR)
+        return TopologySelection(sorted: prioritySorted(scanVM.devices, findings: findings), isPinned: {
+            pins.contains(recordID: lanInventory.recordID(forRow: $0.id), ip: $0.ipAddress, network: network)
+        }, matches: {
             TopologyNode.matchesFilters(securityVM.status(of: $0), securityFilters) && (typeFilters.isEmpty || typeFilters.contains($0.shownType))
         })
     }
@@ -193,7 +192,7 @@ struct TopologyView: View {
                         }
                         .sheet(isPresented: $showingPicker) {
                             DevicePickerSheet(
-                                pinnedIPsRaw: $pinnedIPsRaw,
+                                pinsRaw: $pinsRaw,
                                 allDevices: scanVM.devices,
                                 findings: securityVM.findings
                             )
