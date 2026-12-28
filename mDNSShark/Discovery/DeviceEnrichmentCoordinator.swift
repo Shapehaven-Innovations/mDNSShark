@@ -35,7 +35,7 @@ final class DeviceEnrichmentCoordinator {
         /// The UPnP `friendlyName` from a device description, when one answered; a display-name candidate, not an enrichment field.
         var upnpName: String? = nil
         /// The TCP ports this probe set tried, nil when it did not scan ports.
-        var probedPorts: [Int]? = nil
+        var probedPorts: [Int]?
     }
 
     let results = PassthroughSubject<Result, Never>()

@@ -27,11 +27,11 @@ struct ScannedPort: Identifiable {
     let banner: String?
     /// The `Location` of a redirect answer from an HTTP port, as received.
     var redirectLocation: String? = nil
-    var httpInfo: HTTPBannerInfo? = nil
-    var rtsp: RTSPReply? = nil
+    var httpInfo: HTTPBannerInfo?
+    var rtsp: RTSPReply?
     /// What a port that speaks first said, as received.
-    var rawBanner: String? = nil
-    var certificate: TLSCertificateSummary? = nil
+    var rawBanner: String?
+    var certificate: TLSCertificateSummary?
 }
 
 // A simple port scanner that uses NWConnection to check TCP ports and grab banner info.
