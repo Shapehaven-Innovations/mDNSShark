@@ -48,8 +48,8 @@ final class ExchangeStore: ObservableObject {
         let before = generation
         guard let size = await Task.detached(priority: .userInitiated, operation: { Self.size(of: url) }).value,
               before == generation, size != readSize else { return }
-        // Smaller than before means that a new capture replaced the file.
-        if let readSize, size < readSize { clear() }
+        // Lines already read are only gone when a new capture replaced the file; a full disk cuts back just an unfinished line.
+        if size < offset { clear() }
         readSize = size
         reads += 1
         let started = generation, from = offset
@@ -77,19 +77,20 @@ final class ExchangeStore: ObservableObject {
         }.value
     }
 
-    /// Writes a HAR one record at a time, so a large capture never sits in memory. Nil when the file could not be written.
+    /// Writes a HAR one record at a time, so a large capture never sits in memory.
+    /// Nil when the file could not be written or a row's line is gone, so a share never holds fewer requests than it said.
     func writeHAR(_ rows: [Row], detail: HARDetail, version: String, kind: String,
                   directory: URL = FileManager.default.temporaryDirectory) async -> URL? {
         let url = fileURL
         return await Task.detached(priority: .userInitiated) {
             try? ExportFile.write(kind: kind, ext: "har", directory: directory) { output in
                 var writer = try HARStreamWriter(detail: detail, creatorVersion: version, bodyText: ExchangeActions.bodyText, output: output)
-                if let handle = try? FileHandle(forReadingFrom: url) {
-                    defer { try? handle.close() }
-                    for row in rows {
-                        try autoreleasepool {
-                            if let record = Self.record(of: row, in: handle) { try writer.append(record) }
-                        }
+                let handle = try FileHandle(forReadingFrom: url)
+                defer { try? handle.close() }
+                for row in rows {
+                    try autoreleasepool {
+                        guard let record = Self.record(of: row, in: handle) else { throw CocoaError(.fileReadCorruptFile) }
+                        try writer.append(record)
                     }
                 }
                 try writer.finish()

@@ -108,6 +108,21 @@ struct ExchangeStoreTests {
         #expect(store.rows.map(\.record.host) == ["new.example"])
     }
 
+    @Test func cuttingBackAnUnfinishedLineKeepsTheRows() async throws {
+        let folder = try folder([ExchangeFixture.record("one.example")]); defer { try? FileManager.default.removeItem(at: folder) }
+        let url = CaptureFileProtection.exchangesLogURL(in: folder)
+        let whole = try Data(contentsOf: url)
+        let next = try ExchangeLineCoding.encode(ExchangeFixture.record("two.example"))
+        try (whole + next.prefix(40)).write(to: url)
+        let store = ExchangeStore(container: folder)
+        await store.readNew()
+        let first = store.rows.map(\.id)
+        // Replaced at the same offset by a marker that shows whether the first line was read again.
+        try Data(repeating: 32, count: whole.count).write(to: url)
+        await store.readNew()
+        #expect(first.count == 1 && store.rows.map(\.id) == first)
+    }
+
     @Test func anUnfinishedLineIsReadOnceUntilItGrows() async throws {
         let line = try ExchangeLineCoding.encode(ExchangeFixture.record("one.example"))
         let folder = try folder([]); defer { try? FileManager.default.removeItem(at: folder) }
@@ -131,6 +146,12 @@ struct ExchangeStoreTests {
         let root = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: [String: Any]]
         let entries = try #require(root?["log"]?["entries"] as? [[String: Any]])
         #expect(entries.compactMap { ($0["request"] as? [String: Any])?["url"] as? String } == ["https://h1.example/", "https://h3.example/"])
+        let rows = store.rows
+        try FileManager.default.removeItem(at: CaptureFileProtection.exchangesLogURL(in: folder))
+        #expect(await store.writeHAR(rows, detail: .full, version: "2.0", kind: "gone", directory: folder) == nil)
+        try append([ExchangeFixture.record("new.example")], in: folder)
+        #expect(await store.writeHAR(rows, detail: .full, version: "2.0", kind: "gone", directory: folder) == nil)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).allSatisfy { !$0.contains("gone") })
         let missing = folder.appendingPathComponent("missing")
         #expect(await store.writeHAR(store.rows, detail: .full, version: "2.0", kind: "requests", directory: missing) == nil)
     }

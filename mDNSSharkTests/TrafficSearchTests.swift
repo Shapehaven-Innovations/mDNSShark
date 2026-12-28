@@ -77,6 +77,7 @@ struct TrafficSearchTests {
         #expect(title(certificate: false) == "No CA certificate")
         #expect(title(recording: false) == "Recording is off")
         #expect(title(access: false) == "No decrypted requests")
-        #expect(title(capturing: false) == "No packets")
+        #expect(title(capturing: false) == "No decrypted requests")
+        #expect(title(capturing: false, inspection: false) == "TLS Inspection is off")
     }
 }

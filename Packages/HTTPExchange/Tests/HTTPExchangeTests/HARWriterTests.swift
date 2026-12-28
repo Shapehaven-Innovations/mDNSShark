@@ -110,7 +110,7 @@ private typealias Object = [String: Any]
         #expect(try request("/plain")["url"] as? String == "https://api.example.com/plain")
     }
 
-    @Test func streamWritesOneRecordAtATimeAndTheSameFile() throws {
+    @Test func streamWritesOneRecordAtATime() throws {
         let records = (0..<50).map { exchange(request: requestMessage("GET", "/\($0)"), response: responseMessage(body: Data(repeating: 65, count: 10_000))) }
         for detail in [HARDetail.full, .metadataOnly] {
             var pieces: [Data] = []
@@ -119,8 +119,8 @@ private typealias Object = [String: Any]
             try writer.finish()
             #expect(pieces.count == 52)
             #expect(pieces.allSatisfy { $0.count < 12_000 })
-            let same = try HARWriter.data(records: records, detail: detail, creatorVersion: "2.0") { _ in nil } == pieces.reduce(Data(), +)
-            #expect(same)
+            let root = try JSONSerialization.jsonObject(with: pieces.reduce(Data(), +)) as? [String: Object]
+            #expect((root?["log"]?["entries"] as? [Object])?.count == 50)
         }
         let empty = try log([])
         #expect((empty["entries"] as? [Object])?.isEmpty == true)

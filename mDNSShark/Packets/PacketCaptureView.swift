@@ -300,10 +300,12 @@ struct PacketCaptureScreen: View {
     }
 
     private var emptyState: some View {
-        ContentUnavailableView {
-            Label(decryptedOnly ? decryptedEmptyState.title : captureManager.isCapturing ? "Waiting for packets…" : "No packets", systemImage: "waveform")
+        // Made once per update, because it looks up the certificate in the keychain.
+        let decrypted = decryptedOnly ? decryptedEmptyState : nil
+        return ContentUnavailableView {
+            Label(decrypted?.title ?? ( captureManager.isCapturing ? "Waiting for packets…" : "No packets"), systemImage: "waveform")
         } description: {
-            if let emptyText { Text(emptyText) }
+            if let text = emptyText(decrypted) { Text(text) }
         } actions: {
             if decryptedOnly && !purchase.hasAccess {
                 Button("See plans") { showPaywall = true }.buttonStyle(.borderedProminent).controlSize(.large)
@@ -318,13 +320,13 @@ struct PacketCaptureScreen: View {
               hasCertificate: KeychainStore.loadCACert() != nil, recordingOn: SharedSettings.exchangeRecordingEnabled)
     }
 
-    private var emptyText: String? {
+    private func emptyText(_ decrypted: DecryptedEmptyState?) -> String? {
         if selectedProtocol == "mDNS" {
             return MDNSEmptyState.text(isCapturing: captureManager.isCapturing,
                                        filterOn: SharedSettings.captureFilterProtocols.contains("mDNS"),
                                        listenerStatus: SharedSettings.mdnsListenerStatus)
         }
-        if decryptedOnly { return decryptedEmptyState.text }
+        if let decrypted { return decrypted.text }
         return captureManager.isCapturing ? nil : "Start a capture to see this iPhone's traffic."
     }
 
