@@ -2,12 +2,19 @@
 import SwiftUI
 
 private struct LinkCountKey: EnvironmentKey { static let defaultValue = 0 }
+private struct ClosedByPathKey: EnvironmentKey { static let defaultValue = false }
 
 extension EnvironmentValues {
     /// How many links have reached or left this tab; a change means open sheets and pushed screens must go.
     var linkCount: Int {
         get { self[LinkCountKey.self] }
         set { self[LinkCountKey.self] = newValue }
+    }
+
+    /// True on a screen whose stack clears its own path for a link; a second dismissal would also close what the link opens.
+    var closedByPath: Bool {
+        get { self[ClosedByPathKey.self] }
+        set { self[ClosedByPathKey.self] = newValue }
     }
 }
 
@@ -27,8 +34,9 @@ private struct LinkArrivalModifier: ViewModifier {
 struct PopsForLinks: ViewModifier {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isPresented) private var isPresented
+    @Environment(\.closedByPath) private var closedByPath
 
     func body(content: Content) -> some View {
-        content.onLinkArrival { if isPresented { dismiss() } }
+        content.onLinkArrival { if isPresented, !closedByPath { dismiss() } }
     }
 }

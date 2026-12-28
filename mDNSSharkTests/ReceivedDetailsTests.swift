@@ -38,4 +38,11 @@ struct ReceivedDetailsTests {
         device.isOnLocalSubnet = false
         #expect(!ReceivedDetails.wasProbed(device))
     }
+
+    @Test func longWordsWrapWithoutChangingTheValue() {
+        #expect("a short one".wrappingWithoutHyphens(longerThan: 5) == "a short one")
+        let shown = "id  3f9a51c0".wrappingWithoutHyphens(longerThan: 5)
+        #expect(shown != "id  3f9a51c0")
+        #expect(shown.replacingOccurrences(of: "\u{200B}", with: "") == "id  3f9a51c0")
+    }
 }

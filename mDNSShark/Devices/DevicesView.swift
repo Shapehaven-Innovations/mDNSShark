@@ -5,6 +5,9 @@ import DeviceFingerprint
 /// The value a Saved row pushes, so no other bare UUID destination can collide with it.
 struct SavedRecordLink: Hashable { let id: UUID }
 
+/// The device a deep link opens.
+private struct LiveDeviceLink: Hashable { let id: UUID }
+
 struct DevicesView: View {
     @EnvironmentObject var scanVM: NetworkScanViewModel
     @EnvironmentObject var securityVM: SecurityViewModel
@@ -12,9 +15,8 @@ struct DevicesView: View {
     @EnvironmentObject var bluetoothVM: BluetoothViewModel
     @EnvironmentObject var lanInventory: LANInventory
     @State private var filter: DevicesFilter = .lan
+    @State private var path = NavigationPath()
     @State private var editingDevice: DiscoveredDevice?
-    /// The device a link opened.
-    @State private var linkedDeviceID: UUID?
     /// Read here so changing the Settings choice re-sorts the list at once.
     @AppStorage(LANViewOrder.storageKey) private var lanOrderRaw = LANViewOrder.default.rawValue
 
@@ -23,7 +25,7 @@ struct DevicesView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Group {
                 if filter == .bluetooth {
                     bluetoothList
@@ -35,20 +37,27 @@ struct DevicesView: View {
                 if filter == .bluetooth, accessState == .ready { scanButton }
             }
             // Value-based, so an open Saved detail stays when its row leaves the list at the next scan.
-            .navigationDestination(for: SavedRecordLink.self) { DeviceDetailView(savedRecordID: $0.id) }
-            .navigationDestination(for: ChangesLink.self) { _ in ChangesView() }
-            .navigationDestination(item: $linkedDeviceID) { id in
-                if let device = scanVM.devices.first(where: { $0.id == id }) { DeviceDetailView(device: device) }
+            .navigationDestination(for: SavedRecordLink.self) { DeviceDetailView(savedRecordID: $0.id).environment(\.closedByPath, true) }
+            .navigationDestination(for: ChangesLink.self) { _ in ChangesView().environment(\.closedByPath, true) }
+            .changedDeviceDestination(closedByPath: true)
+            .navigationDestination(for: LiveDeviceLink.self) { link in
+                if let device = scanVM.devices.first(where: { $0.id == link.id }) {
+                    DeviceDetailView(device: device).environment(\.closedByPath, true)
+                }
             }
             .titleRow(.devices)
         }
-        .onLinkArrival { editingDevice = nil }
+        .onLinkArrival {
+            editingDevice = nil
+            // Two screens deep (history, then a device), the screens' own dismissals close only one.
+            path = NavigationPath()
+        }
         // Waits for the last sheet or screen to finish closing; a push during that animation is lost.
         .task(id: deepLinks.deviceLinkID) {
             guard let id = deepLinks.deviceLinkID else { return }
             try? await Task.sleep(for: .milliseconds(600))
             guard !Task.isCancelled else { return }
-            linkedDeviceID = id
+            path = NavigationPath([LiveDeviceLink(id: id)])
             deepLinks.deviceLinkID = nil
         }
     }

@@ -293,7 +293,7 @@ struct DeviceDetailView: View {
 
     @ViewBuilder private func lastChange(_ record: LANRecord) -> some View {
         if let change = lanInventory.lastChange(forRecord: record.id) {
-            DetailRow(label: "Last change", value: "\(LANChangeRowModel.title(change.event.kind)), "
+            DetailRow(label: "Last change", value: "\(change.event.kind == .notSeen ? "Not seen" : LANChangeRowModel.title(change.event.kind)), "
                       + change.scannedAt.formatted(date: .abbreviated, time: .omitted))
         }
     }

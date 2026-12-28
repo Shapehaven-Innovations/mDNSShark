@@ -93,7 +93,10 @@ struct LANChangeRowView: View {
                     }
                 }
                 if showsHashes {
-                    ForEach(model.hashes, id: \.self) { Text(verbatim: $0).font(.caption.monospaced()).foregroundStyle(.secondary) }
+                    ForEach(model.hashes, id: \.self) {
+                        Text(verbatim: $0.wrappingWithoutHyphens(longerThan: 8)).font(.caption.monospaced()).foregroundStyle(.secondary)
+                            .accessibilityLabel(Text(verbatim: $0))
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -114,7 +117,12 @@ struct LANChangeRowView: View {
     }
 }
 
-/// A change that opens its device: the live one when it is on the list, else its saved record.
+/// The device a change opens: the live one when it is on the list, else its saved record.
+struct ChangedDeviceLink: Hashable {
+    let recordID: UUID
+    let liveRowID: UUID?
+}
+
 struct LANChangeLink: View {
     @EnvironmentObject private var scanVM: NetworkScanViewModel
     @EnvironmentObject private var lanInventory: LANInventory
@@ -122,14 +130,32 @@ struct LANChangeLink: View {
     var showsHashes = false
 
     var body: some View {
-        let row = LANChangeRowView(event: event, showsHashes: showsHashes)
+        let live = scanVM.devices.first { lanInventory.bindings[$0.id] == .record(event.recordID) }?.id
         ZStack {
-            row
-            if let device = scanVM.devices.first(where: { lanInventory.bindings[$0.id] == .record(event.recordID) }) {
-                NavigationLink(destination: DeviceDetailView(device: device)) { EmptyView() }.opacity(0)
-            } else if lanInventory.records.contains(where: { $0.id == event.recordID }) {
-                NavigationLink(destination: DeviceDetailView(savedRecordID: event.recordID)) { EmptyView() }.opacity(0)
+            LANChangeRowView(event: event, showsHashes: showsHashes)
+            if live != nil || lanInventory.records.contains(where: { $0.id == event.recordID }) {
+                NavigationLink(value: ChangedDeviceLink(recordID: event.recordID, liveRowID: live)) { EmptyView() }.opacity(0)
             }
         }
+    }
+}
+
+private struct ChangedDeviceView: View {
+    @EnvironmentObject private var scanVM: NetworkScanViewModel
+    let link: ChangedDeviceLink
+
+    var body: some View {
+        if let device = scanVM.devices.first(where: { $0.id == link.liveRowID }) {
+            DeviceDetailView(device: device)
+        } else {
+            DeviceDetailView(savedRecordID: link.recordID)
+        }
+    }
+}
+
+extension View {
+    /// Needed once in every navigation stack that shows change rows.
+    func changedDeviceDestination(closedByPath: Bool = false) -> some View {
+        navigationDestination(for: ChangedDeviceLink.self) { ChangedDeviceView(link: $0).environment(\.closedByPath, closedByPath) }
     }
 }

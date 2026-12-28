@@ -61,7 +61,7 @@ struct ReceivedDetailsCard: View {
                         Text("Nothing beyond the port list was received.").font(.subheadline).foregroundStyle(.secondary)
                     }
                     ForEach(ReceivedDetails.ordered(device.facts), id: \.self) { fact in
-                        DetailRow(label: ReceivedDetails.label(fact), value: fact.value, selectable: true)
+                        DetailRow(label: ReceivedDetails.label(fact), value: fact.value, literal: true)
                     }
                 }
             }
@@ -84,10 +84,10 @@ struct CertificateCards: View {
     @ViewBuilder private func rows(_ certificate: TLSCertificateSummary) -> some View {
         let now = Date()
         let expired = ReceivedDetails.isExpired(certificate, now: now)
-        DetailRow(label: "Issued to", value: certificate.subjectCN ?? "No common name", selectable: true)
-        DetailRow(label: "Issued by", value: ReceivedDetails.issuer(certificate), selectable: true)
+        DetailRow(label: "Issued to", value: certificate.subjectCN ?? "No common name", literal: true)
+        DetailRow(label: "Issued by", value: ReceivedDetails.issuer(certificate), literal: true)
         if !certificate.sans.isEmpty {
-            DetailRow(label: "Names", value: certificate.sans.joined(separator: ", "), selectable: true)
+            DetailRow(label: "Names", value: certificate.sans.joined(separator: ", "), literal: true)
         }
         if let start = certificate.notBefore {
             DetailRow(label: "Valid from", value: start.formatted(date: .abbreviated, time: .omitted))
@@ -96,7 +96,7 @@ struct CertificateCards: View {
             let day = end.formatted(date: .abbreviated, time: .omitted)
             DetailRow(label: "Valid until", value: expired ? "\(day) (expired)" : day, valueColor: expired ? AppColors.warningText : .primary)
         }
-        DetailRow(label: "SHA-256", value: certificate.sha256, selectable: true)
+        DetailRow(label: "SHA-256", value: certificate.sha256, literal: true)
         if let note = ReceivedDetails.verification(certificate, now: now) {
             Text(note).font(.footnote).foregroundStyle(.secondary)
         }
