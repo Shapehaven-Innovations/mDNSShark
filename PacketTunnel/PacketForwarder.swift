@@ -39,26 +39,19 @@ final class PacketForwarder {
     /// enough latency to break the device scanner's short probe timeouts.
     private let signposter = OSSignposter(subsystem: "com.mDNSShark.PacketTunnel", category: "relay")
 
-    /// Diagnostic logging for the HTTPS-hang investigation (todo.md item 1).
-    /// Lives here rather than in TLSSession because this is the only place
-    /// that sees the device's *non-payload* TCP packets on an intercepted
-    /// flow: the empty ACK that completes the handshake, SYN retransmits,
-    /// RST/FIN. `TLSSession.receive` never sees those (it only receives
-    /// payload bytes). Same subsystem as the signposter and TLSSession so a
-    /// single Console filter shows everything. Also used by the plain-relay
-    /// TCP path below for the same class of diagnostics.
+    /// Diagnostics for the plain relay path and for the choice to intercept. Same subsystem as the TLS session's log.
     private let logger = Logger(subsystem: "com.mDNSShark.PacketTunnel", category: "forwarder")
 
     // MSS advertised in the plain-relay path's synthetic SYN-ACK, and the
     // ceiling used to chunk any real-destination reply before it goes back
-    // to the device. Same value and same reasoning as
-    // TLSSession.advertisedMSS in TLSInterceptor.swift: without it the
+    // to the device. Also used by
+    // TLSInterceptor: without it the
     // device's kernel falls back to a 512-byte default, and a single
     // oversized synthetic segment silently violates both the MSS we
     // advertised and the tunnel's MTU (the device's kernel just never acks
     // it).
-    private static let advertisedMSS = 1460
-    private static let mssOption = Data([0x02, 0x04, 0x05, 0xB4])
+    static let advertisedMSS = 1460
+    static let mssOption = Data([0x02, 0x04, 0x05, 0xB4])
 
     init(flow: NEPacketTunnelFlow,
          lanRoute: LANIPv4Route? = nil,
@@ -76,7 +69,7 @@ final class PacketForwarder {
             SharedSettings.tlsInterceptorLastError = "TLS inspection is off - subscribe in Settings"
             logger.debug("forwarder start: TLS inspection enabled but no active subscription; 443 flows take the plain relay path")
         } else if SharedSettings.tlsInspectionEnabled && TLSInterceptor.hasCompleteCAIdentity() {
-            tlsInterceptor = TLSInterceptor(onPacket: onPacket)
+            tlsInterceptor = TLSInterceptor(budget: sendBudget, onPacket: onPacket)
             logger.debug("forwarder start: TLSInterceptor active: 443 SYNs will be intercepted")
         } else if SharedSettings.tlsInspectionEnabled {
             SharedSettings.tlsInterceptorLastError = "TLS inspection is off - CA key/cert not found in keychain"
@@ -258,67 +251,9 @@ final class PacketForwarder {
             let isRST = tcpFlags & 0x04 != 0
             let isACK = tcpFlags & 0x10 != 0
 
-            // If this session is owned by TLSInterceptor, deliver data there.
-            if let interceptor = self.tlsInterceptor, interceptor.hasSession(for: key) {
-                let flowTag = "\(srcIP):\(srcPort)→\(dstIP):\(dstPort)"
-                if isFIN || isRST {
-                    // Darwin's TCP stack routinely coalesces a final write
-                    // with the FIN into one segment (write-then-close), so
-                    // this branch being checked ahead of the payload one
-                    // below must not just drop that payload: it's often the
-                    // last chunk of a request/response. And the FIN's own
-                    // sequence number in that case is tcpSeq + payload.count,
-                    // not tcpSeq itself (the FIN consumes the sequence slot
-                    // right after the data, same as a bare FIN consumes the
-                    // slot it's sent at). Passing bare tcpSeq here acked one
-                    // segment short of what the device's kernel expects,
-                    // reproducing the same "device retransmits its FIN
-                    // forever" bug deviceFINSeq was added to fix, just for
-                    // the coalesced case instead of the bare-FIN one.
-                    if !payload.isEmpty {
-                        interceptor.deliver(payload, seq: tcpSeq, for: key)
-                    }
-                    let finSeq = tcpSeq &+ UInt32(payload.count)
-                    // deliver() above only advances the session's real
-                    // clientSeq when the (possibly coalesced) payload landed
-                    // in-window; a reordered/retransmitted FIN+data segment
-                    // can arrive with a seq TLSSession.receive rejects, in
-                    // which case clientSeq is still short of finSeq here.
-                    // Passing finSeq to closeSession's deviceFINSeq anyway
-                    // would bump the ack straight past whatever gap caused
-                    // the rejection, silently truncating the stream with no
-                    // retransmit ever requested. Checking the session's own
-                    // clientSeq (not just assuming acceptance from tcpSeq)
-                    // catches that; a bare FIN degenerates to the same check
-                    // (payload empty: finSeq == tcpSeq).
-                    let finSeqActuallyReached = isFIN
-                        && interceptor.clientSeq(for: key) == finSeq
-                    // RST right after our SYN-ACK = the device's TCP stack
-                    // received the SYN-ACK (so checksums passed) but rejected
-                    // it (bad ack number, or no listening socket anymore).
-                    // RST/FIN minutes later = the device's own timer gave up.
-                    self.logger.debug("[\(flowTag, privacy: .private(mask: .hash))] device sent \(isRST ? "RST" : "FIN", privacy: .public) flags=0x\(String(tcpFlags, radix: 16), privacy: .public) seq=\(tcpSeq) ack=\(tcpAck) payload=\(payload.count); closing intercept session")
-                    interceptor.closeSession(for: key, deviceFINSeq: finSeqActuallyReached ? finSeq : nil)
-                } else if isSYN {
-                    // A repeated SYN on a key that already has a session means
-                    // the device never accepted our SYN-ACK and is retrying
-                    // the handshake: the checksum (or something else in the
-                    // synthetic packet) is still being rejected. Previously
-                    // only logged, never retried, so a rejected SYN-ACK left
-                    // the flow permanently wedged even after fixes (checksum,
-                    // MSS) that would have made a retry succeed.
-                    self.logger.debug("[\(flowTag, privacy: .private(mask: .hash))] device RETRANSMITTED SYN (isn=\(tcpSeq)); resending SYN-ACK")
-                    interceptor.resendSYNACK(for: key)
-                } else if !payload.isEmpty {
-                    interceptor.deliver(payload, seq: tcpSeq, for: key)
-                } else {
-                    // Pure ACK. The first one is the handshake's third packet:
-                    // direct proof the SYN-ACK was accepted even if Safari
-                    // never sends a ClientHello. Later ones show how far the
-                    // device has acknowledged our data (compare `ack` against
-                    // the seq in TLSSession's "first write to device" line).
-                    self.logger.debug("[\(flowTag, privacy: .private(mask: .hash))] device pure ACK flags=0x\(String(tcpFlags, radix: 16), privacy: .public) seq=\(tcpSeq) ack=\(tcpAck)")
-                }
+            // An intercepted connection, or what is left of one.
+            if let interceptor = self.tlsInterceptor,
+               interceptor.handle(.init(seq: tcpSeq, ack: tcpAck, window: tcpWindow, flags: tcpFlags, payload: payload), for: key) {
                 return
             }
 
@@ -357,9 +292,7 @@ final class PacketForwarder {
                     // ack (as an RST-closed session correctly does — the
                     // device already got a definitive answer) instead left
                     // the device's kernel retransmitting its FIN for ~15-18s
-                    // before giving up, the exact failure
-                    // `TLSSession.close(deviceFINSeq:)` in
-                    // TLSInterceptor.swift was built to avoid. The
+                    // before giving up. The
                     // underlying relay connection is already cancelled, so
                     // this ack is pure protocol courtesy, not data
                     // delivery — there's nothing left to forward it to.
@@ -506,7 +439,7 @@ final class PacketForwarder {
         logger.debug("[\(srcIP, privacy: .private(mask: .hash)):\(key.srcPort)→\(key.dstIP, privacy: .private(mask: .hash)):443] intercepting SYN isn=\(clientISN) dnsCache=\(self.dnsCache[key.dstIP] ?? "<no DNS seen for this IP>", privacy: .private(mask: .hash))")
         interceptor.openSession(
             key: key, srcIP: srcIP, dstIP: key.dstIP,
-            clientISN: clientISN, flow: flow,
+            clientISN: clientISN, synWindow: UInt16(bytes[ihl+14]) << 8 | UInt16(bytes[ihl+15]), flow: flow,
             events: tlsEvents ?? TLSSessionEvents(decrypted: { _, _, _, _ in }, closed: { _, _, _ in })
         )
         return true
@@ -583,7 +516,7 @@ final class PacketForwarder {
 
     private func sendSYNACK(session: ActiveSession, key: SessionKey, srcIP: String, srcPort: UInt16,
                              seq: UInt32, ack: UInt32) {
-        let packet = buildIPv4TCPPacket(
+        let packet = Self.buildIPv4TCPPacket(
             srcIP: key.dstIP, dstIP: srcIP,
             srcPort: key.dstPort, dstPort: srcPort,
             seq: seq, ack: ack, flags: 0x12, payload: Data(),
@@ -594,12 +527,10 @@ final class PacketForwarder {
     }
 
     /// A control packet (pure ACK, FIN+ACK, or RST) sent using the session's
-    /// live seq/ack state — only valid once `handshakeCompleted`. Mirrors
-    /// the ack packets `TLSSession.receive`/`close` build in
-    /// TLSInterceptor.swift.
+    /// live seq/ack state — only valid once `handshakeCompleted`.
     private func sendControlPacket(session: ActiveSession, key: SessionKey, srcIP: String, srcPort: UInt16,
                                     flags: UInt8) {
-        let packet = buildIPv4TCPPacket(
+        let packet = Self.buildIPv4TCPPacket(
             srcIP: key.dstIP, dstIP: srcIP,
             srcPort: key.dstPort, dstPort: srcPort,
             seq: session.serverSeq, ack: session.clientSeq,
@@ -638,7 +569,7 @@ final class PacketForwarder {
             ack = incomingSeq &+ consumed
             flags = 0x04 | 0x10          // RST + ACK
         }
-        let packet = buildIPv4TCPPacket(
+        let packet = Self.buildIPv4TCPPacket(
             srcIP: key.dstIP, dstIP: srcIP,
             srcPort: key.dstPort, dstPort: srcPort,
             seq: seq, ack: ack, flags: flags, payload: Data()
@@ -648,7 +579,7 @@ final class PacketForwarder {
     }
 
     /// Retransmission/reorder dedup on the device's own sequence numbers,
-    /// mirroring `TLSSession.receive` in TLSInterceptor.swift: a segment
+    /// mirroring `DeviceStream.receive`: a segment
     /// whose `seq` doesn't match the expected `clientSeq` is a retransmit or
     /// a gap and is dropped rather than blindly appended (accepting it would
     /// desync our ack from what the device actually sent). Every call still
@@ -735,12 +666,10 @@ final class PacketForwarder {
         closeTCPSession(session, key: key, srcIP: srcIP, srcPort: srcPort, deviceFINSeq: finSeq)
     }
 
-    /// Single teardown choke point for the plain-relay TCP path, mirroring
-    /// `TLSSession.close(deviceFINSeq:)` in TLSInterceptor.swift: reachable
+    /// Single teardown choke point for the plain-relay TCP path: reachable
     /// from the device's own FIN/RST, the relay connection's natural EOF,
     /// and the relay connection failing before or after the handshake.
-    /// `deviceFINSeq` handles the simultaneous-close case the same way
-    /// TLSSession does — our own close (e.g. the real destination finishing
+    /// `deviceFINSeq` handles the simultaneous-close case: our own close (e.g. the real destination finishing
     /// its response) can land at essentially the same moment the device
     /// sends its own FIN, and that FIN's sequence number still needs to be
     /// acked even though this call's own final packet is unconditional.
@@ -833,7 +762,7 @@ final class PacketForwarder {
         if !segments.isEmpty {
             let advertised = session.upstream.advertise()
             send(segments.map {
-                buildIPv4TCPPacket(
+                Self.buildIPv4TCPPacket(
                     srcIP: key.dstIP, dstIP: session.srcIP,
                     srcPort: key.dstPort, dstPort: session.srcPort,
                     seq: $0.seq, ack: session.clientSeq,
@@ -969,19 +898,18 @@ final class PacketForwarder {
     }
 
     /// `ack`/`flags`/`options` generalize this beyond the original
-    /// data-only, ack-hardcoded-to-0 builder (todo.md item 1): the plain
-    /// relay path now needs the SYN-ACK, pure ACKs, FIN, and RST shapes too,
-    /// same as `TLSSession.buildTCPPacket` in TLSInterceptor.swift.
+    /// data-only, ack-hardcoded-to-0 builder (todo.md item 1): both relay
+    /// paths need the SYN-ACK, pure ACKs, FIN, and RST shapes too.
     /// `options` is padded to a 4-byte boundary and the data-offset nibble
     /// is derived from the resulting header length, so the offset byte is
     /// 0x50 only for the no-options case, not hardcoded.
-    private func buildIPv4TCPPacket(srcIP: String, dstIP: String,
-                                    srcPort: UInt16, dstPort: UInt16,
-                                    seq: UInt32, ack: UInt32 = 0,
-                                    flags: UInt8 = 0x18,
-                                    window: UInt16 = 65_535,
-                                    payload: Data = Data(),
-                                    options: Data = Data()) -> Data {
+    static func buildIPv4TCPPacket(srcIP: String, dstIP: String,
+                                   srcPort: UInt16, dstPort: UInt16,
+                                   seq: UInt32, ack: UInt32 = 0,
+                                   flags: UInt8 = 0x18,
+                                   window: UInt16 = 65_535,
+                                   payload: Data = Data(),
+                                   options: Data = Data()) -> Data {
         var opts = options
         while opts.count % 4 != 0 { opts.append(0x00) }
         precondition(opts.count <= 40, "TCP options exceed the 40-byte maximum")
@@ -1066,7 +994,7 @@ final class PacketForwarder {
                 }
             }
         } else if tlsInterceptor == nil {
-            tlsInterceptor = TLSInterceptor(onPacket: onPacket)
+            tlsInterceptor = TLSInterceptor(budget: sendBudget, onPacket: onPacket)
         }
     }
 
@@ -1098,6 +1026,7 @@ final class PacketForwarder {
     }
 
     private func removeIdleSessions() {
+        tlsInterceptor?.forgetFinishedStreams()
         let cutoff = Date().addingTimeInterval(-60)
         sessions = sessions.filter { _, session in
             // While data is unacknowledged the send timer decides: it gives up after about 40 seconds without an answer.

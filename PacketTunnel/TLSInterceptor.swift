@@ -310,61 +310,17 @@ final class TLSSession {
     let srcIP: String
     let dstIP: String
     let dstPort: UInt16
-    let flow: NEPacketTunnelFlow
     let certCache: LeafCertCache
-    // Every packet-capture instrumentation call in this file previously went
-    // straight to `flow.writePackets`, never through PacketForwarder's
-    // `onPacket`, so none of our synthetic replies (SYN-ACK, ServerHello
-    // flight, ACKs, the teardown FIN) ever appeared in a device pcap, only
-    // the device's own outbound packets. That one-sided capture is what made
-    // the FIN-retransmit-storm investigation impossible to close from a pcap
-    // alone: we could prove what the device sent but never what we actually
-    // sent back. Optional so existing call sites/tests that don't wire it
-    // still compile; nil just means "don't capture," not "don't send."
-    var onPacket: PacketHandler?
-
-    // `serverSeq` is the next sequence number we will send; `clientSeq` is
-    // the next sequence number we expect from the device (i.e. our ack
-    // number). Both are touched from more than one thread (`receive(_:)`
-    // runs on PacketForwarder's queue and `writeToDevice(_:)` on the
-    // proxyToDevice thread), so every read/modify of them, and the
-    // writePackets that consumes the pair, happens under `seqLock`. Holding
-    // the lock across the write also keeps our synthetic packets leaving in
-    // sequence-number order.
-    private var serverSeq: UInt32 = 100_000
-    private var clientSeq: UInt32 = 0
-    private let seqLock = NSLock()
-
-    private var inboundBuffer = Data()
-    private let condition = NSCondition()
-    private var sessionClosed = false
-
-    // Diagnostic for todo.md item 1's checksum spike: the decisive
-    // question is whether the device's kernel ever ACKs sendSYNACK()'s
-    // packet at all. Logged once, not every packet: `receive(_:)` fires on
-    // every inbound chunk, and this session lives across an entire TLS
-    // connection's worth of them.
+    /// The device's side of the connection. The interceptor keeps it after this session closed.
+    let stream: DeviceStream
     private let logger = Logger(subsystem: "com.mDNSShark.PacketTunnel", category: "TLSInterceptor")
-    private var loggedFirstReceive = false
 
-    // Diagnostic scaffolding for the on-device HTTPS-hang investigation
-    // (todo.md item 1). `stage` names the last step runSession reached so
-    // close() can report *where* a session died; every guard in
-    // runSession used to bail via `incrementDropCount(); close(); return`
-    // with no indication of which one fired. `receiveCount` gates the
-    // per-chunk log to the first few inbound chunks (enough to see a
-    // ClientHello and any retransmission of it); `wroteFirstToDevice`
-    // gates the first-reply log. `t0`/`elapsedMs` timestamp each line so
-    // a multi-minute stall can be pinned to one wait.
-    //
-    // `stage` specifically is written from more than one thread once
-    // tlsConn.start(queue: .global()) is called below (its state handler and
-    // receiveFromTLS's callback both run there, concurrently with each
-    // other and with runSession's own thread). Lock-protected so a
-    // diagnostic meant to answer "which stage did we die at" doesn't itself
-    // race.
+    // `stage` names the last step runSession reached, so close() can report where a session died. The receive chains and
+    // state handlers write it from other threads, hence the lock. `t0`/`elapsedMs` timestamp each log line.
     private var _stage = "opened"
     private let stageLock = NSLock()
+    private var _sessionClosed = false
+    private var sessionClosed: Bool { stageLock.lock(); defer { stageLock.unlock() }; return _sessionClosed }
     private var stage: String {
         get { stageLock.lock(); defer { stageLock.unlock() }; return _stage }
         set { stageLock.lock(); defer { stageLock.unlock() }; _stage = newValue }
@@ -379,8 +335,6 @@ final class TLSSession {
         get { stageLock.lock(); defer { stageLock.unlock() }; return _lastBridgeFailure }
         set { stageLock.lock(); defer { stageLock.unlock() }; _lastBridgeFailure = newValue }
     }
-    private var receiveCount = 0
-    private var wroteFirstToDevice = false
     // Set only when the real upstream server has actually sent back
     // application data that we relayed toward the device. Distinct from
     // `stage == "decrypting"`, which flips true the moment the device's
@@ -418,20 +372,8 @@ final class TLSSession {
     private var elapsedMs: Int { Int(Date().timeIntervalSince(t0) * 1000) }
     private lazy var tag = "\(srcIP):\(key.srcPort)→\(dstIP):\(dstPort)"
 
-    // Network.framework + POSIX bridge
-    private var proxyFD: Int32 = -1
-    private var tlsListener: NWListener?
-    private var upstream: NWConnection?
-    // The NWListener-accepted, device-facing connection receiveFromTLS reads
-    // from. close() must cancel this too, same as `upstream`. Without it,
-    // a session that never sees a natural EOF on the device-facing side
-    // (e.g. the device gives up and RSTs instead of the loopback stream
-    // ending) leaves that connection's receive() pending forever: never
-    // cancelled, never erroring, leaking the connection and never reaching
-    // recordBridgeEnd from that side.
-    private var deviceTLSConn: NWConnection?
-
-    var lastActivity = Date()
+    /// Cancels the listener, connections and loopback socket. Each step belongs to a resource made so far.
+    private var releases: [() -> Void] = []
 
     // Set by TLSInterceptor.openSession right after construction. close() was
     // previously only ever removed from TLSInterceptor.sessions by the
@@ -445,129 +387,15 @@ final class TLSSession {
     var onClosed: (() -> Void)?
 
     init(sessionNumber: UInt64, key: SessionKey, srcIP: String, dstIP: String, dstPort: UInt16,
-         clientISN: UInt32, flow: NEPacketTunnelFlow, certCache: LeafCertCache,
-         events: TLSSessionEvents) {
+         stream: DeviceStream, certCache: LeafCertCache, events: TLSSessionEvents) {
         self.sessionNumber = sessionNumber
         self.events    = events
         self.key       = key
         self.srcIP     = srcIP
         self.dstIP     = dstIP
         self.dstPort   = dstPort
-        self.clientSeq = clientISN &+ 1
-        self.flow      = flow
+        self.stream    = stream
         self.certCache = certCache
-    }
-
-    // Single choke point for every synthetic packet this session sends to
-    // the device; see `onPacket`'s doc comment for why this exists.
-    // Recorded before it is sent, so the device's answer can never be recorded first (#23).
-    private func sendToDevice(_ packet: Data) {
-        onPacket?(packet, .inbound, true)
-        flow.writePackets([packet], withProtocols: [NSNumber(value: AF_INET)])
-    }
-
-    // MSS option advertised in our SYN-ACK: kind=2, len=4, value=1460 (0x05B4)
-    // big-endian. Without it the device's kernel falls back to
-    // tcp_mssdflt (512), which the pcap showed as a 1512-byte ClientHello
-    // arriving in three 512-byte segments. 1460 is the standard Ethernet
-    // value; the tunnel MTU is at least that, and the bytes never touch a
-    // real wire anyway; they go straight into inboundBuffer.
-    private static let advertisedMSS = 1460
-    private static let mssOption: Data = Data([0x02, 0x04, 0x05, 0xB4])
-
-    // The ISN used for the SYN-ACK, fixed on the first call. A retransmitted
-    // SYN-ACK (PacketForwarder.resendSYNACK, when the device retries its SYN
-    // because the first one was rejected) must reuse this exact value:
-    // sending a different seq on retry is itself a protocol violation the
-    // device's kernel would reject, not something a retry should fix.
-    private var synAckSeq: UInt32?
-
-    func sendSYNACK() {
-        seqLock.lock(); defer { seqLock.unlock() }
-        let seq: UInt32
-        if let synAckSeq {
-            seq = synAckSeq
-        } else {
-            seq = serverSeq
-            synAckSeq = serverSeq
-            serverSeq &+= 1     // SYN consumes one sequence number
-        }
-        let packet = buildTCPPacket(
-            srcIP: dstIP, dstIP: srcIP,
-            srcPort: dstPort, dstPort: key.srcPort,
-            seq: seq, ack: clientSeq,
-            flags: 0x12, payload: Data(),
-            options: Self.mssOption
-        )
-        logger.debug("sendSYNACK to \(self.srcIP, privacy: .private(mask: .hash)):\(self.key.srcPort) for \(self.dstIP, privacy: .private(mask: .hash)):\(self.dstPort) seq=\(seq) ack=\(self.clientSeq) mss=1460")
-        sendToDevice(packet)
-    }
-
-    /// `seq` is the TCP sequence number PacketForwarder read from the
-    /// device's packet header. A segment whose `seq` doesn't match
-    /// `clientSeq` (a retransmit, or reordering) is dropped rather than
-    /// blindly appended: accepting it would advance `clientSeq` past bytes
-    /// the device never actually sent, making our next ack invalid on the
-    /// device's side: its kernel would treat that as unacceptable (RFC
-    /// 9293 §3.10.7.4) and silently drop everything we send afterward,
-    /// including the ServerHello flight, wedging the connection instead of
-    /// just delaying it. Every call still acks: an in-window segment gets
-    /// its bytes acked, an out-of-window one gets a duplicate ack of the
-    /// unchanged `clientSeq`, telling the device what to (re)send.
-    func receive(_ data: Data, seq: UInt32) {
-        guard !data.isEmpty else { return }
-
-        seqLock.lock()
-        let expected = clientSeq
-        let inWindow = seq == expected
-        if inWindow {
-            clientSeq = clientSeq &+ UInt32(truncatingIfNeeded: data.count)
-        }
-        let ackPacket = buildTCPPacket(
-            srcIP: dstIP, dstIP: srcIP,
-            srcPort: dstPort, dstPort: key.srcPort,
-            seq: serverSeq, ack: clientSeq,
-            flags: 0x10, payload: Data()
-        )
-        if receiveCount < 6 || !inWindow {
-            // Distinguish the two DROP cases: seq behind expected is a
-            // retransmit (the device didn't see our ack); seq ahead of
-            // expected is a gap on OUR synthetic path (we lost a segment
-            // somewhere before this call, e.g. a race in PacketForwarder's
-            // queue.async). They point at different places to look.
-            let label: String
-            if inWindow {
-                label = "ACK"
-            } else {
-                let delta = Int32(bitPattern: expected &- seq)
-                label = delta > 0 ? "DROP (retransmit, \(delta) bytes behind)" : "DROP (gap, \(-delta) bytes ahead)"
-            }
-            logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms \(label, privacy: .public) seq=\(seq) expected=\(expected) len=\(data.count) → ack=\(self.clientSeq)")
-        }
-        sendToDevice(ackPacket)
-        seqLock.unlock()
-
-        guard inWindow else { return }
-
-        condition.lock()
-        inboundBuffer.append(data)
-        let buffered = inboundBuffer.count
-        lastActivity = Date()
-        condition.signal()
-        condition.unlock()
-
-        // First real bytes back from the device is the proof the SYN-ACK
-        // was accepted and the kernel completed its handshake; if the
-        // checksum fix didn't work, this never fires for this session.
-        if !loggedFirstReceive {
-            loggedFirstReceive = true
-            logger.debug("first device bytes received for \(self.srcIP, privacy: .private(mask: .hash)):\(self.key.srcPort) → \(self.dstIP, privacy: .private(mask: .hash)):\(self.dstPort) (\(data.count) bytes): handshake completed")
-        }
-        receiveCount += 1
-        if receiveCount <= 6 {
-            let head = data.prefix(6).map { String(format: "%02x", $0) }.joined(separator: " ")
-            logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms device chunk #\(self.receiveCount): \(data.count) bytes head=\(head, privacy: .public) buffered=\(buffered) stage=\(self.stage, privacy: .public)")
-        }
     }
 
     // Records *why* a session was dropped, not just that one was. The
@@ -578,6 +406,8 @@ final class TLSSession {
     // visible from the app itself.
     // `isFailure` is false for a drop that is counted here but is not why the connection ended.
     private func dropSession(_ reason: String, isFailure: Bool = true) {
+        // The device hung up first, so what fails afterwards is not a drop.
+        guard !sessionClosed else { return }
         if isFailure { setCloseReason(.failed(reason)) }
         SharedSettings.tlsInterceptorLastError = reason
         SharedSettings.incrementDropCount()
@@ -616,141 +446,39 @@ final class TLSSession {
                     isFailure: error != nil || stage != "bridged")
     }
 
-    /// `deviceFINSeq`: when the device itself initiated the close (a FIN
-    /// arrived), this is that FIN's own sequence number. A FIN consumes one
-    /// sequence number same as real data, but the FIN packet carries no
-    /// payload and never goes through `receive(_:seq:)`, so `clientSeq` was
-    /// never advanced past it. Replying with the stale `clientSeq` acks one
-    /// byte short of the device's FIN, which its kernel doesn't recognize as
-    /// acknowledging that FIN at all. Confirmed on-device: the device
-    /// re-sent the same FIN 12+ times over ~18s (growing backoff) before
-    /// finally giving up with an RST, even though our reply otherwise
-    /// arrived fine. Passing the FIN's own seq here lets close() ack
-    /// `deviceFINSeq + 1`, the value the device is actually waiting for.
-    func close(deviceFINSeq: UInt32? = nil) {
-        condition.lock()
-        let alreadyClosed = sessionClosed
-        sessionClosed = true
-        condition.signal()
-        condition.unlock()
-
-        // Handled before the `alreadyClosed` guard, and sent even when this
-        // call turns out to be a no-op below: a *simultaneous* close is a
-        // real, common case here, not an edge case: the upstream server
-        // finishing its response triggers our own close() (deviceFINSeq nil)
-        // at essentially the same moment the device, having gotten what it
-        // wanted, sends its own FIN. Confirmed on-device: our FIN (sent first,
-        // acking only what we'd received *before* the device's FIN) and the
-        // device's FIN crossed on the wire seconds apart. Once alreadyClosed
-        // is true, nothing below this block runs again, so if the seq bump
-        // and the ack it requires stayed gated behind that guard (as they
-        // did before), the device's FIN would never get acked at all,
-        // reproducing the exact retransmit-storm-then-RST failure this
-        // parameter exists to prevent, just for the simultaneous-close case
-        // instead of the plain device-closes-first one.
-        if let deviceFINSeq {
-            seqLock.lock()
-            let bumped = max(clientSeq, deviceFINSeq &+ 1)
-            let advanced = bumped != clientSeq
-            clientSeq = bumped
-            let ackPacket = advanced ? buildTCPPacket(
-                srcIP: dstIP, dstIP: srcIP,
-                srcPort: dstPort, dstPort: key.srcPort,
-                seq: serverSeq, ack: clientSeq,
-                flags: 0x10, payload: Data()
-            ) : nil
-            seqLock.unlock()
-            if let ackPacket { sendToDevice(ackPacket) }
-        }
-
+    /// Every way a session ends comes through here. The stream sends what it still holds, then its FIN.
+    func close() {
+        stageLock.lock()
+        let alreadyClosed = _sessionClosed
+        _sessionClosed = true
+        let releases = self.releases
+        self.releases = []
+        stageLock.unlock()
         guard !alreadyClosed else { return }
+
         onClosed?()
         events.closed(sessionNumber, meta, closeReason)
+        logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms close() at stage=\(self.stage, privacy: .public)")
+        stream.close()
 
-        logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms close() at stage=\(self.stage, privacy: .public) chunksReceived=\(self.receiveCount) wroteToDevice=\(self.wroteFirstToDevice)")
-
-        // Tell the device we're done. Previously sent nothing here; on
-        // device, that showed up as Safari's own ~30s connect timeout
-        // firing, then the device retransmitting an unacknowledged FIN
-        // with growing backoff forever, since nothing ever answered it.
-        // Not a full RFC close handshake (no FIN_WAIT/LAST_ACK tracking;
-        // this session is being torn down regardless), just enough for the
-        // device's kernel to see a FIN from us and stop waiting.
-        seqLock.lock()
-        let finPacket = buildTCPPacket(
-            srcIP: dstIP, dstIP: srcIP,
-            srcPort: dstPort, dstPort: key.srcPort,
-            seq: serverSeq, ack: clientSeq,
-            flags: 0x11, payload: Data()
-        )
-        seqLock.unlock()
-        sendToDevice(finPacket)
-
-        let fd = proxyFD
-        if fd != -1 {
-            shutdown(fd, SHUT_RDWR)
-            Darwin.close(fd)
-        }
-        tlsListener?.cancel()
-        upstream?.cancel()
-        deviceTLSConn?.cancel()
+        releases.forEach { $0() }
     }
 
-    /// Snapshot of the sequence number this session next expects from the
-    /// device, i.e. how far its inbound stream has actually been accepted
-    /// so far. Lets a caller (PacketForwarder's FIN handling) tell a
-    /// genuinely-accepted FIN apart from one whose coalesced payload was
-    /// rejected as out-of-window, without duplicating receive(_:seq:)'s own
-    /// in-window bookkeeping.
-    func currentClientSeq() -> UInt32 {
-        seqLock.lock(); defer { seqLock.unlock() }
-        return clientSeq
+    /// Has close() run `release`. When the session closed meanwhile it runs at once and the answer is false.
+    private func releaseOnClose(_ release: @escaping () -> Void) -> Bool {
+        stageLock.lock()
+        let isOpen = !_sessionClosed
+        if isOpen { releases.append(release) }
+        stageLock.unlock()
+        if !isOpen { release() }
+        return isOpen
     }
 
-    func writeToDevice(_ data: Data) {
-        // proxyToDevice's recv loop only checks sessionClosed at the top of
-        // its while loop. A Darwin.recv() already in flight when close()
-        // sends the synthetic FIN would otherwise still deliver its bytes
-        // here afterward, so the device sees real payload after (or
-        // interleaved with) the FIN. A real TCP stack treats that as a
-        // protocol violation and answers with RST, the same failure this
-        // FIN was added to eliminate.
-        guard !sessionClosed else { return }
-        seqLock.lock(); defer { seqLock.unlock() }
-
-        // Split into MSS-sized segments instead of one packet holding the
-        // whole payload. A real response easily runs past 1460 bytes (an
-        // 11KB duckduckgo results page, confirmed on-device), and a single
-        // oversized synthetic segment silently violates both the MSS we
-        // advertised in our own SYN-ACK and the tunnel's 1500-byte MTU: the
-        // device's kernel just never acks it, which looked identical to "no
-        // response ever arrived" until packet capture covered our own
-        // outbound packets and made the oversized segment visible at all.
-        var offset = data.startIndex
-        var first = true
-        while offset < data.endIndex {
-            let end = data.index(offset, offsetBy: Self.advertisedMSS, limitedBy: data.endIndex) ?? data.endIndex
-            let chunk = data[offset..<end]
-            let packet = buildTCPPacket(
-                srcIP: dstIP, dstIP: srcIP,
-                srcPort: dstPort, dstPort: key.srcPort,
-                seq: serverSeq, ack: clientSeq,
-                flags: 0x18, payload: Data(chunk)
-            )
-            // First reply is the TLS server's ServerHello flight heading back
-            // to the device. Its seq/ack pair is what to compare against the
-            // ack numbers in the device's pure-ACK packets (logged by
-            // PacketForwarder): if the device acks past this seq, it
-            // accepted the data; if it keeps acking the SYN-ACK's seq, it
-            // never saw it.
-            if first, !wroteFirstToDevice {
-                wroteFirstToDevice = true
-                logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms first write to device: \(data.count) bytes seq=\(self.serverSeq) ack=\(self.clientSeq)")
-            }
-            first = false
-            serverSeq = serverSeq &+ UInt32(truncatingIfNeeded: chunk.count)
-            sendToDevice(packet)
-            offset = end
+    /// Closes once nothing is on its way to the device any more: the loopback connection can still hold bytes that a slow reader has not made room for.
+    private func closeWhenIdle(for seconds: TimeInterval) {
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { [weak self] in
+            guard let self, !self.sessionClosed else { return }
+            if self.stream.isIdle(for: seconds) { self.close() } else { self.closeWhenIdle(for: seconds) }
         }
     }
 
@@ -761,15 +489,9 @@ final class TLSSession {
     // MARK: - Session runner
 
     private func runSession() {
-        // Wait for ClientHello bytes to parse SNI
-        condition.lock()
-        let deadline = Date().addingTimeInterval(10)
-        while inboundBuffer.count < 6 && !sessionClosed {
-            if !condition.wait(until: deadline) { break }
-        }
-        let snapshot = inboundBuffer          // keep bytes in buffer for deviceToProxy
-        let closedDuringWait = sessionClosed
-        condition.unlock()
+        // Left in place for deviceToProxy.
+        let snapshot = stream.peekInbound(atLeast: 6, timeout: 10)
+        guard !sessionClosed else { return }
 
         let parsedSNI = parseSNI(from: snapshot)
         let sni = parsedSNI ?? dstIP
@@ -779,7 +501,7 @@ final class TLSSession {
         // ClientHello). Note the session still proceeds with sni=dstIP, so a
         // cert gets minted for a bare IP and the upstream connect still runs.
         stage = "clientHelloWait"
-        logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms ClientHello wait done: \(snapshot.count) bytes buffered, sni=\(parsedSNI ?? "<none, using dstIP>", privacy: .private(mask: .hash)), closedDuringWait=\(closedDuringWait)")
+        logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms ClientHello wait done: \(snapshot.count) bytes buffered, sni=\(parsedSNI ?? "<none, using dstIP>", privacy: .private(mask: .hash))")
 
         let lowerHost = sni.lowercased()
         if SharedSettings.tlsBypassList.contains(where: {
@@ -802,6 +524,7 @@ final class TLSSession {
             close(); return
         }
         logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms leaf identity ready for \(sni, privacy: .private(mask: .hash))")
+        guard !sessionClosed else { return }
 
         // Build NWListener with the per-domain leaf identity
         let tlsOpts = NWProtocolTLS.Options()
@@ -846,16 +569,16 @@ final class TLSSession {
             dropSession("NWListener init threw: \(error.localizedDescription)")
             close(); return
         }
-        tlsListener = lst
+        guard releaseOnClose({ lst.cancel() }) else { return }
 
         // Wait for listener to be ready and capture the ephemeral port
         stage = "listenerReadyWait"
         let listenerSem = DispatchSemaphore(value: 0)
         var listenerPort: UInt16 = 0
-        lst.stateUpdateHandler = { [weak self] state in
+        lst.stateUpdateHandler = { [weak self, weak lst] state in
             switch state {
             case .ready:
-                listenerPort = lst.port?.rawValue ?? 0
+                listenerPort = lst?.port?.rawValue ?? 0
                 self?.logger.debug("[\(self?.tag ?? "?", privacy: .private(mask: .hash))] +\(self?.elapsedMs ?? -1)ms NWListener ready on 127.0.0.1:\(listenerPort)")
                 listenerSem.signal()
             case .failed(let err):
@@ -874,9 +597,9 @@ final class TLSSession {
         // Capture the first accepted NWConnection (our POSIX-bridge connection)
         let acceptSem = DispatchSemaphore(value: 0)
         var acceptedConn: NWConnection?
-        lst.newConnectionHandler = { conn in
-            acceptedConn = conn
-            lst.cancel()       // one connection is all we need
+        lst.newConnectionHandler = { [weak self, weak lst] conn in
+            lst?.cancel()       // one connection is all we need
+            if self?.releaseOnClose({ conn.cancel() }) == true { acceptedConn = conn } else { conn.cancel() }
             acceptSem.signal()
         }
 
@@ -959,7 +682,13 @@ final class TLSSession {
             dropSession("connect(127.0.0.1:\(listenerPort)) failed errno=\(connectErrno) (\(desc))")
             close(); return
         }
-        proxyFD = fd
+        // The number may be reused as soon as it is closed, so that waits for this thread, both bridge threads and close().
+        let fdUsers = DispatchGroup()
+        fdUsers.enter()
+        defer { fdUsers.leave() }
+        fdUsers.notify(queue: .global()) { Darwin.close(fd) }
+        fdUsers.enter()
+        guard releaseOnClose({ shutdown(fd, SHUT_RDWR); fdUsers.leave() }) else { return }
 
         // Wait for NWListener to accept our POSIX connection. Pure loopback,
         // so this should be near-instant; bounded anyway for the same
@@ -976,7 +705,6 @@ final class TLSSession {
             dropSession("No accepted loopback connection (accepted=\(acceptedConn != nil))")
             close(); return
         }
-        deviceTLSConn = tlsConn
         logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms loopback bridge accepted")
 
         // Connect to the real upstream TLS server.
@@ -1029,7 +757,7 @@ final class TLSSession {
             port: NWEndpoint.Port(rawValue: dstPort)!,
             using: NWParameters(tls: upstreamTLS, tcp: NWProtocolTCP.Options())
         )
-        upstream = upstreamConn
+        guard releaseOnClose({ upstreamConn.cancel() }) else { return }
         let upstreamSem = DispatchSemaphore(value: 0)
         // Last state seen before any `.cancelled`, for the timeout diagnostic
         // below. Network.framework only ever reports `.cancelled` for a
@@ -1070,6 +798,7 @@ final class TLSSession {
                 self?.logger.debug("[\(self?.tag ?? "?", privacy: .private(mask: .hash))] +\(self?.elapsedMs ?? -1)ms upstream TLS to \(self?.dstIP ?? "?", privacy: .private(mask: .hash)) waiting (thread stays blocked): \(String(describing: err), privacy: .public)")
             case .cancelled:
                 self?.logger.debug("[\(self?.tag ?? "?", privacy: .private(mask: .hash))] upstream cancelled")
+                upstreamSem.signal()
             default: break
             }
         }
@@ -1118,14 +847,15 @@ final class TLSSession {
             }
         }
         tlsConn.start(queue: .global())
-        condition.lock(); let queuedForTLS = inboundBuffer.count; condition.unlock()
-        logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms bridge threads starting; \(queuedForTLS) device bytes queued for the TLS server")
+        logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms bridge threads starting")
 
-        // Thread A: drain inboundBuffer → POSIX fd (device bytes → NWListener TLS input)
-        Thread.detachNewThread { self.deviceToProxy(fd: fd) }
+        // Thread A: drain the stream → POSIX fd (device bytes → NWListener TLS input)
+        fdUsers.enter()
+        Thread.detachNewThread { self.deviceToProxy(fd: fd); fdUsers.leave() }
 
         // Thread B: POSIX fd recv → IP packets to device (NWListener TLS output → device)
-        Thread.detachNewThread { self.proxyToDevice(fd: fd) }
+        fdUsers.enter()
+        Thread.detachNewThread { self.proxyToDevice(fd: fd); fdUsers.leave() }
 
         // Async receive chains (independent directions, both started before returning)
         receiveFromTLS(tlsConn: tlsConn, sni: sni, upstream: upstreamConn)
@@ -1142,11 +872,11 @@ final class TLSSession {
         guard let port = NWEndpoint.Port(rawValue: dstPort) else { close(); return }
         let conn = NWConnection(host: NWEndpoint.Host(dstIP), port: port,
                                 using: NWParameters(tls: nil, tcp: NWProtocolTCP.Options()))
-        upstream = conn
+        guard releaseOnClose({ conn.cancel() }) else { return }
         let readySem = DispatchSemaphore(value: 0)
         conn.stateUpdateHandler = { [weak self] state in
             switch state {
-            case .ready, .failed: readySem.signal()
+            case .ready, .failed, .cancelled: readySem.signal()
             case .waiting(let err):
                 self?.logger.debug("[\(self?.tag ?? "?", privacy: .private(mask: .hash))] passthrough upstream waiting: \(String(describing: err), privacy: .public)")
             default: break
@@ -1171,18 +901,10 @@ final class TLSSession {
     // Device bytes → upstream, unmodified.
     private func devicePassthroughLoop(to conn: NWConnection) {
         while !sessionClosed {
-            condition.lock()
-            let deadline = Date().addingTimeInterval(30)
-            while inboundBuffer.isEmpty && !sessionClosed {
-                if !condition.wait(until: deadline) { break }
-            }
-            let chunk = inboundBuffer
-            inboundBuffer.removeAll(keepingCapacity: true)
-            condition.unlock()
-
-            guard !chunk.isEmpty, !sessionClosed else { continue }
+            guard let chunk = stream.takeInbound(timeout: 30) else { continue }
             autoreleasepool {
                 conn.send(content: chunk, completion: .contentProcessed { [weak self] err in
+                    self?.stream.finishedInbound(chunk.count)
                     if err != nil { self?.close() }
                 })
             }
@@ -1193,12 +915,13 @@ final class TLSSession {
     private func passthroughReceive(from conn: NWConnection) {
         conn.receive(minimumIncompleteLength: 1, maximumLength: 65535) { [weak self] data, _, isDone, error in
             guard let self else { return }
-            if let data, !data.isEmpty { autoreleasepool { self.writeToDevice(data) } }
-            if isDone || error != nil || self.sessionClosed {
-                self.close()
-            } else {
-                self.passthroughReceive(from: conn)
+            let readsOn = !isDone && error == nil && !self.sessionClosed
+            autoreleasepool {
+                self.stream.write(data ?? Data()) { [weak self] in
+                    if readsOn { self?.passthroughReceive(from: conn) }
+                }
             }
+            if !readsOn { self.close() }
         }
     }
 
@@ -1207,16 +930,7 @@ final class TLSSession {
     // Device bytes → POSIX fd (feeds the NWListener TLS state machine)
     private func deviceToProxy(fd: Int32) {
         while !sessionClosed {
-            condition.lock()
-            let deadline = Date().addingTimeInterval(30)
-            while inboundBuffer.isEmpty && !sessionClosed {
-                if !condition.wait(until: deadline) { break }
-            }
-            let chunk = inboundBuffer
-            inboundBuffer.removeAll(keepingCapacity: true)
-            condition.unlock()
-
-            guard !chunk.isEmpty, !sessionClosed else { continue }
+            guard let chunk = stream.takeInbound(timeout: 30) else { continue }
             chunk.withUnsafeBytes { ptr in
                 guard let base = ptr.baseAddress else { return }
                 var offset = 0
@@ -1227,6 +941,8 @@ final class TLSSession {
                     offset += n
                 }
             }
+            // This may write a packet; see proxyToDevice for the pool.
+            autoreleasepool { stream.finishedInbound(chunk.count) }
         }
     }
 
@@ -1237,9 +953,9 @@ final class TLSSession {
             let n = Darwin.recv(fd, &buf, buf.count, 0)
             if n <= 0 { break }
             // Without a pool this thread keeps every packet it wrote until the connection ends, and iOS ends the tunnel at about 50 MB.
-            autoreleasepool { writeToDevice(Data(buf.prefix(n))) }
+            autoreleasepool { stream.write(Data(buf.prefix(n))) }
         }
-        // Loopback EOF during a drain means every response byte and the close_notify already went through writeToDevice.
+        // Loopback EOF during a drain means every response byte and the close_notify already went into the stream.
         if drainingToDevice { close() }
     }
 
@@ -1248,7 +964,7 @@ final class TLSSession {
         tlsConn.receive(minimumIncompleteLength: 1, maximumLength: 65535) { [weak self] data, _, isDone, error in
             guard let self else { return }
             // The next read waits until this chunk was taken, so a fast sender cannot fill the tunnel's memory.
-            let readsOn = !isDone && !self.sessionClosed
+            let readsOn = !isDone && error == nil && !self.sessionClosed
             if let data, !data.isEmpty {
                 if self.stage != "decrypting" {
                     self.stage = "decrypting"
@@ -1281,7 +997,7 @@ final class TLSSession {
         upstream.receive(minimumIncompleteLength: 1, maximumLength: 65535) { [weak self] data, _, isDone, error in
             guard let self else { return }
             // The next read waits until this chunk was taken, so a fast sender cannot fill the tunnel's memory.
-            let readsOn = !isDone && !self.sessionClosed
+            let readsOn = !isDone && error == nil && !self.sessionClosed
             if let data, !data.isEmpty {
                 if !self.upstreamRespondedWithData {
                     self.upstreamRespondedWithData = true
@@ -1309,77 +1025,15 @@ final class TLSSession {
                     tlsConn.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { [weak self] sendError in
                         if sendError != nil { self?.close() } else { tlsConn.cancel() }
                     })
-                    DispatchQueue.global().asyncAfter(deadline: .now() + 5) { [weak self] in
-                        guard let self, !self.sessionClosed else { return }
-                        self.logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms drain to device not finished within 5s, closing")
-                        self.close()
-                    }
+                    self.closeWhenIdle(for: 5)
+                } else if self.upstreamRespondedWithData && !self.sessionClosed {
+                    // The server's last bytes came before its error, so the device gets them first. No close_notify: the reply may be cut short.
+                    self.closeWhenIdle(for: 0.5)
                 } else {
                     self.close()
                 }
             }
         }
-    }
-
-    // MARK: - Packet builder
-
-    // Spike (todo.md item 1): checksums were previously left as 0x0000 on
-    // every synthetic packet this class sends. That's only valid for UDP's
-    // own checksum field under IPv4; the IPv4 header checksum and the TCP
-    // checksum are both verified by the receiving device's kernel (utun
-    // sets no checksum-offload flags), so a zero checksum here is
-    // indistinguishable from a corrupt packet and gets silently dropped.
-    // If that's the actual blocker, no synthetic packet from this class,
-    // including sendSYNACK(), has ever been accepted by the device.
-    //
-    // `options` is raw TCP option bytes appended after the fixed 20-byte
-    // header (e.g. the MSS option in the SYN-ACK). It is padded with EOL
-    // (0x00) to a 4-byte boundary and the data-offset nibble is derived
-    // from the resulting header length, so the offset byte is 0x50 only for
-    // the no-options case, not hardcoded.
-    private func buildTCPPacket(srcIP: String, dstIP: String,
-                                 srcPort: UInt16, dstPort: UInt16,
-                                 seq: UInt32, ack: UInt32,
-                                 flags: UInt8, payload: Data,
-                                 options: Data = Data()) -> Data {
-        var opts = options
-        while opts.count % 4 != 0 { opts.append(0x00) }
-        precondition(opts.count <= 40, "TCP options exceed the 40-byte maximum")
-        let tcpHeaderLen = 20 + opts.count                     // multiple of 4, 20...60
-        let dataOffsetByte = UInt8(tcpHeaderLen / 4) << 4      // upper nibble = header words
-
-        let tcpLen   = UInt16(tcpHeaderLen + payload.count)
-        let totalLen = UInt16(20 + tcpLen)
-        var p = Data(capacity: Int(totalLen))
-        p.append(0x45); p.append(0x00)
-        p.appendBE16(totalLen)
-        p.appendBE16(0x0000)
-        p.appendBE16(0x4000)
-        p.append(64); p.append(6); p.appendBE16(0x0000)   // IP header checksum patched below
-        p.append(ipOctets: srcIP)
-        p.append(ipOctets: dstIP)
-        p.appendBE16(srcPort); p.appendBE16(dstPort)
-        p.appendBE32(seq); p.appendBE32(ack)
-        p.append(dataOffsetByte)
-        p.append(flags)
-        p.appendBE16(65535); p.appendBE16(0x0000); p.appendBE16(0x0000)  // TCP checksum patched below
-        p.append(opts)
-        p.append(payload)
-
-        var bytes = [UInt8](p)
-        let ipChecksum = PacketChecksum.internetChecksum(bytes[0..<20])
-        bytes[10] = UInt8(ipChecksum >> 8); bytes[11] = UInt8(ipChecksum & 0xFF)
-
-        // TCP checksum covers the pseudo-header plus the whole segment
-        // (header, options, payload). The checksum field itself is at a
-        // fixed offset (IP 20 + TCP 16 = 36) regardless of options.
-        var pseudoHeader = PacketChecksum.ipv4Bytes(srcIP) + PacketChecksum.ipv4Bytes(dstIP)
-        pseudoHeader += [0x00, 6]
-        pseudoHeader += [UInt8(tcpLen >> 8), UInt8(tcpLen & 0xFF)]
-        let tcpChecksum = PacketChecksum.internetChecksum(pseudoHeader + bytes[20...])
-        bytes[36] = UInt8(tcpChecksum >> 8); bytes[37] = UInt8(tcpChecksum & 0xFF)
-
-        return Data(bytes)
     }
 }
 
@@ -1401,77 +1055,94 @@ final class TLSInterceptor {
     }
 
     private var sessions: [SessionKey: TLSSession] = [:]
+    /// Outlives the session of the same key until the device is done or a new connection takes the key.
+    private var streams: [SessionKey: DeviceStream] = [:]
+    private let budget: SendBudget
+    private let timerQueue = DispatchQueue(label: "com.mDNSShark.tls-send", autoreleaseFrequency: .workItem)
     private let lock = NSLock()
     let certCache = LeafCertCache()
-    // Forwarded to every TLSSession so its synthetic replies reach the same
-    // pcap capture as the plain-relay path's; see TLSSession.onPacket.
-    private let onPacket: PacketHandler?
+    private let onPacket: PacketHandler
     // Static because PacketForwarder replaces the interceptor when the plan lapses and returns within one capture.
     private static let lastSessionNumber = OSAllocatedUnfairLock<UInt64>(initialState: 0)
 
-    init(onPacket: PacketHandler? = nil) {
+    init(budget: SendBudget, onPacket: @escaping PacketHandler) {
+        self.budget = budget
         self.onPacket = onPacket
     }
 
     func openSession(key: SessionKey, srcIP: String, dstIP: String,
-                     clientISN: UInt32, flow: NEPacketTunnelFlow,
+                     clientISN: UInt32, synWindow: UInt16, flow: NEPacketTunnelFlow,
                      events: TLSSessionEvents) {
         let number = Self.lastSessionNumber.withLock { $0 += 1; return $0 }
+        let onPacket = self.onPacket
+        let stream = DeviceStream(clientISN: clientISN, synWindow: synWindow, mss: PacketForwarder.advertisedMSS,
+                                  budget: budget, queue: timerQueue) { packets in
+            let built = packets.map {
+                PacketForwarder.buildIPv4TCPPacket(
+                    srcIP: dstIP, dstIP: srcIP, srcPort: key.dstPort, dstPort: key.srcPort,
+                    seq: $0.seq, ack: $0.ack, flags: $0.flags, window: $0.window, payload: $0.payload,
+                    options: $0.flags == 0x12 ? PacketForwarder.mssOption : Data()
+                )
+            }
+            // Recorded before they are sent, so the device's answer can never be recorded first (#23).
+            for packet in built { onPacket(packet, .inbound, true) }
+            // A refused write is repaired by retransmission.
+            flow.writePackets(built, withProtocols: built.map { _ in NSNumber(value: AF_INET) })
+        }
         let session = TLSSession(
             sessionNumber: number, key: key, srcIP: srcIP, dstIP: dstIP, dstPort: key.dstPort,
-            clientISN: clientISN, flow: flow, certCache: certCache, events: events
+            stream: stream, certCache: certCache, events: events
         )
-        session.onPacket = onPacket
-        session.onClosed = { [weak self] in
-            guard let self else { return }
-            self.lock.lock()
-            // Only remove if this session is still the one registered for the
-            // key: closeSession(for:) may have already removed (and
-            // replaced) it, e.g. a device FIN arriving right as this session
-            // was independently timing out.
-            if self.sessions[key] === session { self.sessions.removeValue(forKey: key) }
-            self.lock.unlock()
+        session.onClosed = { [weak self, weak session] in
+            guard let self, let session else { return }
+            self.lock.withLock {
+                // The key may already belong to a newer connection.
+                if self.sessions[key] === session { self.sessions[key] = nil }
+            }
         }
-        lock.lock(); sessions[key] = session; lock.unlock()
-        session.sendSYNACK()
+        stream.onLost = { [weak self, weak session, weak stream] in
+            session?.setCloseReason(.failed("The device stopped answering"))
+            session?.close()
+            guard let self, let stream else { return }
+            self.forget(stream, key: key)
+        }
+        lock.withLock {
+            sessions[key] = session
+            streams[key] = stream
+        }
+        stream.sendSYNACK()
         session.start()
     }
 
-    func hasSession(for key: SessionKey) -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        return sessions[key] != nil
+    /// Takes a segment from the device. False when no intercepted connection owns `key`, or when this SYN starts a new one.
+    func handle(_ segment: DeviceStream.Segment, for key: SessionKey) -> Bool {
+        let (stream, session) = lock.withLock { (streams[key], sessions[key]) }
+        guard let stream else { return false }
+        let outcome = stream.receive(segment)
+        guard outcome != .handled else { return true }
+        session?.setCloseReason(.deviceClosed)
+        session?.close()
+        guard outcome == .replaced else { return true }
+        forget(stream, key: key)
+        return false
     }
 
-    // Called when PacketForwarder sees the device retransmit its SYN on a
-    // key that already has a session: the original sendSYNACK() was never
-    // accepted, so retry it rather than leaving the flow wedged.
-    func resendSYNACK(for key: SessionKey) {
-        lock.lock(); let s = sessions[key]; lock.unlock()
-        s?.sendSYNACK()
+    /// Called every minute. A finished stream stays that long to answer the device's own FIN.
+    func forgetFinishedStreams() {
+        lock.withLock { streams = streams.filter { !$0.value.isForgettable(after: 60) } }
     }
 
-    func deliver(_ data: Data, seq: UInt32, for key: SessionKey) {
-        lock.lock(); let s = sessions[key]; lock.unlock()
-        s?.receive(data, seq: seq)
-    }
-
-    /// The session's current expected-next-from-device sequence number, or
-    /// nil if there's no session for `key`. Call before closeSession(for:)
-    /// removes the session, not after.
-    func clientSeq(for key: SessionKey) -> UInt32? {
-        lock.lock(); let s = sessions[key]; lock.unlock()
-        return s?.currentClientSeq()
-    }
-
-    func closeSession(for key: SessionKey, deviceFINSeq: UInt32? = nil) {
-        lock.lock(); let s = sessions.removeValue(forKey: key); lock.unlock()
-        s?.setCloseReason(.deviceClosed)
-        s?.close(deviceFINSeq: deviceFINSeq)
+    private func forget(_ stream: DeviceStream, key: SessionKey) {
+        lock.withLock { if streams[key] === stream { streams[key] = nil } }
     }
 
     func stop() {
-        lock.lock(); let all = Array(sessions.values); sessions.removeAll(); lock.unlock()
-        all.forEach { $0.setCloseReason(.tunnelStopped); $0.close() }
+        let (open, all) = lock.withLock {
+            defer { sessions.removeAll(); streams.removeAll() }
+            return (Array(sessions.values), Array(streams.values))
+        }
+        open.forEach { $0.setCloseReason(.tunnelStopped); $0.close() }
+        all.forEach { $0.abort() }
         certCache.purge()
     }
 }
