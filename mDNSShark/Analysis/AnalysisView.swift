@@ -5,67 +5,34 @@ struct AnalysisView: View {
     @EnvironmentObject var analysisVM: AnalysisViewModel
 
     var body: some View {
-        NavigationView {
-            ScrollView {
-                VStack(spacing: 16) {
-                    HStack(alignment: .top, spacing: 12) {
-                        CardView {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("Network Traffic").font(.headline)
-                                Divider()
-                                trafficRow("Inbound",  analysisVM.inboundBytes,  AppColors.secure)
-                                trafficRow("Outbound", analysisVM.outboundBytes, AppColors.info)
-                                HStack {
-                                    Text("Total Packets").font(.subheadline).foregroundColor(.secondary)
-                                    Spacer()
-                                    Text("\(analysisVM.totalPackets)").font(.subheadline.weight(.semibold))
-                                }
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-
-                        CardView {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("Protocol Distribution").font(.headline)
-                                Divider()
-                                if analysisVM.protocolDistribution.isEmpty {
-                                    Text("No data yet").font(.caption).foregroundColor(.secondary)
-                                } else {
-                                    ForEach(analysisVM.protocolDistribution
-                                        .sorted { $0.value > $1.value }, id: \.key) { k, v in
-                                        HStack {
-                                            Text(k).font(.subheadline).foregroundColor(.secondary)
-                                            Spacer()
-                                            Text(String(format: "%.0f%%", v)).font(.subheadline.weight(.semibold))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
+        NavigationStack {
+            List {
+                Section("Network traffic") {
+                    trafficRow("Inbound", analysisVM.inboundBytes)
+                    trafficRow("Outbound", analysisVM.outboundBytes)
+                    DetailRow(label: "Total packets", value: "\(analysisVM.totalPackets)")
+                }
+                Section("Protocols") {
+                    if analysisVM.protocolDistribution.isEmpty {
+                        Text("No data yet. Start a capture on Packets.").font(.subheadline).foregroundStyle(.secondary)
                     }
-
-                    if !analysisVM.recommendations.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Security Recommendations").font(.headline).padding(.horizontal, 4)
-                            ForEach(analysisVM.recommendations) { rec in
-                                RecommendationCardView(rec: rec)
-                            }
-                        }
+                    ForEach(analysisVM.protocolDistribution.sorted { $0.value > $1.value }, id: \.key) { name, share in
+                        DetailRow(label: name, value: String(format: "%.0f%%", share))
                     }
                 }
-                .padding(.horizontal).padding(.top, 8)
+                if !analysisVM.recommendations.isEmpty {
+                    Section("Security recommendations") {
+                        ForEach(analysisVM.recommendations) { RecommendationRowView(rec: $0) }
+                    }
+                }
             }
-            .navigationBarHidden(true)
+            .listStyle(.insetGrouped)
+            .contentMargins(.top, 8, for: .scrollContent)
+            .titleRow(.analysis)
         }
     }
 
-    private func trafficRow(_ label: String, _ bytes: Int64, _ color: Color) -> some View {
-        let text = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-        return HStack {
-            Text(label).font(.subheadline).foregroundColor(.secondary)
-            Spacer()
-            Text(text).font(.subheadline.weight(.semibold)).foregroundColor(color)
-        }
+    private func trafficRow(_ label: String, _ bytes: Int64) -> some View {
+        DetailRow(label: label, value: ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
     }
 }

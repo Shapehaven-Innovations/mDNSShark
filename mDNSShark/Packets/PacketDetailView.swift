@@ -53,10 +53,8 @@ struct PacketDetailView: View {
                     }
                 }
                 if let text = packet.payloadText, !text.isEmpty {
-                    CardView {
+                    TitledCard(title: "Payload (Plaintext)") {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("Payload (Plaintext)").font(.headline)
-                            Divider()
                             Text(text)
                                 .font(.system(.caption, design: .monospaced))
                                 .fixedSize(horizontal: false, vertical: true)
@@ -66,10 +64,8 @@ struct PacketDetailView: View {
                     }
                 }
 
-                CardView {
+                TitledCard(title: "Hex Dump") {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Hex Dump").font(.headline)
-                        Divider()
                         if packet.protocolName == "HTTPS" {
                             VStack(alignment: .leading, spacing: 4) {
                                 if packet.isDecryptedRequest {
@@ -86,7 +82,7 @@ struct PacketDetailView: View {
                                 }
                             }
                             .padding(8)
-                            .background(Color(.secondarySystemBackground))
+                            .background(Color(.tertiarySystemGroupedBackground))
                             .cornerRadius(8)
                             .padding(.bottom, 2)
                         }
@@ -100,8 +96,7 @@ struct PacketDetailView: View {
             }
             .padding(.horizontal).padding(.top, 8)
         }
-        .navigationTitle(packet.isDecryptedRequest ? "Decrypted \(packet.frameLabel)" : "Frame \(packet.frameNumber)")
-        .navigationBarTitleDisplayMode(.inline)
+        .detailScreen(packet.isDecryptedRequest ? "Decrypted \(packet.frameLabel)" : "Frame \(packet.frameNumber)")
     }
 
     private func formattedHexDump(_ raw: String) -> String {
@@ -129,10 +124,6 @@ struct PacketDetailView: View {
     }
 
     private func row(_ label: String, _ value: String) -> some View {
-        HStack {
-            Text(label).foregroundColor(.secondary).font(.subheadline)
-            Spacer()
-            Text(value).font(.subheadline.weight(.medium)).multilineTextAlignment(.trailing)
-        }
+        DetailRow(label: label, value: value)
     }
 }

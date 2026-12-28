@@ -6,7 +6,7 @@ struct CaptureWarningSheet: View {
     @Binding var isPresented: Bool
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             // Scrolls so the full notice stays readable in the medium detent.
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
@@ -38,11 +38,8 @@ struct CaptureWarningSheet: View {
                                 .cornerRadius(12)
                         }
 
-                        Button("Cancel") {
-                            isPresented = false
-                        }
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        Button { isPresented = false } label: { Text("Cancel").font(.subheadline).tapTarget() }
+                            .foregroundColor(.secondary)
                     }
                 }
                 .padding()
