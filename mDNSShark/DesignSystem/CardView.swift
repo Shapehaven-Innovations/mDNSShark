@@ -3,15 +3,17 @@ import SwiftUI
 
 struct CardView<Content: View>: View {
     @Environment(\.colorScheme) private var colorScheme
+    let padding: CGFloat
     let content: Content
 
-    init(@ViewBuilder content: () -> Content) {
+    init(padding: CGFloat = 16, @ViewBuilder content: () -> Content) {
+        self.padding = padding
         self.content = content()
     }
 
     var body: some View {
         content
-            .padding(16)
+            .padding(padding)
             .background(Color(.secondarySystemBackground))
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .shadow(

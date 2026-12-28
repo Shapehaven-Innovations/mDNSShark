@@ -29,9 +29,12 @@ final class SecurityViewModel: ObservableObject {
     /// When the last refresh finished both its KEV and NVD phases.
     @Published private(set) var lastRefreshCompletedAt: Date?
     @Published var groupMode:    GroupMode = .severity
+    /// Set while this device's iOS is missing the CVE-2026-114015 fix; the Security card shows it.
+    @Published private(set) var osAdvisory: OSAdvisoryRule.Advisory?
 
     private let threatDatabase: ThreatDatabase
     private let isTunnelActive: @Sendable () async -> Bool
+    private let currentOSAdvisory: OSAdvisoryRule.Advisory?
     private var refreshTask: Task<Void, Never>?
     private var lastAssessedDevices: [DiscoveredDevice] = []
     /// Threat data copied off the actor; nil until the first load, so vendor lookups run synchronously once set.
@@ -78,9 +81,13 @@ final class SecurityViewModel: ObservableObject {
 
     // MARK: - Init
 
-    init(threatDatabase: ThreatDatabase, isTunnelActive: @escaping @Sendable () async -> Bool) {
+    init(threatDatabase: ThreatDatabase, isTunnelActive: @escaping @Sendable () async -> Bool,
+         osVersion: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion,
+         isPad: Bool = DeviceModel.isPad, machine: String = DeviceModel.machine) {
         self.threatDatabase = threatDatabase
         self.isTunnelActive = isTunnelActive
+        // The version and model cannot change while the app runs, so the rule is evaluated once.
+        currentOSAdvisory = OSAdvisoryRule.advisory(osVersion, isPad: isPad, machine: machine)
     }
 
     // MARK: - Public API
@@ -92,6 +99,8 @@ final class SecurityViewModel: ObservableObject {
         for device in devices {
             all += portFindings(device: device) + bonjourFindings(device: device) + threatFindings(device: device)
         }
+        if let currentOSAdvisory { all.append(currentOSAdvisory.finding) }
+        if osAdvisory != currentOSAdvisory { osAdvisory = currentOSAdvisory }
         var seen = Set<String>()
         let deduped = all.filter { f in seen.insert(findingKey(f)).inserted }
         // Reuse existing IDs so unchanged rows keep their identity, and skip publishing an identical result.
@@ -207,9 +216,12 @@ final class SecurityViewModel: ObservableObject {
 
     // MARK: - Computed views of findings
 
-    var criticalFindings: [SecurityFinding]      { findings.filter { $0.severity == .critical      } }
-    var warningFindings:  [SecurityFinding]      { findings.filter { $0.severity == .warning       } }
-    var informationalFindings: [SecurityFinding] { findings.filter { $0.severity == .informational } }
+    /// What the Security tab lists: everything except this device's own iOS warning, which has its card instead.
+    var onScreenFindings: [SecurityFinding] { findings.filter { $0.source != .thisPhone } }
+
+    var criticalFindings: [SecurityFinding] { onScreenFindings.filter { $0.severity == .critical } }
+    var warningFindings: [SecurityFinding] { onScreenFindings.filter { $0.severity == .warning } }
+    var informationalFindings: [SecurityFinding] { onScreenFindings.filter { $0.severity == .informational } }
 
     /// Devices with a warning or critical finding about the device itself. Excludes `.vendorAdvisory` (a
     /// vendor-name match is not a confirmed vulnerability on this device) and informational findings.
@@ -236,10 +248,14 @@ final class SecurityViewModel: ObservableObject {
     }
 
     var allFindingsSorted: [SecurityFinding] {
-        findings.sorted { $0.severity > $1.severity }
+        onScreenFindings.sorted { $0.severity > $1.severity }
     }
 
     var findingsByDevice: [(deviceName: String, deviceIcon: String, findings: [SecurityFinding])] {
+        Self.groupedByDevice(onScreenFindings)
+    }
+
+    private static func groupedByDevice(_ findings: [SecurityFinding]) -> [(deviceName: String, deviceIcon: String, findings: [SecurityFinding])] {
         var dict: [String: [SecurityFinding]] = [:]
         for f in findings { dict[f.deviceName, default: []].append(f) }
         return dict
@@ -251,7 +267,9 @@ final class SecurityViewModel: ObservableObject {
             .sorted { $0.0 < $1.0 }
     }
 
+    /// The full report, including this device's own iOS warning.
     var exportText: String {
+        func count(_ severity: Severity) -> Int { findings.filter { $0.severity == severity }.count }
         let df = DateFormatter()
         df.dateStyle = .medium
         df.timeStyle = .short
@@ -263,11 +281,11 @@ final class SecurityViewModel: ObservableObject {
             "",
             "=== SUMMARY ===",
             "Total findings: \(findings.count)  |  Vulnerable devices: \(vulnerableDeviceCount)",
-            "Critical: \(criticalFindings.count)  |  Warning: \(warningFindings.count)  |  Informational: \(informationalFindings.count)",
+            "Critical: \(count(.critical))  |  Warning: \(count(.warning))  |  Informational: \(count(.informational))",
             "",
             "=== FINDINGS ==="
         ]
-        for (deviceName, _, deviceFindings) in findingsByDevice {
+        for (deviceName, _, deviceFindings) in Self.groupedByDevice(findings) {
             lines.append("")
             let raw = deviceFindings.first?.rawName.map { " (network name: \($0))" } ?? ""
             lines.append("[\(deviceName)\(raw)]")
@@ -406,7 +424,8 @@ final class SecurityViewModel: ObservableObject {
 
 extension Array where Element == SecurityFinding {
     /// Single source of truth for "vulnerable device", shared by the header, Security and Analysis tabs.
+    /// This device's own iOS warning is not a scanned device, so it does not count.
     var vulnerableDeviceIDs: Set<UUID> {
-        Set(filter { $0.source != .vendorAdvisory && $0.severity >= .warning }.map(\.deviceID))
+        Set(filter { $0.source != .vendorAdvisory && $0.source != .thisPhone && $0.severity >= .warning }.map(\.deviceID))
     }
 }

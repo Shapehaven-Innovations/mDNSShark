@@ -16,8 +16,11 @@ struct SecurityView: View {
         NavigationView {
             ScrollView {
                 VStack(spacing: 16) {
+                    if let advisory = vm.osAdvisory {
+                        OSAdvisoryCard(advisory: advisory)
+                    }
                     overviewCard
-                    if !vm.findings.isEmpty {
+                    if !vm.onScreenFindings.isEmpty {
                         groupPicker
                         findingsContent
                     } else {
@@ -56,7 +59,7 @@ struct SecurityView: View {
                     .font(.headline)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 HStack {
-                    stat(vm.findings.count,        "Findings",              AppColors.info)
+                    stat(vm.onScreenFindings.count, "Findings", AppColors.info)
                     Divider().frame(height: 40)
                     stat(vm.vulnerableDeviceCount, "Vulnerable Devices",    SecurityStatus.warning.color)
                 }
