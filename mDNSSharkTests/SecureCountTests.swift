@@ -48,4 +48,16 @@ struct SecureCountTests {
         #expect(vm.vulnerableDeviceCount == 1)
         #expect(vm.secureDeviceCount(among: [telnet]) == 0)
     }
+
+    @Test("a device that was never probed is not counted as secure")
+    func uncheckedIsNotSecure() {
+        let vm = makeViewModel()
+        var away = device("a", ip: "10.0.5.9", settled: true), refused = device("b", ip: "192.168.1.11", settled: true)
+        away.isOnLocalSubnet = false
+        refused.probeRefused = true
+        let all = [away, refused, device("c", ip: "192.168.1.12", settled: true)]
+        vm.assess(devices: all)
+        #expect(vm.secureDeviceCount(among: all) == 1)
+        #expect(vm.statusCounts(among: all)[.secure] == 1)
+    }
 }

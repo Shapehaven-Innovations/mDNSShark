@@ -5,7 +5,7 @@ import DeviceFingerprint
 @testable import mDNSShark
 
 @MainActor
-@Suite("Probe this device: a one-scan request probes one off-network address with no ARP and no vendor gate")
+@Suite("Probe this device: a one-scan request probes one off-network address with no ARP and no ARP gate")
 struct OffNetworkProbeTests {
     private final class Rec {
         var probes: [String] = []
@@ -23,7 +23,7 @@ struct OffNetworkProbeTests {
         let own = LocalInterfaces.OwnAddresses(primary: [phone], all: [phone], ipv4Subnets: [subnet])
         return NetworkScanViewModel(ownAddresses: { own }, probe: { ip, _ in rec.probes.append(ip) },
                                     descriptionFetch: { ip, _ in rec.fetches.append(ip) }, googleWifi: { rec.wifi.append($0) },
-                                    arpLookup: { rec.lookups.append($0); return .hidden }, arpTrigger: { rec.triggers.append($0); return nil })
+                                    arpLookup: { rec.lookups.append($0); return .hidden }, arpTrigger: { rec.triggers.append($0) })
     }
 
     private func row(type: String = "_http._tcp", name: String, ip: String, host: String, location: URL? = nil,
@@ -99,18 +99,17 @@ struct OffNetworkProbeTests {
         #expect(vm.devices.first?.probeRequested == false)
     }
 
-    @Test("a host whose MAC vendor makes payment equipment refuses the request and stays Not probed")
-    func paymentRefused() {
+    @Test("a request is honoured whatever the MAC vendor is")
+    func requestIgnoresVendor() {
         let rec = Rec()
         let vm = viewModel(rec)
-        let r = row(name: "POS", ip: "10.10.10.90", host: "pos.local.", txt: ["mac": paxMAC])
+        let r = row(name: "Till", ip: "10.10.10.90", host: "till.local.", txt: ["mac": paxMAC])
         vm.apply(raw: [r])
-
-        #expect(!vm.probeAnyway(ip: "10.10.10.90"))
-        vm.apply(raw: [r])
-
         #expect(rec.probes.isEmpty)
-        #expect(vm.devices.first?.paymentVendorSkip != nil)
+
+        #expect(vm.probeAnyway(ip: "10.10.10.90"))
+        vm.apply(raw: [r])
+        #expect(rec.probes == ["10.10.10.90"])
     }
 
     @Test("the description fetch and Google Wifi probe follow the request")
@@ -168,13 +167,9 @@ struct OffNetworkProbeTests {
         #expect(d.networkNote(ownCIDRs: ["10.10.30.0/24"]).last == "Requested probes finished")
     }
 
-    @Test("networkNote: unknown network, payment skip and refused probe lines")
+    @Test("networkNote: unknown network and refused probe lines")
     func noteOthers() {
         #expect(device(ip: "fd12::1", onLocal: nil).networkNote(ownCIDRs: []).first == "Network not known")
-        var pay = device(ip: "10.10.10.9", onLocal: false)
-        pay.paymentVendorSkip = PaymentVendorSkip(vendor: "PAX", inferred: false, sentARPTrigger: false)
-        pay.probeRequested = true
-        #expect(pay.networkNote(ownCIDRs: ["10.10.30.0/24"]).last == "Skipped: payment or roadside vendor")
         var v6 = device(ip: "fd12::1", onLocal: nil)
         v6.probeRefused = true
         #expect(v6.networkNote(ownCIDRs: []).last == "Skipped: IPv6 only or non-local address")
@@ -218,7 +213,7 @@ struct OffNetworkProbeTests {
     @Test("the confirmation dialog text is the specified wording with the literal address and CIDRs")
     func dialogWording() {
         #expect(DeviceDetailView.probeConfirmation(ip: "10.10.10.87", phoneCIDRs: ["10.10.30.0/24"])
-                == "10.10.10.87 is outside 10.10.30.0/24. mDNSShark will send its standard probes (about 50 packets) to this one address through your router. The payment-terminal check cannot run across a router. Only probe networks you are allowed to test.")
+                == "10.10.10.87 is outside 10.10.30.0/24. mDNSShark will send its standard probes (about 50 packets) to this one address through your router. Only probe networks you are allowed to test.")
     }
 
     @Test("a request for one address of a two-address group probes only that address, even after the effective address changes")

@@ -379,10 +379,10 @@ struct SecurityViewModelTests {
         // A later pass over the same scan keeps its date.
         vm.assess(devices: fiveDevices)
         #expect(vm.scannedAt == start)
-        var away = plain("10.0.5.9"), skipped = plain("192.168.1.7")
+        var away = plain("10.0.5.9"), refused = plain("192.168.1.7")
         away.isOnLocalSubnet = false
-        skipped.paymentVendorSkip = PaymentVendorSkip(vendor: "Example Pay", inferred: false, sentARPTrigger: false)
-        vm.assess(devices: [away, skipped])
+        refused.probeRefused = true
+        vm.assess(devices: [away, refused])
         #expect(vm.coverage == ScanCoverage(checked: 0, notProbed: 2))
     }
 

@@ -20,7 +20,7 @@ struct NetworkLine: Equatable {
         let devices = "\(total) \(total == 1 ? "device" : "devices")"
         network = cidr == "Unknown" || cidr.isEmpty ? devices : "\(cidr) · \(devices)"
         activity = isScanning ? "Scanning…" : nil
-        statuses = isScanning ? [] : [SecurityStatus.secure, .warning, .critical, .pending].compactMap { status in
+        statuses = isScanning ? [] : [SecurityStatus.secure, .warning, .critical, .pending, .notChecked].compactMap { status in
             guard let count = counts[status], count > 0 else { return nil }
             return StatusCount(status: status, count: count)
         }

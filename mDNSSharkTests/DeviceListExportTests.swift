@@ -53,13 +53,13 @@ import DeviceFingerprint
         #expect(entry(device("nas", "192.168.1.30", ports: [80])).portsNote.isEmpty)
     }
 
-    @Test func refusedAndSkippedDevicesNeverReadAsNoneOpen() {
+    @Test func refusedAndOtherNetworkDevicesNeverReadAsNoneOpen() {
         var refused = device("matter", "fd00::1")
         refused.probeRefused = true
         #expect(entry(refused).portsNote == "probing refused")
-        var skipped = device("till", "192.168.1.40")
-        skipped.paymentVendorSkip = PaymentVendorSkip(vendor: "Example Pay", inferred: false, sentARPTrigger: false)
-        #expect(entry(skipped).portsNote == "not probed")
+        var away = device("nas", "10.0.5.9")
+        away.isOnLocalSubnet = false
+        #expect(entry(away).portsNote == "not probed")
     }
 
     @Test func exportMarksCarriedPortsAsEarlierScan() throws {

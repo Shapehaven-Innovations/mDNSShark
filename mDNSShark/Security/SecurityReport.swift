@@ -20,7 +20,7 @@ struct ScanCoverage: Equatable {
 
     var text: String {
         func count(_ n: Int) -> String { n == 1 ? "1 device" : "\(n) devices" }
-        let rest = notProbed == 0 ? "" : "; \(count(notProbed)) \(notProbed == 1 ? "was" : "were") not probed (refused, skipped, on another network or not finished)"
+        let rest = notProbed == 0 ? "" : "; \(count(notProbed)) \(notProbed == 1 ? "was" : "were") not probed (refused, on another network or not finished)"
         return "\(count(checked)) checked\(rest)."
     }
 }

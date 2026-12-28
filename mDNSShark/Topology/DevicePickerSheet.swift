@@ -87,7 +87,7 @@ struct DevicePickerSheet: View {
                                 .font(.body)
                                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                                 .frame(width: 30)
-                                .foregroundColor(SecurityStatus.of(findings: findings.filter { $0.deviceID == device.id }, settled: device.probesSettled).color)
+                                .foregroundColor(SecurityStatus.of(findings: findings.filter { $0.deviceID == device.id }, coverage: device.probeCoverage).color)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(device.shownName)
                                     .font(.subheadline.weight(.medium))

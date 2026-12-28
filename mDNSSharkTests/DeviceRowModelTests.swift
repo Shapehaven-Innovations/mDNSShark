@@ -50,14 +50,21 @@ struct DeviceRowModelTests {
         var pending = nas
         pending.probesSettled = false
         #expect(model(pending).badge == "Pending")
+        var away = nas
+        away.isOnLocalSubnet = false
+        #expect(model(away).badge == "Not checked")
+        #expect(model(away).status == .notChecked)
+        #expect(model(away, findings: 1).badge == "1 finding" && model(away, findings: 1).status == .warning)
+        var refused = nas
+        refused.probeRefused = true
+        #expect(model(refused).badge == "Not checked")
     }
 
     @Test("marks that change how a row is read stay on it") func marks() {
         var device = nas
         #expect(model(device).marks.isEmpty)
         device.isOnLocalSubnet = false
-        device.paymentVendorSkip = PaymentVendorSkip(vendor: "Verifone", inferred: false, sentARPTrigger: false)
-        #expect(model(device).marks.map(\.text) == ["Other network", "Payment terminal"])
+        #expect(model(device).marks.map(\.text) == ["Other network"])
     }
 }
 

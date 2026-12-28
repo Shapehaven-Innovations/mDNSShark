@@ -58,42 +58,8 @@ enum MACAddressFacts {
     }
 }
 
-/// Why a host got no active probes: the vendor of its MAC makes payment, point-of-sale or traffic and roadside equipment.
-struct PaymentVendorSkip: Equatable {
-    enum Category: Equatable { case payment, infrastructure }
-    var category: Category = .payment
-    /// The vendor exactly as the OUI table names it.
-    var vendor: String
-    /// True when the vendor comes from the MAC with its locally administered bit cleared, not from the MAC itself.
-    var inferred: Bool
-    /// True when one NBSTAT datagram went out to fill the ARP table before the vendor was known.
-    var sentARPTrigger: Bool
-
-    static let label = "Payment terminal"
-    static let infrastructureLabel = "Roadside equipment"
-    static let detail = "identified from MAC vendor only"
-
-    /// The badge text for this host's category.
-    var badgeText: String { (category == .payment ? Self.label : Self.infrastructureLabel) + (inferred ? "?" : "") }
-
-    /// The detail view's note: what was skipped, and what still reached the device before its vendor was known.
-    func note(offNetwork: Bool = false) -> String {
-        var text: String
-        switch category {
-        case .payment:
-            text = "\(vendor) makes payment or point-of-sale equipment, so mDNSShark skipped its device probes for this address."
-        case .infrastructure:
-            text = "Vendor makes traffic-control, roadside or licence plate equipment, so mDNSShark skipped its device probes for this address."
-        }
-        if !offNetwork { text += " The subnet sweep's single connection attempt to port 80 runs before any vendor is known, so it is not skipped." }
-        if sentARPTrigger { text += " One NetBIOS name query was sent before the vendor was known, so the address would appear in the ARP table." }
-        if inferred { text += " The vendor is inferred from a private MAC address with its locally administered bit cleared, not confirmed." }
-        return text
-    }
-}
-
 /// How far the port probes got with a device; anything but `probed` means missing ports are unknown, not closed.
-enum ProbeCoverage: Equatable { case probed, pending, refused, skipped, otherNetwork }
+enum ProbeCoverage: Equatable { case probed, pending, refused, otherNetwork }
 
 struct DiscoveredDevice: Identifiable, Equatable {
     let id: UUID
@@ -118,8 +84,6 @@ struct DiscoveredDevice: Identifiable, Equatable {
     /// Values the probes received, shown in the details.
     var facts: [DeviceFact] = []
     var certificatesByPort: [Int: TLSCertificateSummary] = [:]
-    /// Set when the payment-vendor gate kept this host passive, so its open ports are unknown rather than none.
-    var paymentVendorSkip: PaymentVendorSkip?
     /// True when probing was refused for this host's addresses (no IPv4 address, or none the coordinator accepts), so its open ports are unknown.
     var probeRefused: Bool = false
     /// True when the user asked for probes on this off-network host in the current scan only.
@@ -155,7 +119,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
             && l.probesSettled == r.probesSettled && l.addresses == r.addresses && l.ssdpServer == r.ssdpServer
             && l.isOnLocalSubnet == r.isOnLocalSubnet && l.isDefaultGateway == r.isDefaultGateway && l.httpRedirectByPort == r.httpRedirectByPort
             && l.facts == r.facts && l.certificatesByPort == r.certificatesByPort
-            && l.paymentVendorSkip == r.paymentVendorSkip && l.probeRefused == r.probeRefused && l.probeRequested == r.probeRequested
+            && l.probeRefused == r.probeRefused && l.probeRequested == r.probeRequested
             && l.sweepOpenPorts == r.sweepOpenPorts && l.sweepRefusedPorts == r.sweepRefusedPorts
             && l.heardSSDP == r.heardSSDP && l.isAssumedGateway == r.isAssumedGateway && l.saved == r.saved
     }
@@ -170,7 +134,6 @@ struct DiscoveredDevice: Identifiable, Equatable {
     var isMarkedUnrecognized: Bool { saved?.isUnrecognized == true }
 
     var probeCoverage: ProbeCoverage {
-        if paymentVendorSkip != nil { return .skipped }
         if probeRefused { return .refused }
         if isOnLocalSubnet == false, !probeRequested { return .otherNetwork }
         return probesSettled ? .probed : .pending
@@ -198,9 +161,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
         if isOnLocalSubnet == false, viaBonjour, ssdpServer == nil {
             lines.append("Your router may be repeating this advertisement from another network (not confirmed).")
         }
-        if paymentVendorSkip != nil { lines.append("Skipped: payment or roadside vendor") }
-        else if probeRefused { lines.append("Skipped: IPv6 only or non-local address") }
-        else if isOnLocalSubnet == false {
+        if probeRefused { lines.append("Skipped: IPv6 only or non-local address") } else if isOnLocalSubnet == false {
             lines.append(!probeRequested ? "Skipped: on another network" : (probesSettled ? "Requested probes finished" : "Requested probes pending"))
         }
         return lines
