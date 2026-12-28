@@ -205,6 +205,9 @@ struct DeviceDetailView: View {
                         let isOwnPhone = device.isOwnPhone(ownKeys: scanVM.ownAddressMatchKeys)
                         DetailRow(label: "MAC Address", value: device.macDisplay(isOwnPhone: isOwnPhone),
                                   whole: device.macAddress != nil || (isOwnPhone && device.saved?.enteredMAC != nil))
+                        if isOwnPhone, device.macAddress == nil, device.saved?.enteredMAC == nil {
+                            Text(DiscoveredDevice.ownMACPointer).font(.caption).foregroundColor(.secondary)
+                        }
                         if let note = device.macNote(vendorLookup: { OUIDatabase.shared.manufacturer(for: $0) }) {
                             Text(note).font(.caption).foregroundColor(.secondary)
                         }
@@ -317,8 +320,6 @@ struct DeviceDetailView: View {
                 if isOwnPhone, device.macAddress == nil {
                     if let entered = device.saved?.enteredMAC {
                         DetailRow(label: "Wi-Fi address", value: "\(entered) (entered by you)", selectable: true, whole: true)
-                    } else {
-                        Text(DiscoveredDevice.ownMACPointer).font(.caption).foregroundColor(.secondary)
                     }
                 } else if lanInventory.macsHidden, let record, !record.identifiers.contains(where: { $0.kind == .mac && LANMatcher.normalizeMAC($0.value) != nil }) {
                     Text("MAC addresses are not available on this network or iOS version.")

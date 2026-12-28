@@ -94,6 +94,8 @@ struct DiscoveredDevice: Identifiable, Equatable {
     var heardSSDP = false
     /// True when the sweep listed this address as the gateway although it did not answer.
     var isAssumedGateway = false
+    /// "iPhone" or "iPad" on the row of the phone this app runs on, as the system reports it; nil on every other row.
+    var ownModel: String?
     /// The user's saved name, icon and notes for this row, applied by the scan view model; `hostname` stays the raw network name.
     var saved: LANSaved?
 
@@ -121,6 +123,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
             && l.probeRefused == r.probeRefused
             && l.sweepOpenPorts == r.sweepOpenPorts && l.sweepRefusedPorts == r.sweepRefusedPorts
             && l.heardSSDP == r.heardSSDP && l.isAssumedGateway == r.isAssumedGateway && l.saved == r.saved
+            && l.ownModel == r.ownModel
     }
 
     /// The saved name (with "(by address)" for an address-only entry) or the raw name.
@@ -166,7 +169,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
     }
 
     static let ownMACUnreadable = "Not readable by iOS"
-    static let ownMACPointer = "Settings, Wi-Fi, (i) shows the address this network sees. General, About shows the hardware address."
+    static let ownMACPointer = "iOS does not let apps read this phone's own address. Settings, Wi-Fi, (i) shows the one this network sees. Tap Edit to add it here."
 
     /// True when one of this phone's own addresses is on the row.
     func isOwnPhone(ownKeys: Set<String>) -> Bool {
@@ -207,7 +210,16 @@ struct DiscoveredDevice: Identifiable, Equatable {
     }
 
     /// Every model string the services advertise, so the type is a function of all the evidence and not of which service arrived first.
-    private var advertisedModels: [String] { bonjourServices.compactMap { $0.txtRecords["model"] ?? $0.txtRecords["am"] } }
+    private var advertisedModels: [String] {
+        bonjourServices.compactMap { $0.txtRecords["model"] ?? $0.txtRecords["am"] } + [ownModel].compactMap { $0 }
+    }
+
+    /// Fills this phone's own row with what the system says about it, which outranks anything a probe guessed.
+    mutating func applyOwnPhoneFacts(model: String, os: String) {
+        ownModel = model
+        manufacturer = "Apple"
+        inferredOS = os
+    }
 
     /// Any one camera signal counts: a camera-only vendor, a camera service type or instance name, a HomeKit camera category, or a Matter camera device type.
     private var hasCameraEvidence: Bool {
