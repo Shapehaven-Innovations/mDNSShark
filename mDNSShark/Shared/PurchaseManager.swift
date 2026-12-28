@@ -193,16 +193,19 @@ final class PurchaseManager: ObservableObject {
     private static func freeTrialText(_ product: Product?) -> String? {
         guard let offer = product?.subscription?.introductoryOffer,
               offer.paymentMode == .freeTrial else { return nil }
-        let n = offer.period.value * offer.periodCount
-        let unit: String
-        switch offer.period.unit {
-        case .day:   unit = "day"
-        case .week:  unit = "week"
-        case .month: unit = "month"
-        case .year:  unit = "year"
+        return freeTrialText(value: offer.period.value, unit: offer.period.unit, periodCount: offer.periodCount)
+    }
+
+    /// Weeks are shown in days, so a one-week trial and a 3-day trial read in the same unit.
+    static func freeTrialText(value: Int, unit: Product.SubscriptionPeriod.Unit, periodCount: Int) -> String? {
+        let n = value * periodCount
+        switch unit {
+        case .day:   return "\(n)-day free trial"
+        case .week:  return "\(n * 7)-day free trial"
+        case .month: return "\(n)-month free trial"
+        case .year:  return "\(n)-year free trial"
         @unknown default: return nil
         }
-        return "\(n)-\(unit) free trial"
     }
 
     // MARK: - Actions
