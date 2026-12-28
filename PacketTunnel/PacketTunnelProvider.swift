@@ -1,6 +1,7 @@
 // PacketTunnelProvider.swift (compiled into PacketTunnel target)
 import NetworkExtension
 import Foundation
+import HTTPExchange
 import Darwin
 import os
 
@@ -104,9 +105,12 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         let fwd = PacketForwarder(
             flow: packetFlow,
             lanRoute: lanRoute,
-            onDecryptedHTTPS: { [weak self] payload, domain in
-                self?.handleDecryptedHTTPS(payload: payload, domain: domain)
-            },
+            tlsEvents: TLSSessionEvents(
+                decrypted: { [weak self] _, direction, data, meta in
+                    if direction == .request { self?.handleDecryptedHTTPS(payload: data, domain: meta.sni) }
+                },
+                closed: { _, _, _ in }
+            ),
             onPacket: { [weak self] rawIP, direction, isReconstructed in
                 self?.handle(rawIP: rawIP, direction: direction, isReconstructed: isReconstructed)
             }

@@ -1,7 +1,6 @@
 // PacketTunnel/PacketForwarder.swift
 import Foundation
 import NetworkExtension
-import HTTPExchange
 import Network
 import os
 
@@ -21,7 +20,7 @@ final class PacketForwarder {
     private var running = false
     private var tlsInterceptor: TLSInterceptor?
     private var dnsCache: [String: String] = [:]   // [destIP: hostname] from observed DNS responses
-    private var onDecryptedHTTPS: ((Data, String) -> Void)?
+    private let tlsEvents: TLSSessionEvents?
     /// The LAN subnet routed into the tunnel, nil when LAN capture is off.
     private let lanRoute: LANIPv4Route?
 
@@ -58,11 +57,11 @@ final class PacketForwarder {
 
     init(flow: NEPacketTunnelFlow,
          lanRoute: LANIPv4Route? = nil,
-         onDecryptedHTTPS: ((Data, String) -> Void)? = nil,
+         tlsEvents: TLSSessionEvents? = nil,
          onPacket: @escaping PacketHandler) {
         self.flow = flow
         self.lanRoute = lanRoute
-        self.onDecryptedHTTPS = onDecryptedHTTPS
+        self.tlsEvents = tlsEvents
         self.onPacket = onPacket
     }
 
@@ -479,12 +478,7 @@ final class PacketForwarder {
         interceptor.openSession(
             key: key, srcIP: srcIP, dstIP: key.dstIP,
             clientISN: clientISN, flow: flow,
-            events: TLSSessionEvents(
-                decrypted: { [onDecryptedHTTPS] _, direction, data, meta in
-                    if direction == .request { onDecryptedHTTPS?(data, meta.sni) }
-                },
-                closed: { _, _, _ in }
-            )
+            events: tlsEvents ?? TLSSessionEvents(decrypted: { _, _, _, _ in }, closed: { _, _, _ in })
         )
         return true
     }
