@@ -12,15 +12,17 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     private lazy var pcapWriter = PCAPWriter(fileURL: pcapFileURL)
     // Each item frees its temporary objects, because recording makes large ones and this process has little memory.
     private let logQueue = DispatchQueue(label: "com.mDNSShark.provider.log", autoreleaseFrequency: .workItem)
-    private var logHandle: FileHandle?
-    /// The end of the last whole line in packets.log.
-    private var logLength: UInt64 = 0
+    private lazy var packetLog = PacketLogWriter(queue: logQueue)   // logQueue only
+    /// The protocols to record. Reading the setting for every packet is slow, so it is read once a second (logQueue only).
+    private var recordedProtocols: (names: Set<String>, readAt: TimeInterval)?
     /// Nil when recording is off, when its file could not be opened and after stopTunnel (logQueue only).
     private var exchangeRecorder: ExchangeRecorder?
     /// Decrypted bytes waiting for logQueue, so a fast transfer cannot fill the memory.
     private let enqueueBudget = OSAllocatedUnfairLock(initialState: EnqueueBudget(limit: 0))
     /// Packets waiting for logQueue. iOS ends this process at about 50 MB, so a packet that does not fit is relayed but not logged.
     private let packetBudget = OSAllocatedUnfairLock(initialState: EnqueueBudget(limit: 8 << 20))
+    /// Bytes waiting for logQueue above which the tunnel reads no more packets until those are logged.
+    private static let logBacklogLimit = 2 << 20
     private let unloggedPackets = OSAllocatedUnfairLock(initialState: 0)
     /// "small" or "standard" while recording, for capture-meta.json (lifecycleQueue only).
     private var exchangeLimitsName: String?
@@ -108,10 +110,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         logger.info("available memory at start: \(self.availableMemoryAtStart) bytes")
         runningLock.withLock { $0 = true }
 
-        // Clear previous session log and open a persistent write handle
-        CaptureFileProtection.create(at: sharedFileURL)
-        logHandle = try? FileHandle(forWritingTo: sharedFileURL)
-        logLength = 0
+        // Clear the previous session log
+        logQueue.sync { packetLog.open(sharedFileURL) }
 
         var pcapReady = true
         do {
@@ -146,11 +146,16 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         packetFlow.readPackets { [weak self] packets, protocols in
             guard let self, self.runningLock.withLock({ $0 }) else { return }
             self.forwarder?.handleOutbound(packets, protocols: protocols)
-            self.readLoop()
+            // An app can send far faster than the log takes it. Reading waits for the log then, which slows TCP down instead of leaving packets out of the log.
+            if self.packetBudget.withLock({ $0.queued }) > Self.logBacklogLimit {
+                self.logQueue.async { [weak self] in self?.readLoop() }
+            } else {
+                self.readLoop()
+            }
         }
     }
 
-    // Dispatched to logQueue so sequence, logHandle, and pcapWriter are accessed serially.
+    // Dispatched to logQueue so sequence, packetLog, and pcapWriter are accessed serially.
     private func handle(rawIP: Data, direction: PacketDirection, isReconstructed: Bool,
                         timestamp: Date = Date(), captureSource: PacketModel.CaptureSource = .tunnel) {
         // The bytes plus the queued block.
@@ -164,12 +169,21 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             defer { self.packetBudget.withLock { $0.release(cost: cost) } }
             let packet = PacketParser.parse(rawIP, frameNumber: self.sequence.nextFrameNumber, timestamp: timestamp,
                                             direction: direction, isReconstructed: isReconstructed, captureSource: captureSource)
-            guard SharedSettings.captureFilterProtocols.contains(packet.protocolName) else { return }
+            guard self.isRecorded(packet.protocolName) else { return }
             // Only packets written to the pcap consume a frame number, so app frame N is Wireshark frame N.
             self.sequence.recordFrame()
-            self.writeJSON(packet)
+            self.packetLog.append(packet)
             self.pcapWriter.appendPacket(rawIP, at: packet.timestamp, isReconstructed: isReconstructed)
         }
+    }
+
+    // Called on logQueue.
+    private func isRecorded(_ protocolName: String) -> Bool {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let recorded = recordedProtocols, now - recorded.readAt < 1 { return recorded.names.contains(protocolName) }
+        let names = SharedSettings.captureFilterProtocols
+        recordedProtocols = (names, now)
+        return names.contains(protocolName)
     }
 
     // MARK: - Exchange recording
@@ -271,7 +285,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             isReconstructed: false,
             decryptedSequence: entry.sequence
         )
-        writeJSON(packet)
+        packetLog.append(packet)
     }
 
     override func stopTunnel(with reason: NEProviderStopReason,
@@ -298,8 +312,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
                                       "droppedChunks": recorder.droppedChunks, "exchangeWriteFailures": recorder.writeFailures]
                     self.exchangeRecorder = nil
                 }
-                self.logHandle?.closeFile()
-                self.logHandle = nil
+                self.packetLog.close()
                 decryptedRequests = self.sequence.decryptedRequests
             }
 
@@ -328,7 +341,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     /// iOS waits for the handler before the phone sleeps, so what was captured so far is put on disk first.
     override func sleep(completionHandler: @escaping () -> Void) {
         logQueue.async {
-            try? self.logHandle?.synchronize()
+            self.packetLog.synchronize()
             self.exchangeRecorder?.flush()
             self.pcapWriter.flush()
             completionHandler()
@@ -390,33 +403,5 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             return MDNSListenerMeta.dictionary(notStarted: status)
         }
         return MDNSListenerMeta.dictionary(interfaces: listener.interfacesBeforeStop, stats: listener.stats)
-    }
-
-    // Fractional seconds keep sub-second packet timing (plain .iso8601 drops it); shared to avoid per-packet allocation.
-    private static let packetDateFormatter: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
-    }()
-
-    // Called on logQueue - uses the persistent logHandle for atomic append.
-    private func writeJSON(_ packet: PacketModel) {
-        guard let fh = logHandle else { return }
-        let enc = JSONEncoder()
-        enc.dateEncodingStrategy = .custom { date, encoder in
-            var c = encoder.singleValueContainer()
-            try c.encode(Self.packetDateFormatter.string(from: date))
-        }
-        guard let jsonData = try? enc.encode(packet),
-              let newline = "\n".data(using: .utf8) else { return }
-        let line = jsonData + newline
-        do {
-            // The throwing call, because write(_:) crashes the tunnel when storage is full.
-            try fh.write(contentsOf: line)
-            logLength += UInt64(line.count)
-        } catch {
-            // Half a line would also spoil the next entry.
-            try? fh.truncate(atOffset: logLength)
-        }
     }
 }
