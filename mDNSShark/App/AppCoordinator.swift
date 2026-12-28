@@ -136,7 +136,15 @@ final class AppCoordinator: ObservableObject {
         if ScanRequestFlag.consume(from: defaults, now: now), gateSettled { restart() }
     }
 
-    /// True when nothing the system rating alert could interrupt is running and the app is active; read right before the post-scan ask.
+    /// Sent after a success was counted, so ContentView can check whether to ask for a rating.
+    let successNoted = PassthroughSubject<Void, Never>()
+
+    func noteSuccess(_ kind: ReviewRequestPolicy.SuccessKind) {
+        ReviewRequestPolicy().noteSuccess(kind)
+        if kind.counts { successNoted.send() }
+    }
+
+    /// True when nothing the system rating alert could interrupt is running and the app is active; read right before the ask.
     func reviewQuietFlags() async -> Bool {
         let capture = packetCaptureManager
         let scan = networkScanViewModel
@@ -155,7 +163,7 @@ final class AppCoordinator: ObservableObject {
 
     /// Settings, "Delete all saved devices": removes the saved LAN file; the widget snapshot is last-scan data and is left alone.
     @discardableResult
-    func deleteAllSavedDevices() -> Bool { lanInventory.deleteAll() }
+    func deleteAllSavedDevices() -> LANInventory.DeleteAllResult { lanInventory.deleteAll() }
 
     private func wire() {
         // The only writer of saved LAN devices: a finished scan, and late evidence while idle. A widget run needs a confirmed grant.
@@ -179,8 +187,8 @@ final class AppCoordinator: ObservableObject {
                 guard let self else { return }
                 self.widgetWriter.scanDidFinish(self.widgetInput())
                 self.deepLinkRouter.scanFinished()
-                ReviewRequestPolicy().noteSuccessfulScan(deviceCount: ReviewRequestPolicy.countedDevices(
-                    self.networkScanViewModel.devices, ownAddressKeys: self.networkScanViewModel.ownAddressMatchKeys))
+                self.noteSuccess(.scan(deviceCount: ReviewRequestPolicy.countedDevices(
+                    self.networkScanViewModel.devices, ownAddressKeys: self.networkScanViewModel.ownAddressMatchKeys)))
             }
             .store(in: &cancellables)
 
@@ -201,7 +209,7 @@ final class AppCoordinator: ObservableObject {
         // Runs inside `devices`' willSet, so the sink parameter is the new list and `networkScanViewModel.devices` is still the old one.
         networkScanViewModel.$devices
             .sink { [weak self] in
-                self?.securityViewModel.assess(devices: $0)
+                self?.securityViewModel.assess(devices: $0, scannedAt: self?.networkScanViewModel.scanStartedAt)
                 self?.deepLinkRouter.devicesChanged($0)
             }
             .store(in: &cancellables)

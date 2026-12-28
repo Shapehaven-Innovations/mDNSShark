@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		9AAE4AF43058B7B30047E703 /* Configuration.storekit in Resources */ = {isa = PBXBuildFile; fileRef = 9AAE4AF33058B7B30047E703 /* Configuration.storekit */; };
 		3173238BF83DA8A145886A53 /* NetworkExtension.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F0ABF2194E516D286205B0E3 /* NetworkExtension.framework */; };
 		6F66EB2AE45E51C94930BC24 /* WidgetSnapshot in Frameworks */ = {isa = PBXBuildFile; productRef = B355E033E63FAB8144FFE3DB /* WidgetSnapshot */; };
 		9A5CC49930609B7900425B38 /* DeviceFingerprint in Frameworks */ = {isa = PBXBuildFile; productRef = 2C183D20A8B0785BAA01DD06 /* DeviceFingerprint */; };
@@ -413,6 +414,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				9AAE4AF43058B7B30047E703 /* Configuration.storekit in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

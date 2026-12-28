@@ -34,14 +34,15 @@ Every scan runs on your phone, with **no external servers**. The one exception i
 - **OUI Lookups**: Matches a device's MAC-like address to its manufacturer.
 - **Saved LAN devices**: Name devices, pick an icon, add notes, a type and a status (Known or Unrecognized), and choose the list order. Devices you saved but that are not in the current scan appear under Saved in the LAN list. Saved on the device only, in backups, and deletable in Settings, LAN Devices.
 - **Device details**: Shows what each device answered, as received: HTTP status, Server, page title and login realm, SSH and RTSP replies, and model, firmware or serial from UPnP and router discovery. For HTTPS ports it also shows the certificate (names, dates, SHA-256) and whether iOS trusts its issuer.
-- **Change history**: Compares each scan with the last one on the same network: new devices, devices not seen this scan, devices that returned, ports that opened or closed, and changed certificates. A port counts as closed only when the device refused the connection. A shortened scan, such as one from the widget, never marks a device as new, missing or returned. Not seen and returned need a network the app can recognise by its router or, once the capture profile is installed, by its Wi-Fi name. The last 60 scans are kept on the device beside the saved devices and are deleted with them.
+- **Change history**: Compares each scan with the last one on the same network: new devices, devices not seen this scan, devices that returned, ports that opened or closed, and changed certificates. A port counts as closed only when the device refused the connection. A shortened scan, such as one from the widget, never marks a device as new, missing or returned. Not seen and returned need a network the app can recognise by its router or, once the capture profile is installed, by its Wi-Fi name. The last 60 scans are kept on the device beside the saved devices and are deleted with them. The latest scan's changes are free to read; earlier scans are part of Pro Tools and are only hidden without it, never deleted.
+- **Device list export**: Shares the scanned devices as text, or with Pro Tools as CSV or JSON, with saved and network names, addresses, open ports and whether each device was probed. CSV cells that a spreadsheet could run as a formula start with an apostrophe.
 - **Bluetooth LE nearby devices**: Lists nearby Bluetooth Low Energy devices from their advertisements inside Devices (filter LAN, Bluetooth; Bluetooth scans only when you tap its scan button), guesses their type from public Bluetooth SIG, Matter, Eddystone, Fast Pair, Swift Pair and Apple Continuity tables. Bluetooth devices are never matched to devices on your Wi-Fi: no MAC addresses are available to apps, so any link would be a guess. Company names and service owners come from the Bluetooth SIG assigned numbers, Apple model names from AppleDB (MIT), and product patterns from Home Assistant (Apache-2.0) and xiaomi-ble (Apache-2.0); service names come from Nordic Semiconductor's bluetooth-numbers-database (BSD-3-Clause). All of it is bundled and read on the device, and `scripts/update_ble_data.py` (run monthly by `.github/workflows/update-ble-data.yml`, which opens a pull request) refreshes it. During a read, a Heart Rate device also reports one heart rate measurement.
 - **Security Assessment**: Flags risky exposed services and checks each manufacturer against CISA's Known Exploited Vulnerabilities (KEV) catalog and the NVD.
-- **TLS Inspection**: A local HTTPS proxy, built on a PacketTunnel extension, that decrypts and logs HTTPS traffic for analysis. Available as a monthly subscription with a free trial.
+- **TLS Inspection**: A local HTTPS proxy, built on a PacketTunnel extension, that decrypts and logs HTTPS traffic for analysis. Available as a monthly or yearly subscription with a free trial, or as a one-time purchase.
 
 ## Security Assessment
 
-The Security tab turns scan results into findings, grouped by severity, by device, or as one list, and exportable as a plain-text report. Everything is computed on-device from what the scan found.
+The Security tab turns scan results into findings, grouped by severity, by device, or as one list, and exportable as a plain-text report or, with Pro Tools, as a PDF. The report says how many devices were checked and how many were not probed. Everything is computed on-device from what the scan found.
 
 ### What it checks
 
@@ -96,7 +97,12 @@ In every mode, the router's own traffic and other devices' traffic are never see
 
 ### Pricing
 
-Discovery, subnet scans, and OUI lookups are free. TLS Inspection is the one paid feature: a **monthly subscription** with a **free trial**, cancelable any time in Settings > Apple Account > Subscriptions. Prices are set in App Store Connect and shown live in Settings. The subscription funds safe maintenance of an on-device certificate-generating proxy. If you'd rather contribute code, see [Contribute and Collaborate](#contribute-and-collaborate).
+Discovery, subnet scans, device details, the latest changes, the text report, the text device list and PCAP export are free. Two things are paid:
+
+- **Pro Tools**, a one-time purchase: the device list as CSV or JSON, the security report as a PDF, and change history older than the latest scan.
+- **TLS Inspection**, a monthly or yearly subscription with a **free trial**, or a one-time purchase. Every plan includes Pro Tools. Subscriptions can be canceled any time in Settings > Apple Account > Subscriptions.
+
+Prices are set in App Store Connect and shown live in the app. TLS Inspection funds safe maintenance of an on-device certificate-generating proxy. If you'd rather contribute code, see [Contribute and Collaborate](#contribute-and-collaborate).
 
 <details>
 <summary>How it works, and diagnostics (for contributors)</summary>

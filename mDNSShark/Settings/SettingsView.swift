@@ -13,6 +13,8 @@ struct SettingsView: View {
     @EnvironmentObject private var lanInventory: LANInventory
     @StateObject private var purchase = PurchaseManager.shared
     @State private var showManageSubscriptions = false
+    @State private var restoreMessage: String?
+    @State private var isRestoring = false
 
     // TLS toggle state
     @State private var tlsEnabled: Bool = SharedSettings.tlsInspectionEnabled
@@ -34,7 +36,7 @@ struct SettingsView: View {
     // LAN devices
     @AppStorage(LANViewOrder.storageKey) private var lanViewOrder = LANViewOrder.default.rawValue
     @State private var showDeleteAllDevices = false
-    @State private var deleteAllFailed = false
+    @State private var deleteAllResult = LANInventory.DeleteAllResult.done
 
     // Bypass list
     @State private var bypassList: [String] = SharedSettings.tlsBypassList
@@ -51,6 +53,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
+                upgradeSection
                 tlsSection
                 bypassListSection
                 dnsSection
@@ -58,6 +61,7 @@ struct SettingsView: View {
                 captureRoutingSection
                 lanDevicesSection
                 aboutSection
+                accountSection
             }
             .listStyle(.insetGrouped)
             .changedDeviceDestination()
@@ -79,7 +83,7 @@ struct SettingsView: View {
                 case .pastePEM:     pastePEMSheet
                 case .generateCA:   generateCASheet
                 case .tlsWarning:   tlsWarningSheet
-                case .paywall:      PaywallView(purchase: purchase)
+                case .paywall(let context): PaywallView(purchase: purchase, context: context)
                 }
             }
             .manageSubscriptionsSheet(isPresented: $showManageSubscriptions)
@@ -95,10 +99,15 @@ struct SettingsView: View {
             .alert("Store Error", isPresented: Binding(
                 // The paywall sheet shows its own Store Error alert; presenting this one
                 // underneath it would fail and could clear the error before it is seen.
-                get: { purchase.lastError != nil && activeSheet != .paywall },
+                get: { purchase.lastError != nil && !isPaywallOpen },
                 set: { if !$0 { purchase.lastError = nil } }
             ), actions: { Button("OK") { purchase.lastError = nil } },
                message: { Text(purchase.lastError ?? "") })
+            .alert("Restore finished", isPresented: Binding(
+                get: { restoreMessage != nil },
+                set: { if !$0 { restoreMessage = nil } }
+            ), actions: { Button("OK") { restoreMessage = nil } },
+               message: { Text(restoreMessage ?? "") })
             // Present the reminder only after the dialog has fully closed, or the alert can fail to show.
             .onChange(of: showRemoveCertConfirm) { _, isShowing in
                 guard !isShowing, pendingProfileReminder else { return }
@@ -106,15 +115,17 @@ struct SettingsView: View {
                 showRemoveProfileReminder = true
             }
             .confirmationDialog("Delete all saved LAN devices, including names and notes?", isPresented: $showDeleteAllDevices, titleVisibility: .visible) {
-                Button("Delete All", role: .destructive) { deleteAllFailed = !coordinator.deleteAllSavedDevices() }
+                Button("Delete All", role: .destructive) { deleteAllResult = coordinator.deleteAllSavedDevices() }
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("This also removes the change history and anything saved by a newer version of the app.")
             }
-            .alert("Saved devices could not be deleted", isPresented: $deleteAllFailed) {
+            .alert(deleteAllResult == .historyKept ? "Change history could not be deleted" : "Saved devices could not be deleted",
+                   isPresented: Binding(get: { deleteAllResult != .done }, set: { if !$0 { deleteAllResult = .done } })) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("Try again, or restart the app.")
+                Text(deleteAllResult == .historyKept ? "The saved devices were deleted. Try again, or restart the app."
+                                                     : "Nothing was deleted. Try again, or restart the app.")
             }
             .confirmationDialog("Remove the CA certificate?", isPresented: $showRemoveCertConfirm, titleVisibility: .visible) {
                 Button("Remove Certificate", role: .destructive) { removeCertificate() }
@@ -132,6 +143,44 @@ struct SettingsView: View {
                    },
                    message: { Text("mDNSShark deleted its copy of the certificate. To finish, open Settings, go to General › VPN & Device Management, choose the mDNSShark profile, and remove it.") })
         }
+    }
+
+    private var isPaywallOpen: Bool {
+        if case .paywall = activeSheet { return true }
+        return false
+    }
+
+    // MARK: - Upgrade
+
+    private var upgradeSection: some View {
+        let tlsStatus = UpgradeRowModel.tlsStatus(hasAccess: purchase.hasAccess, ownsLifetime: purchase.ownsLifetime, state: purchase.subscriptionState)
+        return Section("Upgrade") {
+            ForEach(UpgradeRowModel.rows(proTools: purchase.proToolsCardState, tlsStatus: tlsStatus, tlsFrom: purchase.lowestBilledText)) { row in
+                Button { activeSheet = .paywall(row.context) } label: { upgradeRow(row) }
+                    .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func upgradeRow(_ row: UpgradeRowModel) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: row.symbol).foregroundStyle(AppColors.info).frame(minWidth: 28).accessibilityHidden(true)
+            AdaptiveRow(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.title)
+                    Text(row.subtitle).font(.footnote).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let trailing = row.trailing { Text(trailing).font(.subheadline).foregroundStyle(.secondary) }
+            }
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Color(.tertiaryLabel))
+                .accessibilityHidden(true)
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: - TLS Inspection
@@ -193,12 +242,12 @@ struct SettingsView: View {
         } header: {
             Text("TLS Inspection")
         } footer: {
-            Text(purchase.hasAccess ? "Needs a trusted CA certificate. HTTPS is decrypted only while this is on." : "")
+            Text(purchase.hasAccess ? "Needs a trusted CA certificate. HTTPS is decrypted only while this is on." : "Every TLS plan includes Pro Tools.")
                 .font(.caption)
         }
     }
 
-    /// Locked state: the plans row plus status. Restore lives on the paywall sheet.
+    /// Locked state: the plans row plus status. Restore is on the paywall sheet and under About.
     @ViewBuilder
     private var tlsGateView: some View {
         seePlansRow
@@ -209,12 +258,12 @@ struct SettingsView: View {
 
     /// One row that opens the three-plan paywall sheet (the price detail lives in the sheet).
     private var seePlansRow: some View {
-        Button { activeSheet = .paywall } label: {
+        Button { activeSheet = .paywall(.tls) } label: {
             HStack {
                 AdaptiveRow(spacing: 8) {
                     Text("See plans")
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    if let billed = purchase.cheapestPlanBilledText {
+                    if let billed = purchase.lowestBilledText {
                         Text("from \(billed)")
                             .font(.footnote)
                             .foregroundColor(.secondary)
@@ -258,7 +307,7 @@ struct SettingsView: View {
 
     private var accessStatusText: String? {
         switch purchase.subscriptionState {
-        case .active(let date):    return "Subscribed. Renews \(date.formatted(date: .abbreviated, time: .omitted))."
+        case .active(let date):    return PaywallPricing.renewalStatus(renews: date, price: purchase.renewalPrice)
         case .cancelled(let date): return "Subscription ends \(date.formatted(date: .abbreviated, time: .omitted))."
         case .billingRetry:        return "Payment issue. Update your payment method in Manage Subscription to keep access."
         case .expired, .none:      return nil
@@ -288,15 +337,30 @@ struct SettingsView: View {
         }
     }
 
-    /// One row each, so each link has a full-width tap target.
-    @ViewBuilder
-    private var legalLinks: some View {
-        Link("Terms of Use", destination: Self.termsURL)
-            .font(.footnote)
-        Link("Support", destination: Self.supportURL)
-            .font(.footnote)
-        Link("Privacy Policy", destination: Self.privacyURL)
-            .font(.footnote)
+    /// The only place for the legal links; the paywalls keep just their own Restore.
+    private var accountSection: some View {
+        Section {
+            Button {
+                isRestoring = true
+                Task {
+                    if await purchase.restore() {
+                        restoreMessage = PaywallPricing.restoreMessage(hasTLS: purchase.hasAccess, ownsProTools: purchase.proToolsOwned)
+                    }
+                    isRestoring = false
+                }
+            } label: {
+                HStack {
+                    Text("Restore Purchases")
+                    Spacer()
+                    if isRestoring { ProgressView().controlSize(.small) }
+                }
+            }
+            .disabled(isRestoring)
+            Link("Terms of Use", destination: Self.termsURL)
+            Link("Privacy Policy", destination: Self.privacyURL)
+        } footer: {
+            Text("Restore re-checks your Apple Account for Pro Tools and TLS Inspection.")
+        }
     }
 
     static let termsURL = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
@@ -639,7 +703,9 @@ struct SettingsView: View {
             } label: {
                 Label("Acknowledgements", systemImage: "doc.text")
             }
-            legalLinks
+            Link(destination: Self.supportURL) {
+                Label("Support", systemImage: "questionmark.circle")
+            }
         }
     }
 }
@@ -647,7 +713,7 @@ struct SettingsView: View {
 // MARK: - TLS sheet routing
 
 private enum TLSSheet: Identifiable, Hashable {
-    case importPicker, pastePEM, generateCA, tlsWarning, paywall
+    case importPicker, pastePEM, generateCA, tlsWarning, paywall(PaywallContext)
     var id: Self { self }
 }
 

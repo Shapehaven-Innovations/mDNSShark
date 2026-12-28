@@ -92,6 +92,9 @@ struct PaymentVendorSkip: Equatable {
     }
 }
 
+/// How far the port probes got with a device; anything but `probed` means missing ports are unknown, not closed.
+enum ProbeCoverage: Equatable { case probed, pending, refused, skipped, otherNetwork }
+
 struct DiscoveredDevice: Identifiable, Equatable {
     let id: UUID
     var hostname: String
@@ -165,6 +168,13 @@ struct DiscoveredDevice: Identifiable, Equatable {
     var shownIcon: String { saved?.icon ?? (shownType == deviceType ? deviceIcon : shownType.symbol) }
     /// True when the user marked this device Unrecognized.
     var isMarkedUnrecognized: Bool { saved?.isUnrecognized == true }
+
+    var probeCoverage: ProbeCoverage {
+        if paymentVendorSkip != nil { return .skipped }
+        if probeRefused { return .refused }
+        if isOnLocalSubnet == false, !probeRequested { return .otherNetwork }
+        return probesSettled ? .probed : .pending
+    }
 
     /// Whether the system's default gateway is one of this device's addresses; nil when the gateway is unknown.
     var isDefaultGateway: Bool?

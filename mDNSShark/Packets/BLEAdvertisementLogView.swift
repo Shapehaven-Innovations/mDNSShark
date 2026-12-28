@@ -3,6 +3,7 @@ import SwiftUI
 /// The in-memory Bluetooth advertisement log, newest first, with JSON and CSV export.
 struct BLEAdvertisementLogView: View {
     @EnvironmentObject var bluetooth: BluetoothViewModel
+    @EnvironmentObject private var coordinator: AppCoordinator
     @Environment(\.dismiss) private var dismiss
     @State private var showClearConfirm = false
     @State private var showExportError = false
@@ -132,7 +133,10 @@ struct BLEAdvertisementLogView: View {
             return
         }
 
-        if !SharePresenter.share([url], completion: { try? FileManager.default.removeItem(at: url) }) {
+        if !SharePresenter.share([url], completion: { completed in
+            try? FileManager.default.removeItem(at: url)
+            if completed { coordinator.noteSuccess(.share) }
+        }) {
             try? fm.removeItem(at: url)
         }
     }

@@ -86,4 +86,40 @@ struct TLSEntitlementTests {
     func fallbackDropsRevokedLifetime() {
         #expect(TLSEntitlement.persistedFallback(.distantFuture, now: now, latestLifetimeRevoked: true) == nil)
     }
+
+    // MARK: Pro Tools
+
+    @Test func proToolsIncludedWithEveryTLSPlan() {
+        for plan in TLSInspectionProduct.all {
+            let expiry = TLSEntitlement.expiry(from: [entry(plan, expires: now.addingTimeInterval(day))])
+            #expect(ProToolsEntitlement.hasAccess(owned: false, tlsExpiry: expiry, now: now), "\(plan)")
+        }
+    }
+
+    @Test func expiredSubscriptionLosesIncludedProTools() {
+        #expect(!ProToolsEntitlement.hasAccess(owned: false, tlsExpiry: now.addingTimeInterval(-1), now: now))
+        #expect(!ProToolsEntitlement.hasAccess(owned: false, tlsExpiry: nil, now: now))
+    }
+
+    @Test func standaloneProToolsSurvivesTLSExpiry() {
+        let entries = [entry(ProToolsProduct.id), entry(TLSInspectionProduct.monthly, expires: now.addingTimeInterval(-day))]
+        #expect(ProToolsEntitlement.hasAccess(owned: ProToolsEntitlement.owned(from: entries), tlsExpiry: TLSEntitlement.expiry(from: entries), now: now))
+    }
+
+    @Test func refundedProToolsWithLiveTLSKeepsAccess() {
+        let entries = [entry(ProToolsProduct.id, revoked: true), entry(TLSInspectionProduct.monthly, expires: now.addingTimeInterval(day))]
+        #expect(!ProToolsEntitlement.owned(from: entries))
+        #expect(ProToolsEntitlement.hasAccess(owned: false, tlsExpiry: TLSEntitlement.expiry(from: entries), now: now))
+    }
+
+    @Test func proToolsProductDoesNotSetTLSExpiry() {
+        #expect(TLSEntitlement.expiry(from: [entry(ProToolsProduct.id)]) == nil)
+    }
+
+    @Test func persistedProToolsDroppedOnlyWhenLatestRevoked() {
+        #expect(ProToolsEntitlement.persistedFallback(true, latestRevoked: nil))
+        #expect(ProToolsEntitlement.persistedFallback(true, latestRevoked: false))
+        #expect(!ProToolsEntitlement.persistedFallback(true, latestRevoked: true))
+        #expect(!ProToolsEntitlement.persistedFallback(false, latestRevoked: false))
+    }
 }

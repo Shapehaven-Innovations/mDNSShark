@@ -2,17 +2,12 @@
 import SwiftUI
 
 struct SecurityView: View {
-    /// One sheet at a time, so a single item-driven sheet on the List.
-    private enum ActiveSheet: String, Identifiable {
-        case share, advisory
-        var id: String { rawValue }
-    }
-
     @EnvironmentObject var securityVM: SecurityViewModel
     @EnvironmentObject var captureManager: PacketCaptureManager
     /// Section ids the user closed or opened; informational notices start closed.
     @State private var collapsed: Set<String> = [Severity.informational.sectionTitle]
-    @State private var activeSheet: ActiveSheet?
+    @State private var showAdvisory = false
+    @State private var export = ExportState()
     @State private var showRefreshSuccess = false
 
     private var vm: SecurityViewModel { securityVM }
@@ -22,12 +17,12 @@ struct SecurityView: View {
             List {
                 TabBanners(tab: .security)
                 if let advisory = vm.osAdvisory {
-                    Section { OSAdvisoryRow(advisory: advisory) { activeSheet = .advisory } }
+                    Section { OSAdvisoryRow(advisory: advisory) { showAdvisory = true } }
                 }
                 Section { SecurityStatsView(stats: SecurityStats(findings: vm.findings, vulnerableDevices: vm.vulnerableDeviceCount)) }
-                if !vm.findings.isEmpty { controls }
+                if !vm.findings.isEmpty || vm.coverage != nil { controls }
                 if vm.onScreenFindings.isEmpty {
-                    ScanEmptyState(symbol: "checkmark.shield", title: "No findings", text: "Run a scan to assess your network.")
+                    ScanEmptyState(symbol: "checkmark.shield", title: "No findings", text: vm.coverage?.text ?? "Run a scan to assess your network.")
                         .clearListRow()
                 } else {
                     findingsContent
@@ -38,28 +33,34 @@ struct SecurityView: View {
             .contentMargins(.top, 8, for: .scrollContent)
             .listSectionSpacing(.compact)
             .titleRow(.security)
-            .onLinkArrival { activeSheet = nil }
-            .sheet(item: $activeSheet) { sheet in
-                switch sheet {
-                case .share: ShareSheet(items: [vm.exportText])
-                case .advisory: if let advisory = vm.osAdvisory { OSAdvisoryDetailsView(advisory: advisory) }
-                }
+            .onLinkArrival { showAdvisory = false }
+            .sheet(isPresented: $showAdvisory) {
+                if let advisory = vm.osAdvisory { OSAdvisoryDetailsView(advisory: advisory) }
             }
             .task(id: vm.lastRefreshCompletedAt) { await showSuccessBriefly() }
         }
+        // On the stack, away from the list's own sheet, so each presentation has its own host.
+        .exports("Share report as", formats: ExportFormat.report, kind: SecurityReportPDF.fileKind, state: $export) { shareReport(as: $0) }
     }
 
     // MARK: - Subviews
 
-    /// How the findings are grouped, and the text report.
+    /// How the findings are grouped, and the report to share.
     private var controls: some View {
         HStack(spacing: 8) {
             if vm.onScreenFindings.isEmpty { Spacer() } else { groupPicker }
-            Button { activeSheet = .share } label: { Image(systemName: "square.and.arrow.up").font(.title3).tapTarget() }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Share report")
+            ExportButton(label: "Share report", state: $export)
         }
         .clearListRow()
+    }
+
+    private func shareReport(as format: ExportFormat) {
+        let report = vm.report
+        if format == .pdf {
+            export.share(kind: SecurityReportPDF.fileKind, ext: "pdf") { SecurityReportPDF.data(report) }
+        } else {
+            export.share(text: report.text)
+        }
     }
 
     private var groupPicker: some View {

@@ -374,9 +374,47 @@ struct LANInventoryServiceTests {
         #expect(inv.historyEntries.last?.bound.count == 1)
         inv.history.flush()
         #expect(try !String(contentsOf: changes, encoding: .utf8).contains(gone.uuidString))
-        #expect(inv.deleteAll())
+        #expect(inv.deleteAll() == .done)
         #expect(!exists(changes))
         #expect(inv.historyEntries.isEmpty)
+    }
+
+    /// The two files in their own folders, so one can be made impossible to delete; `restore` lifts that again.
+    private func splitInventory(locked: KeyPath<(devices: URL, changes: URL), URL>) throws -> (inv: LANInventory, files: (devices: URL, changes: URL), restore: () -> Void) {
+        let files = (devices: fileURL(), changes: fileURL().deletingLastPathComponent().appendingPathComponent("changes.json"))
+        let fm = FileManager.default
+        for url in [files.devices, files.changes] {
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        }
+        let now = Date()
+        try LANInventoryStore(fileURL: files.devices).replace(with: [LANRecord(userName: "TV", firstSeen: now, lastSeen: now)])
+        let history = LANChangeStore(fileURL: files.changes)
+        try history.upsert(LANScanEntry(startedAt: now, updatedAt: now, network: LANNetwork(subnet: "192.168.1.0/24"),
+                                        bound: [], seen: [], snapshots: [:], events: []), keeping: [])
+        history.flush()
+        let inv = LANInventory(store: LANInventoryStore(fileURL: files.devices), history: LANChangeStore(fileURL: files.changes), debounce: .seconds(60))
+        inv.history.finishLoading()
+        let folder = files[keyPath: locked].deletingLastPathComponent().path
+        try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder)
+        return (inv, files, { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder) })
+    }
+
+    @Test func aFailedDeleteOfTheDevicesLeavesTheHistoryToo() throws {
+        let (inv, files, restore) = try splitInventory(locked: \.devices)
+        defer { restore() }
+        #expect(inv.deleteAll() == .nothingDeleted)
+        #expect(inv.records.count == 1)
+        #expect(inv.historyEntries.count == 1)
+        #expect(exists(files.changes))
+    }
+
+    @Test func aFailedDeleteOfTheHistoryIsReportedAsThat() throws {
+        let (inv, files, restore) = try splitInventory(locked: \.changes)
+        defer { restore() }
+        #expect(inv.deleteAll() == .historyKept)
+        #expect(inv.records.isEmpty)
+        #expect(!exists(files.devices))
+        #expect(inv.historyEntries.count == 1)
     }
 
     @Test func theSavedDevicesFileKeepsItsFormat() async throws {
@@ -439,7 +477,7 @@ struct LANInventoryServiceTests {
         try Data(#"{"schema":99}"#.utf8).write(to: changes)
         let inv = inventory(url)
         #expect(inv.historyNotice?.contains("newer version") == true)
-        #expect(inv.deleteAll())
+        #expect(inv.deleteAll() == .done)
         #expect(inv.historyNotice == nil)
     }
 
@@ -487,7 +525,7 @@ struct LANInventoryServiceTests {
 
     @Test func historyDeletedBeforeItLoadedStaysDeleted() async throws {
         let (inv, _, changes) = await slowlyLoading()
-        #expect(inv.deleteAll())
+        #expect(inv.deleteAll() == .done)
         #expect(inv.historyLoaded)
         // Past the point where the held-up load would have delivered.
         try await Task.sleep(for: .milliseconds(500))

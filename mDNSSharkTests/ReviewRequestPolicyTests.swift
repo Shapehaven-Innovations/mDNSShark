@@ -15,7 +15,7 @@ struct ReviewRequestPolicyTests {
     private func policy(_ defaults: UserDefaults, version: String = "1.0", launches: Int = 2, scans: Int = 3) -> ReviewRequestPolicy {
         let policy = ReviewRequestPolicy(defaults: defaults, appVersion: version)
         for _ in 0..<launches { policy.noteLaunch() }
-        for _ in 0..<scans { policy.noteSuccessfulScan(deviceCount: 4) }
+        for _ in 0..<scans { policy.noteSuccess(.scan(deviceCount: 4)) }
         return policy
     }
 
@@ -23,12 +23,12 @@ struct ReviewRequestPolicyTests {
     func launchThreshold() {
         let defaults = freshDefaults()
         let p = policy(defaults, launches: 0)
-        #expect(!p.consumeScanRequest(isQuiet: true, now: start)) // brand-new install
+        #expect(!p.consumeRequest(isQuiet: true, now: start)) // brand-new install
         p.noteLaunch()
-        #expect(!p.consumeScanRequest(isQuiet: true, now: start))
+        #expect(!p.consumeRequest(isQuiet: true, now: start))
         #expect(defaults.object(forKey: ReviewRequestPolicy.Key.lastAskedDate) == nil)
         p.noteLaunch()
-        #expect(p.consumeScanRequest(isQuiet: true, now: start))
+        #expect(p.consumeRequest(isQuiet: true, now: start))
     }
 
     @Test("not quiet records nothing, and the same moment asks once quiet")
@@ -36,10 +36,10 @@ struct ReviewRequestPolicyTests {
         let defaults = freshDefaults()
         let p = policy(defaults)
         #expect(p.isDue(now: start))
-        #expect(!p.consumeScanRequest(isQuiet: false, now: start))
+        #expect(!p.consumeRequest(isQuiet: false, now: start))
         #expect(defaults.object(forKey: ReviewRequestPolicy.Key.lastAskedDate) == nil)
         #expect(defaults.string(forKey: ReviewRequestPolicy.Key.lastAskedVersion) == nil)
-        #expect(p.consumeScanRequest(isQuiet: true, now: start))
+        #expect(p.consumeRequest(isQuiet: true, now: start))
         #expect(!p.isDue(now: start))
     }
 
@@ -67,27 +67,27 @@ struct ReviewRequestPolicyTests {
     @Test("a last ask dated in the future, after a clock rollback, does not ask")
     func clockRolledBack() {
         let defaults = freshDefaults()
-        #expect(policy(defaults, version: "1.0").consumeScanRequest(isQuiet: true, now: start))
+        #expect(policy(defaults, version: "1.0").consumeRequest(isQuiet: true, now: start))
         let next = ReviewRequestPolicy(defaults: defaults, appVersion: "1.1")
-        #expect(!next.consumeScanRequest(isQuiet: true, now: start - 30 * day))
+        #expect(!next.consumeRequest(isQuiet: true, now: start - 30 * day))
         #expect(defaults.object(forKey: ReviewRequestPolicy.Key.lastAskedDate) as? Date == start)
     }
 
     @Test("a new version with fewer than two launches does not ask")
     func newVersionUnderLaunchThreshold() {
         let p = policy(freshDefaults(), version: "2.0", launches: 1)
-        #expect(!p.consumeScanRequest(isQuiet: true, now: start))
+        #expect(!p.consumeRequest(isQuiet: true, now: start))
         p.noteLaunch()
-        #expect(p.consumeScanRequest(isQuiet: true, now: start))
+        #expect(p.consumeRequest(isQuiet: true, now: start))
     }
 
     @Test("asks once per app version, even after the throttle")
     func oncePerVersion() {
         let defaults = freshDefaults()
         let p = policy(defaults)
-        #expect(p.consumeScanRequest(isQuiet: true, now: start))
-        #expect(!p.consumeScanRequest(isQuiet: true, now: start + 1))
-        #expect(!p.consumeScanRequest(isQuiet: true, now: start + 200 * day))
+        #expect(p.consumeRequest(isQuiet: true, now: start))
+        #expect(!p.consumeRequest(isQuiet: true, now: start + 1))
+        #expect(!p.consumeRequest(isQuiet: true, now: start + 200 * day))
         #expect(defaults.string(forKey: ReviewRequestPolicy.Key.lastAskedVersion) == "1.0")
         #expect(defaults.object(forKey: ReviewRequestPolicy.Key.lastAskedDate) as? Date == start)
     }
@@ -95,11 +95,11 @@ struct ReviewRequestPolicyTests {
     @Test("a new version still waits out the 30 days")
     func throttledFor30Days() {
         let defaults = freshDefaults()
-        #expect(policy(defaults, version: "1.0").consumeScanRequest(isQuiet: true, now: start))
+        #expect(policy(defaults, version: "1.0").consumeRequest(isQuiet: true, now: start))
         let next = ReviewRequestPolicy(defaults: defaults, appVersion: "1.1")
-        #expect(!next.consumeScanRequest(isQuiet: true, now: start + 29 * day))
+        #expect(!next.consumeRequest(isQuiet: true, now: start + 29 * day))
         #expect(defaults.string(forKey: ReviewRequestPolicy.Key.lastAskedVersion) == "1.0")
-        #expect(next.consumeScanRequest(isQuiet: true, now: start + 30 * day))
+        #expect(next.consumeRequest(isQuiet: true, now: start + 30 * day))
         #expect(defaults.string(forKey: ReviewRequestPolicy.Key.lastAskedVersion) == "1.1")
         #expect(defaults.object(forKey: ReviewRequestPolicy.Key.lastAskedDate) as? Date == start + 30 * day)
     }
@@ -110,60 +110,89 @@ struct ReviewRequestPolicyTests {
     func scansUnderTwoDevicesDoNotCount() {
         let defaults = freshDefaults()
         let p = policy(defaults, scans: 0)
-        for _ in 0..<10 { p.noteSuccessfulScan(deviceCount: 1) }
-        p.noteSuccessfulScan(deviceCount: 0)
-        #expect(defaults.integer(forKey: ReviewRequestPolicy.Key.successfulScanCount) == 0)
-        #expect(!p.isDueAfterScan(now: start))
+        for _ in 0..<10 { p.noteSuccess(.scan(deviceCount: 1)) }
+        p.noteSuccess(.scan(deviceCount: 0))
+        #expect(defaults.integer(forKey: ReviewRequestPolicy.Key.successCount) == 0)
+        #expect(!p.isDueAfterSuccess(now: start))
     }
 
     @Test("the third successful scan makes the post-scan ask possible")
     func thirdSuccessfulScan() {
         let p = policy(freshDefaults(), scans: 0)
-        p.noteSuccessfulScan(deviceCount: 5)
-        p.noteSuccessfulScan(deviceCount: 2)
-        #expect(!p.isDueAfterScan(now: start))
-        p.noteSuccessfulScan(deviceCount: 3)
-        #expect(p.isDueAfterScan(now: start))
+        p.noteSuccess(.scan(deviceCount: 5))
+        p.noteSuccess(.scan(deviceCount: 2))
+        #expect(!p.isDueAfterSuccess(now: start))
+        p.noteSuccess(.scan(deviceCount: 3))
+        #expect(p.isDueAfterSuccess(now: start))
     }
 
     @Test("good scans do not skip the launch threshold")
     func launchThresholdStillApplies() {
         let p = policy(freshDefaults(), launches: 1, scans: 0)
-        for _ in 0..<3 { p.noteSuccessfulScan(deviceCount: 4) }
-        #expect(!p.isDueAfterScan(now: start))
+        for _ in 0..<3 { p.noteSuccess(.scan(deviceCount: 4)) }
+        #expect(!p.isDueAfterSuccess(now: start))
         p.noteLaunch()
-        #expect(p.isDueAfterScan(now: start))
+        #expect(p.isDueAfterSuccess(now: start))
     }
 
     @Test("a post-scan ask needs the scan count, quiet, and records once")
     func consumeScanRequestRules() {
         let defaults = freshDefaults()
         let p = policy(defaults, scans: 0)
-        #expect(!p.consumeScanRequest(isQuiet: true, now: start)) // no scans yet
-        for _ in 0..<3 { p.noteSuccessfulScan(deviceCount: 4) }
-        #expect(!p.consumeScanRequest(isQuiet: false, now: start))
+        #expect(!p.consumeRequest(isQuiet: true, now: start)) // no scans yet
+        for _ in 0..<3 { p.noteSuccess(.scan(deviceCount: 4)) }
+        #expect(!p.consumeRequest(isQuiet: false, now: start))
         #expect(defaults.object(forKey: ReviewRequestPolicy.Key.lastAskedDate) == nil)
-        #expect(p.consumeScanRequest(isQuiet: true, now: start))
-        #expect(!p.consumeScanRequest(isQuiet: true, now: start + 1)) // once per version
+        #expect(p.consumeRequest(isQuiet: true, now: start))
+        #expect(!p.consumeRequest(isQuiet: true, now: start + 1)) // once per version
     }
 
     @Test("an ask made by an older version still waits thirty days")
     func anOlderVersionsAskStillWaitsThirtyDays() {
         let defaults = freshDefaults()
-        #expect(policy(defaults, version: "1.15").consumeScanRequest(isQuiet: true, now: start))
+        #expect(policy(defaults, version: "1.15").consumeRequest(isQuiet: true, now: start))
         let next = ReviewRequestPolicy(defaults: defaults, appVersion: "2.0")
-        #expect(!next.isDueAfterScan(now: start + 29 * day))
-        #expect(next.isDueAfterScan(now: start + 30 * day))
+        #expect(!next.isDueAfterSuccess(now: start + 29 * day))
+        #expect(next.isDueAfterSuccess(now: start + 30 * day))
     }
 
     @Test("the scan count survives a version bump")
     func scanCountSurvivesVersionBump() {
         let defaults = freshDefaults()
         let old = policy(defaults, version: "1.0", scans: 0)
-        for _ in 0..<3 { old.noteSuccessfulScan(deviceCount: 4) }
-        #expect(old.consumeScanRequest(isQuiet: true, now: start))
+        for _ in 0..<3 { old.noteSuccess(.scan(deviceCount: 4)) }
+        #expect(old.consumeRequest(isQuiet: true, now: start))
         let next = ReviewRequestPolicy(defaults: defaults, appVersion: "1.1")
-        #expect(next.isDueAfterScan(now: start + 30 * day))
+        #expect(next.isDueAfterSuccess(now: start + 30 * day))
+    }
+
+    // MARK: shares and stopped captures
+
+    @Test func noteSuccessCountsScansSharesAndStoppedCapturesTogether() {
+        let defaults = freshDefaults()
+        let p = policy(defaults, scans: 0)
+        p.noteSuccess(.scan(deviceCount: 4))
+        p.noteSuccess(.share)
+        #expect(!p.isDueAfterSuccess())
+        p.noteSuccess(.captureStopped(packets: 12))
+        #expect(p.isDueAfterSuccess())
+    }
+
+    @Test func emptyCaptureStopIsNotASuccess() {
+        let p = policy(freshDefaults(), scans: 0)
+        p.noteSuccess(.captureStopped(packets: 0))
+        #expect(p.successCount == 0)
+    }
+
+    @Test func oldScanCountKeyMigratesOnce() {
+        let defaults = freshDefaults()
+        defaults.set(2, forKey: ReviewRequestPolicy.Key.oldScanCount)
+        let p = policy(defaults, scans: 0)
+        #expect(p.successCount == 2)
+        p.noteSuccess(.share)
+        p.noteSuccess(.share)
+        #expect(p.successCount == 4)
+        #expect(defaults.object(forKey: ReviewRequestPolicy.Key.oldScanCount) == nil)
     }
 
     #if DEBUG
@@ -172,9 +201,9 @@ struct ReviewRequestPolicyTests {
         let defaults = freshDefaults()
         let p = policy(defaults, scans: 0)
         defaults.set(true, forKey: ReviewRequestPolicy.Key.debugForce)
-        #expect(p.isDueAfterScan(now: start))
-        #expect(p.consumeScanRequest(isQuiet: true, now: start))
-        #expect(!p.isDueAfterScan(now: start + 1))
+        #expect(p.isDueAfterSuccess(now: start))
+        #expect(p.consumeRequest(isQuiet: true, now: start))
+        #expect(!p.isDueAfterSuccess(now: start + 1))
     }
     #endif
 }

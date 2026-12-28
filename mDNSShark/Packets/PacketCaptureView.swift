@@ -3,6 +3,7 @@ import SwiftUI
 
 struct PacketCaptureView: View {
     @EnvironmentObject var captureManager: PacketCaptureManager
+    @EnvironmentObject private var coordinator: AppCoordinator
     @State private var selectedProtocol = "All"
     @State private var decryptedOnly = false
     @State private var showWarning = false
@@ -84,7 +85,12 @@ struct PacketCaptureView: View {
     private var captureBar: some View {
         HStack(spacing: 8) {
             Button {
-                if captureManager.isCapturing { captureManager.stopCapture() } else { showWarning = true }
+                if captureManager.isCapturing {
+                    captureManager.stopCapture()
+                    coordinator.noteSuccess(.captureStopped(packets: captureManager.packets.count))
+                } else {
+                    showWarning = true
+                }
             } label: {
                 Label(captureManager.isCapturing ? "Stop capture" : "Start capture",
                       systemImage: captureManager.isCapturing ? "stop.fill" : "record.circle")
@@ -232,7 +238,7 @@ struct PacketCaptureView: View {
             }
         }
 
-        SharePresenter.share(items)
+        SharePresenter.share(items) { if $0 { coordinator.noteSuccess(.share) } }
     }
 
     // Names exports by capture start (meta captureStart, else first packet) so pcap and meta pair up.

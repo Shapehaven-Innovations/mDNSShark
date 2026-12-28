@@ -190,14 +190,14 @@ struct PaywallPricingTests {
         #expect(PaywallPricing.billedText(price: nil, period: "year") == nil)
     }
 
-    @Test("row subtitles always state the amount")
+    @Test("subscription rows state the amount, lifetime has it beside the row")
     func rowSubtitlesStateAmount() {
         #expect(PaywallPricing.rowSubtitle(for: .yearly, trialText: trial, billed: yearlyBilled, lifetimePrice: lifetime)
                 == "3-day free trial, then $14.99/year")
         #expect(PaywallPricing.rowSubtitle(for: .monthly, trialText: nil, billed: monthlyBilled, lifetimePrice: lifetime)
                 == "Billed $2.99/month")
         #expect(PaywallPricing.rowSubtitle(for: .lifetime, trialText: trial, billed: nil, lifetimePrice: lifetime)
-                == "$29.99 one-time purchase")
+                == "One-time purchase")
         #expect(PaywallPricing.rowSubtitle(for: .yearly, trialText: trial, billed: nil, lifetimePrice: lifetime) == nil)
     }
 
@@ -299,5 +299,70 @@ struct PaywallPricingTests {
         for state in [SubscriptionUIState.billingRetry, .expired, .none] {
             #expect(PaywallPricing.currentPlanSubtitle(state: state) == nil)
         }
+    }
+
+    // MARK: Pro Tools
+
+    @Test func lifetimeOwnerSeesIncludedNotBuy() {
+        #expect(PaywallPricing.proToolsCardState(owned: false, hasTLS: true, price: "$1.00") == .included)
+        #expect(PaywallPricing.proToolsCardState(owned: true, hasTLS: true, price: "$1.00") == .purchased)
+        #expect(PaywallPricing.proToolsCardState(owned: true, hasTLS: false, price: nil) == .purchased)
+        #expect(PaywallPricing.proToolsCardState(owned: false, hasTLS: false, price: "$1.00") == .buy(price: "$1.00"))
+        #expect(PaywallPricing.proToolsButtonTitle(.buy(price: "$1.00")) == "Buy Pro Tools for $1.00")
+        #expect(!PaywallPricing.proToolsButtonTitle(.included).contains("Buy"))
+    }
+
+    @Test func proToolsCardUnavailableWithoutPrice() {
+        #expect(PaywallPricing.proToolsCardState(owned: false, hasTLS: false, price: nil) == .unavailable)
+    }
+
+    @Test func proToolsContextFallsBackToTLSWithoutProduct() {
+        #expect(PaywallPricing.shownContext(.proTools, card: .unavailable, loadFinished: true) == .tls)
+        #expect(PaywallPricing.shownContext(.proTools, card: .unavailable, loadFinished: false) == .proTools)
+        for card in [ProToolsCardState.buy(price: "$1.00"), .included, .purchased] {
+            #expect(PaywallPricing.shownContext(.proTools, card: card, loadFinished: true) == .proTools)
+        }
+        #expect(PaywallPricing.shownContext(.tls, card: .buy(price: "$1.00"), loadFinished: true) == .tls)
+    }
+
+    @Test func differentTrialTextsPerPlanNeverSwap() {
+        for (plan, trial, billed) in [(PurchaseManager.Plan.yearly, "7-day free trial", "$20.00/year"), (.monthly, "3-day free trial", "$3.00/month")] {
+            let expected = "\(trial), then \(billed)"
+            #expect(PaywallPricing.rowSubtitle(for: plan, trialText: trial, billed: billed, lifetimePrice: nil) == expected)
+            #expect(PaywallPricing.offerLine(for: plan, currentPlan: nil, trialText: trial, billed: billed, lifetimePrice: nil) == expected)
+        }
+    }
+
+    @Test func restoreSaysWhatIsActive() {
+        #expect(PaywallPricing.restoreMessage(hasTLS: true, ownsProTools: false).contains("TLS Inspection and Pro Tools"))
+        #expect(PaywallPricing.restoreMessage(hasTLS: false, ownsProTools: true) == "Pro Tools is active.")
+        #expect(PaywallPricing.restoreMessage(hasTLS: false, ownsProTools: false).hasPrefix("No active purchases"))
+    }
+
+    // MARK: the subscriber's own price
+
+    private func dollars(_ amount: String) -> SubscriberPrice { SubscriberPrice(amount: Decimal(string: amount)!, currencyCode: "USD") }
+
+    @Test func currentPlanPricePrefersRenewalPrice() {
+        let own = PaywallPricing.ownPrice(renewal: dollars("1.50"), renewsSamePlan: true, paid: dollars("1.25"))
+        #expect(own == dollars("1.50"))
+        #expect(PaywallPricing.currentPlanPrice(own: own, displayPrice: "$9.99") == dollars("1.50").text)
+    }
+
+    @Test func aSwitchedRenewalIsNotTheCurrentPlansPrice() {
+        #expect(PaywallPricing.ownPrice(renewal: dollars("30"), renewsSamePlan: false, paid: dollars("1.25")) == dollars("1.25"))
+        #expect(PaywallPricing.ownPrice(renewal: dollars("30"), renewsSamePlan: false, paid: nil) == nil)
+    }
+
+    @Test func currentPlanPriceFallsBackToDisplayPrice() {
+        #expect(PaywallPricing.currentPlanPrice(own: nil, displayPrice: "$9.99") == "$9.99")
+        #expect(SubscriberPrice(amount: 2, currencyCode: nil) == nil)
+        #expect(SubscriberPrice(amount: nil, currencyCode: "USD") == nil)
+    }
+
+    @Test func renewalStatusNamesThePriceOnlyWhenKnown() {
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(PaywallPricing.renewalStatus(renews: date, price: dollars("1.50")).hasSuffix(" at \(dollars("1.50").text)."))
+        #expect(!PaywallPricing.renewalStatus(renews: date, price: nil).contains(" at "))
     }
 }

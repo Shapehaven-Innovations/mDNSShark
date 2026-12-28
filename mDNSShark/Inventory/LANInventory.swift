@@ -7,6 +7,9 @@ import os
 /// Writes happen only from `connect(to:)`'s wiring: when a scan finishes, and after a debounce for late evidence while idle.
 @MainActor
 final class LANInventory: ObservableObject {
+    /// What "Delete all saved devices" did; the saved devices go first, so a failure there leaves the history too.
+    enum DeleteAllResult: Equatable { case done, nothingDeleted, historyKept }
+
     /// What matched a row to its record, for the detail screen.
     enum MatchKind: Equatable { case mac, host, ip }
 
@@ -313,15 +316,19 @@ final class LANInventory: ObservableObject {
 
     /// Removes the saved file, the change history and their aside copies. The widget snapshot is last-scan data and is left alone.
     @discardableResult
-    func deleteAll() -> Bool {
+    func deleteAll() -> DeleteAllResult {
+        do { try store.deleteAll() } catch {
+            logger.error("Delete all failed: \(error.localizedDescription, privacy: .public)")
+            return .nothingDeleted
+        }
+        var result = DeleteAllResult.done
         do {
             try history.deleteAll()
             historyEntries = []
             historyLoaded = true
-            try store.deleteAll()
         } catch {
-            logger.error("Delete all failed: \(error.localizedDescription, privacy: .public)")
-            return false
+            logger.error("Change history delete failed: \(error.localizedDescription, privacy: .public)")
+            result = .historyKept
         }
         suppressedRows.formUnion(bindings.keys)
         suppressedRows.formUnion((scanVM?.devices ?? []).map(\.id))
@@ -334,7 +341,7 @@ final class LANInventory: ObservableObject {
         matchedBy = [:]
         suggestions = []
         ambiguousCandidates = [:]
-        return true
+        return result
     }
 
     /// A new scan may save again, including a device that was forgotten.

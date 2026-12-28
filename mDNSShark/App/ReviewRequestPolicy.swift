@@ -7,13 +7,31 @@ struct ReviewRequestPolicy {
     static let minimumDaysBetweenAsks = 30
     /// A scan counts as a success moment only when it found at least this many devices.
     static let minimumDevicesForSuccessfulScan = 2
-    static let successfulScansNeeded = 3
+    static let successesNeeded = 3
+
+    /// The moments that count toward the ask.
+    enum SuccessKind: Equatable {
+        case scan(deviceCount: Int)
+        /// A share the user completed; a cancelled one is not reported.
+        case share
+        case captureStopped(packets: Int)
+
+        var counts: Bool {
+            switch self {
+            case .scan(let deviceCount): return deviceCount >= ReviewRequestPolicy.minimumDevicesForSuccessfulScan
+            case .share: return true
+            case .captureStopped(let packets): return packets > 0
+            }
+        }
+    }
 
     enum Key {
         static let launchCount = "review.launchCount"
         static let lastAskedDate = "review.lastAskedDate"
         static let lastAskedVersion = "review.lastAskedVersion"
-        static let successfulScanCount = "review.successfulScanCount"
+        static let successCount = "review.successCount"
+        /// Written by versions that counted scans only; read until the first new success.
+        static let oldScanCount = "review.successfulScanCount"
         #if DEBUG
         /// Debug builds only: skips the scan threshold so the flow can be tried in the Simulator.
         static let debugForce = "review.debugForce"
@@ -34,11 +52,14 @@ struct ReviewRequestPolicy {
         defaults.set(defaults.integer(forKey: Key.launchCount) + 1, forKey: Key.launchCount)
     }
 
-    /// Call when a scan ends; only scans that found real devices count, and the count is lifetime, not per version.
-    func noteSuccessfulScan(deviceCount: Int) {
-        guard deviceCount >= Self.minimumDevicesForSuccessfulScan else { return }
-        defaults.set(defaults.integer(forKey: Key.successfulScanCount) + 1, forKey: Key.successfulScanCount)
+    /// The count is lifetime, not per version.
+    func noteSuccess(_ kind: SuccessKind) {
+        guard kind.counts else { return }
+        defaults.set(successCount + 1, forKey: Key.successCount)
+        defaults.removeObject(forKey: Key.oldScanCount)
     }
+
+    var successCount: Int { defaults.integer(forKey: Key.successCount) + defaults.integer(forKey: Key.oldScanCount) }
 
     /// Rows that count toward a successful scan: everything but the assumed gateway and this phone.
     static func countedDevices(_ devices: [DiscoveredDevice], ownAddressKeys: Set<String>) -> Int {
@@ -66,18 +87,18 @@ struct ReviewRequestPolicy {
         return true
     }
 
-    /// `isDue` plus enough successful scans: the rule for asking right after a scan finishes.
-    func isDueAfterScan(now: Date = Date()) -> Bool {
+    /// `isDue` plus enough successes: the rule for asking right after one of them.
+    func isDueAfterSuccess(now: Date = Date()) -> Bool {
         guard isDue(now: now) else { return false }
         #if DEBUG
         if defaults.bool(forKey: Key.debugForce) { return true }
         #endif
-        return defaults.integer(forKey: Key.successfulScanCount) >= Self.successfulScansNeeded
+        return successCount >= Self.successesNeeded
     }
 
     /// True when a prompt may be requested now; a true result is recorded as this version's ask.
-    func consumeScanRequest(isQuiet: Bool, now: Date = Date()) -> Bool {
-        guard isQuiet, isDueAfterScan(now: now) else { return false }
+    func consumeRequest(isQuiet: Bool, now: Date = Date()) -> Bool {
+        guard isQuiet, isDueAfterSuccess(now: now) else { return false }
         recordAsk(now: now)
         return true
     }

@@ -21,12 +21,29 @@ enum ChangeHistoryText {
     }
 }
 
+/// Which recorded scans may be shown. The latest one is free; the earlier ones are only hidden, never deleted.
+struct ChangeHistoryAccess: Equatable {
+    /// Scans with changes, newest first.
+    let shown: [LANScanEntry]
+    let lockedCount: Int
+
+    /// `entries` is oldest first, as stored.
+    init(entries: [LANScanEntry], hasProTools: Bool) {
+        let changed = entries.reversed().filter { !$0.events.isEmpty }
+        shown = hasProTools ? changed : changed.filter { $0.startedAt == entries.last?.startedAt }
+        lockedCount = changed.count - shown.count
+    }
+}
+
 /// Every recorded scan that found a change, newest first.
 struct ChangesView: View {
     @EnvironmentObject private var lanInventory: LANInventory
+    @ObservedObject private var purchase = PurchaseManager.shared
+    @State private var showPaywall = false
 
     var body: some View {
-        let entries = lanInventory.historyEntries.reversed().filter { !$0.events.isEmpty }
+        let access = ChangeHistoryAccess(entries: lanInventory.historyEntries, hasProTools: purchase.hasProTools)
+        let entries = access.shown
         let newest = lanInventory.latestEntry ?? lanInventory.historyEntries.last
         List {
             if let notice = lanInventory.historyNotice {
@@ -34,6 +51,8 @@ struct ChangesView: View {
             }
             if !lanInventory.historyLoaded {
                 ProgressView("Loading change history").frame(maxWidth: .infinity, minHeight: 88).clearListRow()
+            } else if entries.isEmpty, access.lockedCount > 0 {
+                Section { Text("The latest scan found no changes.") }
             } else if entries.isEmpty, lanInventory.historyNotice == nil {
                 Section {
                     ContentUnavailableView {
@@ -66,11 +85,35 @@ struct ChangesView: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isHeader)
                 } footer: {
-                    if entry.startedAt == entries.first?.startedAt { Text(ChangeHistoryText.footer(for: newest)) }
+                    if entry.startedAt == entries.first?.startedAt { Text(ChangeHistoryText.footer(for: entry)) }
                 }
             }
+            if access.lockedCount > 0 { lockedRow(access.lockedCount) }
         }
+        .onLinkArrival { showPaywall = false }
+        .sheet(isPresented: $showPaywall) { PaywallView(purchase: purchase, context: .proTools) }
         .listStyle(.insetGrouped)
         .detailScreen("Change history")
+    }
+
+    private func lockedRow(_ count: Int) -> some View {
+        Section {
+            Button { showPaywall = true } label: {
+                AdaptiveRow(spacing: 12) {
+                    Image(systemName: "lock.fill").foregroundStyle(.secondary).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Earlier scans are part of Pro Tools").foregroundStyle(.primary)
+                        Text(count == 1 ? "1 earlier scan with changes" : "\(count) earlier scans with changes").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("See plans").foregroundStyle(AppColors.infoText)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        } footer: {
+            Text("They stay on this device either way.")
+        }
     }
 }
