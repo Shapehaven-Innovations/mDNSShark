@@ -789,6 +789,9 @@ final class NetworkScanViewModel: ObservableObject {
         return ScanMerge(devices: rows, services: services)
     }
 
+    /// True once this scan read a MAC from the system's address table, which some iOS versions keep hidden.
+    var arpListedMACs: Bool { rawEnrichmentsByIP.values.contains { $0.contains { $0.source == .arpTableLookup && $0.mac != nil } } }
+
     /// Probe results for every address in a device's group: this scan's once its probe set answered, else the carried previous
     /// scan's together with whatever partial result has arrived so far (merge is order-independent).
     private func enrichments(forAddresses addresses: Set<String>) -> [DeviceEnrichment] {
@@ -880,7 +883,7 @@ final class NetworkScanViewModel: ObservableObject {
     /// trusted: NAS boxes put fake Mac models in `_device-info._tcp`, and the service types alone are used by third-party speakers and TVs.
     private func appleManufacturer(serviceType: String, txtRecords: [String: String]?) -> String? {
         // Continuity services no third-party device is known to advertise.
-        if serviceType == "_rdlink._tcp" || serviceType == "_companion-link._tcp" { return "Apple" }
+        if ["_rdlink._tcp", "_companion-link._tcp", "_remotepairing._tcp"].contains(serviceType) { return "Apple" }
         guard serviceType == "_airplay._tcp" || serviceType == "_raop._tcp",
               let model = txtRecords?["model"] ?? txtRecords?["am"] else { return nil }
         let applePrefixes = ["Mac", "iMac", "iPhone", "iPad", "iPod", "AppleTV", "AudioAccessory", "AirPort", "Watch", "RealityDevice"]

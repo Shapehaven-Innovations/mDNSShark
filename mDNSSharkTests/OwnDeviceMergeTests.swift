@@ -2,6 +2,7 @@
 import Testing
 import Foundation
 import UIKit
+import DeviceFingerprint
 @testable import mDNSShark
 
 @MainActor
@@ -50,6 +51,41 @@ struct OwnDeviceMergeTests {
         #expect(own?.displayInferredOS == "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)")
         #expect(own?.macDisplay(isOwnPhone: true) == "Not readable by iOS")
         #expect(other?.manufacturer == nil && other?.inferredOS == nil && other?.ownModel == nil)
+    }
+
+    @Test("another iPhone that advertises only remote pairing names Apple and iOS, and says why it has no MAC")
+    func otherSleepingPhone() {
+        let row = bonjourRow(type: "_remotepairing._tcp", name: "x", ip: "192.168.8.40", host: "Sams-iPhone.local.", port: 49152)
+        var other = viewModel(own: phone).merge(raw: [row])[0]
+        #expect(other.manufacturer == "Apple" && other.deviceType == .phone && other.displayInferredOS == "iOS (likely)")
+        other.isOnLocalSubnet = true
+        other.probesSettled = false
+        #expect(other.missingMACNote(isOwnPhone: false, macsListed: true) == nil)
+        other.probesSettled = true
+        #expect(other.missingMACNote(isOwnPhone: false, macsListed: true) != nil)
+        #expect(other.missingMACNote(isOwnPhone: false, macsListed: false) == nil && other.missingMACNote(isOwnPhone: true, macsListed: true) == nil)
+        other.macAddress = "0e:00:00:00:00:01"
+        #expect(other.missingMACNote(isOwnPhone: false, macsListed: true) == nil)
+    }
+
+    @Test("MACs count as listed only when the system's address table gave one, not when an advertisement did")
+    func addressTableListsMACs() {
+        let vm = viewModel(own: phone)
+        func result(_ source: EnrichmentSource) -> [DeviceEnrichment] {
+            [DeviceEnrichment(mac: "0e:00:00:00:00:01", manufacturer: nil, inferredOS: nil, openPorts: [], source: source)]
+        }
+        vm.ingestEnrichment(ip: "192.168.8.30", enrichments: result(.ouiLookup))
+        #expect(!vm.arpListedMACs)
+        vm.ingestEnrichment(ip: "192.168.8.30", enrichments: result(.arpTableLookup))
+        #expect(vm.arpListedMACs)
+    }
+
+    @Test("a Mac keeps its maker as the OS hint, and an Android phone gets no iOS")
+    func iOSHintIsForApplePhonesOnly() {
+        var mac = DiscoveredDevice(hostname: "Mac.local", ipAddress: "192.168.8.41", manufacturer: "Apple", inferredOS: "Apple")
+        #expect(mac.displayInferredOS == "Apple")
+        mac = DiscoveredDevice(hostname: "Android_1.local", ipAddress: "192.168.8.42")
+        #expect(mac.deviceType == .phone && mac.displayInferredOS == nil)
     }
 
     @Test("the system's own model sets the type whatever the phone is called")
