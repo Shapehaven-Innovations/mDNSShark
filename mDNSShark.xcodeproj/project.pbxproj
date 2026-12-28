@@ -104,6 +104,7 @@
 				PacketDirection.swift,
 				PacketParser.swift,
 				PCAPWriter.swift,
+				TCPSendWindow.swift,
 				TeardownAckGate.swift,
 				TLSSessionEvents.swift,
 			);
