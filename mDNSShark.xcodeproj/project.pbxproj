@@ -92,6 +92,7 @@
 		9A1D2E3F2FABF80F00D8F38C /* Exceptions for "PacketTunnel" folder in "mDNSShark" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				CaptureFileProtection.swift,
 				ChecksumHelpers.swift,
 				ConnectionRefusal.swift,
 				MDNSFrameBuilder.swift,

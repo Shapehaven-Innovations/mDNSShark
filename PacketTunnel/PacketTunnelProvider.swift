@@ -84,7 +84,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         runningLock.withLock { $0 = true }
 
         // Clear previous session log and open a persistent write handle
-        try? "".write(to: sharedFileURL, atomically: true, encoding: .utf8)
+        CaptureFileProtection.create(at: sharedFileURL)
         logHandle = try? FileHandle(forWritingTo: sharedFileURL)
 
         var pcapReady = true
@@ -94,6 +94,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             // PCAP unavailable (disk full, permissions) - tunnel still runs, export will fail
             pcapReady = false
         }
+        // Written even when the pcap failed, so the previous session's metadata never survives a new start.
+        writeMeta(CaptureFileProtection.provisionalMeta(start: Date()))
 
         let fwd = PacketForwarder(
             flow: packetFlow,
@@ -190,11 +192,15 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             if let disclaimer = meta["disclaimer"] as? String {
                 meta["disclaimer"] = disclaimer + " " + MDNSListenerMeta.disclaimerSentence
             }
-            if let data = try? JSONSerialization.data(withJSONObject: meta, options: .prettyPrinted) {
-                try? data.write(to: self.metaFileURL)
-            }
+            meta["state"] = "complete"
+            self.writeMeta(meta)
             completionHandler()
         }
+    }
+
+    private func writeMeta(_ meta: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: meta, options: .prettyPrinted) else { return }
+        CaptureFileProtection.writeProtected(data, to: metaFileURL)
     }
 
     // MARK: - mDNS listener (docs/mdns-listener-scope.md section 2.3)
