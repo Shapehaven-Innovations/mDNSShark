@@ -45,4 +45,18 @@ struct ReceivedDetailsTests {
         #expect(shown != "id  3f9a51c0")
         #expect(shown.replacingOccurrences(of: "\u{200B}", with: "") == "id  3f9a51c0")
     }
+
+    @Test func aLongNameListIsCutUntilOpened() {
+        let names = (0..<25).map { "host\($0).example" }
+        #expect(CertificateNames.shown(names, expanded: false) == Array(names.prefix(20)))
+        #expect(CertificateNames.shown(names, expanded: true) == names)
+        #expect(CertificateNames.shown(["a"], expanded: false) == ["a"])
+    }
+
+    @Test func receivedValuesLoseControlAndDirectionCharacters() {
+        #expect("a\u{202E}b\u{2066}c\u{200F}\u{0}\u{1B}[31m\r\nd\te".removingControls == "abc[31m d e")
+        #expect("caf\u{E9} \u{65E5}\u{672C} \u{1F5A8}".removingControls == "caf\u{E9} \u{65E5}\u{672C} \u{1F5A8}")
+        #expect(DeviceFact(label: "Title", value: "\u{202E}gnp.exe", source: .portBanner, port: 80)?.value == "gnp.exe")
+        #expect(DeviceFact(label: "Title", value: "\u{202E}\u{0}", source: .portBanner, port: 80) == nil)
+    }
 }

@@ -15,9 +15,9 @@ enum ChangeHistoryText {
         return addressOnly + " " + noAnchor
     }
 
-    /// "192.168.1.0/24 · Example Wi-Fi · router 3c:aa:00:00:00:01", each value as recorded.
+    /// "192.168.1.0/24 · Example Wi-Fi", each value as recorded.
     static func network(_ entry: LANScanEntry) -> String {
-        [entry.network.subnet, entry.wifi?.ssid, entry.network.gatewayMAC.map { "router \($0)" }].compactMap { $0 }.joined(separator: " · ")
+        [entry.network.subnet, entry.wifi?.ssid].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -29,7 +29,10 @@ struct ChangesView: View {
         let entries = lanInventory.historyEntries.reversed().filter { !$0.events.isEmpty }
         let newest = lanInventory.latestEntry ?? lanInventory.historyEntries.last
         List {
-            if entries.isEmpty {
+            if let notice = lanInventory.historyNotice {
+                Section { Label(notice, systemImage: "exclamationmark.triangle") }
+            }
+            if entries.isEmpty, lanInventory.historyNotice == nil {
                 Section {
                     ContentUnavailableView {
                         Label("No changes recorded yet", systemImage: "clock.arrow.circlepath")
@@ -48,6 +51,13 @@ struct ChangesView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(entry.startedAt.formatted(date: .abbreviated, time: .shortened)).font(.subheadline.weight(.semibold))
                         Text(verbatim: ChangeHistoryText.network(entry)).font(.footnote)
+                        if let mac = entry.network.gatewayMAC {
+                            AdaptiveRow(spacing: 4) {
+                                Text("Router")
+                                Text(verbatim: mac).wholeValue()
+                            }
+                            .font(.footnote)
+                        }
                     }
                     // Section headers are capitalised by default, which would change the network's own values.
                     .textCase(nil)

@@ -69,6 +69,27 @@ struct ReceivedDetailsCard: View {
     }
 }
 
+/// The names a certificate lists. Shared hosting certificates can carry hundreds, so the rest open on a tap.
+struct CertificateNames: View {
+    static let shownFirst = 20
+    let names: [String]
+    @State private var expanded = false
+
+    static func shown(_ names: [String], expanded: Bool) -> [String] { expanded ? names : Array(names.prefix(shownFirst)) }
+
+    var body: some View {
+        DetailRow(label: "Names", value: Self.shown(names, expanded: expanded).joined(separator: ", "), literal: true)
+        if names.count > Self.shownFirst {
+            Button { expanded.toggle() } label: {
+                Text(expanded ? "Show fewer names" : "and \(names.count - Self.shownFirst) more").font(.subheadline)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(AppColors.infoText)
+        }
+    }
+}
+
 /// One card for each port that showed a certificate.
 struct CertificateCards: View {
     let certificates: [Int: TLSCertificateSummary]
@@ -87,7 +108,7 @@ struct CertificateCards: View {
         DetailRow(label: "Issued to", value: certificate.subjectCN ?? "No common name", literal: true)
         DetailRow(label: "Issued by", value: ReceivedDetails.issuer(certificate), literal: true)
         if !certificate.sans.isEmpty {
-            DetailRow(label: "Names", value: certificate.sans.joined(separator: ", "), literal: true)
+            CertificateNames(names: certificate.sans)
         }
         if let start = certificate.notBefore {
             DetailRow(label: "Valid from", value: start.formatted(date: .abbreviated, time: .omitted))
