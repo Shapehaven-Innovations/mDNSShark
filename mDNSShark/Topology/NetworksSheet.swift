@@ -12,23 +12,14 @@ struct NetworksSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    HStack {
-                        Text("Networks").font(.title3.bold())
-                        Spacer()
-                        Button("Done") { dismiss() }
-                    }
-                    CardView {
+                    TitledCard(title: "This phone") {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("This phone").font(.headline)
-                            Divider()
                             lines("Networks", scanVM.ownSubnetCIDRs)
                             lines("Gateways", scanVM.gatewaysIPv4)
                         }
                     }
-                    CardView {
+                    TitledCard(title: "Devices outside this phone's network") {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("Devices outside this phone's network").font(.headline)
-                            Divider()
                             if offNetwork.isEmpty {
                                 Text("None found").font(.subheadline).foregroundColor(.secondary)
                             }
@@ -44,7 +35,8 @@ struct NetworksSheet: View {
                                             Text(verbatim: line).font(.caption).foregroundColor(.secondary)
                                         }
                                     }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                    .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                                 if device.id != offNetwork.last?.id { Divider() }
@@ -54,16 +46,12 @@ struct NetworksSheet: View {
                 }
                 .padding()
             }
-            .toolbar(.hidden, for: .navigationBar)
+            .detailScreen("Networks")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
     }
 
     private func lines(_ label: String, _ values: [String]) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(label).font(.subheadline).foregroundColor(.secondary)
-            Spacer()
-            Text(verbatim: values.isEmpty ? "Unknown" : values.joined(separator: ", "))
-                .font(.subheadline.weight(.medium)).multilineTextAlignment(.trailing).textSelection(.enabled)
-        }
+        DetailRow(label: label, value: values.isEmpty ? "Unknown" : values.joined(separator: ", "), selectable: true)
     }
 }
