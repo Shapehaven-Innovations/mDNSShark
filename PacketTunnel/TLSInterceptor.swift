@@ -1263,6 +1263,7 @@ final class TLSSession {
             } else {
                 self.logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms device-facing TLS receive ended: isDone=\(isDone) error=\(String(describing: error), privacy: .public)")
                 self.recordBridgeEnd(side: "Device-facing TLS for \(sni)", isDone: isDone, error: error, state: tlsConn.state)
+                if isDone, error == nil { self.setCloseReason(.deviceClosed) }
                 // The drain's cancel() completes this receive before proxyToDevice has read the last records, so that thread owns the close.
                 if !self.drainingToDevice { self.close() }
             }

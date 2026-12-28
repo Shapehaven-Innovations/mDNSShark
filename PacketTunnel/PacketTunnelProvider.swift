@@ -13,6 +13,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     // Each item frees its temporary objects, because recording makes large ones and this process has little memory.
     private let logQueue = DispatchQueue(label: "com.mDNSShark.provider.log", autoreleaseFrequency: .workItem)
     private var logHandle: FileHandle?
+    /// The end of the last whole line in packets.log.
+    private var logLength: UInt64 = 0
     /// Nil when recording is off, when its file could not be opened and after stopTunnel (logQueue only).
     private var exchangeRecorder: ExchangeRecorder?
     /// Decrypted bytes waiting for logQueue, so a fast transfer cannot fill the memory.
@@ -106,6 +108,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         // Clear previous session log and open a persistent write handle
         CaptureFileProtection.create(at: sharedFileURL)
         logHandle = try? FileHandle(forWritingTo: sharedFileURL)
+        logLength = 0
 
         var pcapReady = true
         do {
@@ -163,7 +166,10 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
 
     /// Always empties exchanges.log for the new capture. Returns false when this capture is not recorded.
     private func openExchangeRecorder() -> Bool {
-        CaptureFileProtection.create(at: exchangesLogURL)
+        if !CaptureFileProtection.create(at: exchangesLogURL) {
+            // The previous capture's exchanges must never sit beside this capture's metadata.
+            try? FileManager.default.removeItem(at: exchangesLogURL)
+        }
         guard SharedSettings.exchangeRecordingEnabled else { return false }
         let profile = ExchangeLimits.profile(availableMemory: availableMemoryAtStart)
         var limits = profile
@@ -391,7 +397,14 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         guard let jsonData = try? enc.encode(packet),
               let newline = "\n".data(using: .utf8) else { return }
-        // The throwing call, because write(_:) crashes the tunnel when storage is full.
-        try? fh.write(contentsOf: jsonData + newline)
+        let line = jsonData + newline
+        do {
+            // The throwing call, because write(_:) crashes the tunnel when storage is full.
+            try fh.write(contentsOf: line)
+            logLength += UInt64(line.count)
+        } catch {
+            // Half a line would also spoil the next entry.
+            try? fh.truncate(atOffset: logLength)
+        }
     }
 }
