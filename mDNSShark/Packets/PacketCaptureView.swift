@@ -42,12 +42,15 @@ struct PacketCaptureScreen: View {
     }
 
     private var listed: (packets: [PacketModel], hiddenScan: Int) {
-        if isSearching {
+        if listsInBackground {
             let found = search.shown(for: searchScope)
             return (found?.packets ?? [], found?.hiddenScan ?? 0)
         }
-        return captureManager.packets.listed(byChip: selectedProtocol, decryptedOnly: decryptedOnly, hiding: scanFilter)
+        return captureManager.packets.listed(byChip: selectedProtocol, decryptedOnly: decryptedOnly, hiding: nil)
     }
+
+    /// Going through a large capture takes a moment, so a search or the scan filter runs off the main thread.
+    private var listsInBackground: Bool { isSearching || (hidesScan && !showsExchanges) }
 
     /// Without known probes the switch cannot work, so nothing is hidden.
     private var hidesScan: Bool { hideOwnScan && ScanTrafficLedger.shared.hasProbes }
@@ -76,7 +79,7 @@ struct PacketCaptureScreen: View {
     }
 
     private func startSearch() {
-        search.update(isSearching ? .init(scope: searchScope, packets: captureManager.packets, rows: exchanges.rows,
+        search.update(listsInBackground ? .init(scope: searchScope, packets: captureManager.packets, rows: exchanges.rows,
                                           scanFilter: scanFilter) : nil)
     }
 
@@ -188,8 +191,11 @@ struct PacketCaptureScreen: View {
         let canHide = ScanTrafficLedger.shared.hasProbes
         return Menu {
             Toggle("Hide my scan traffic", isOn: $hideOwnScan).disabled(!canHide)
-            Text(canHide ? "Hides packets to and from what this app scanned, up to \(Int(ScanTrafficFilter.secondsAfterProbe)) seconds after each probe. Exports stay complete."
-                 : "Scan traffic from before this launch cannot be told apart.")
+            if canHide {
+                Text("Hides packets to and from what this app scanned, up to \(Int(ScanTrafficFilter.secondsAfterProbe)) seconds after each probe. Exports stay complete.")
+            }
+            // Always shown, because a scan at launch turns the switch on for an older capture too.
+            Text("Scan traffic from before this launch cannot be told apart.")
         } label: {
             Image(systemName: hidesScan ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle").font(.title3).tapTarget()
         }
@@ -235,7 +241,7 @@ struct PacketCaptureScreen: View {
     }
 
     private var searchProgress: some View {
-        ProgressView().frame(maxWidth: .infinity).padding(.top, 40).accessibilityLabel("Searching")
+        ProgressView().frame(maxWidth: .infinity).padding(.top, 40).accessibilityLabel(isSearching ? "Searching" : "Filtering")
     }
 
     private func exchangeList(_ shown: [ExchangeStore.Row]) -> some View {
@@ -297,11 +303,11 @@ struct PacketCaptureScreen: View {
     // MARK: - Packets
 
     @ViewBuilder private var frames: some View {
-        // Made once per update, because it goes through the whole capture.
+        // Made once per update, because a chip goes through the whole capture.
         let listed = listed
         if captureManager.isRestoring, captureManager.packets.isEmpty {
             ProgressView("Loading the last capture…").frame(maxWidth: .infinity).padding(.top, 40)
-        } else if isSearching, search.shown(for: searchScope) == nil {
+        } else if listsInBackground, search.shown(for: searchScope) == nil {
             searchProgress
         } else if !listed.packets.isEmpty {
             packetList(listed.packets, hiddenScan: listed.hiddenScan)

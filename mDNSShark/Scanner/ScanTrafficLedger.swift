@@ -37,7 +37,7 @@ final class ScanTrafficLedger: @unchecked Sendable {
 
     var hasProbes: Bool { lock.withLock { !stored.isEmpty } }
 
-    /// Built again only after another probe, because the packet list asks on every update.
+    /// Built again only after another probe, because the packet list asks for it on every update.
     func filter() -> ScanTrafficFilter {
         lock.withLock {
             if let cached { return cached }
@@ -56,12 +56,6 @@ struct ScanTrafficFilter: Sendable {
     private struct Target: Hashable {
         let ip: String
         let port: Int
-
-        /// Packets carry IPv6 addresses without the interface suffix a scan target can have.
-        init(ip: String, port: Int) {
-            self.ip = ip.contains("%") ? String(ip.prefix { $0 != "%" }) : ip
-            self.port = port
-        }
     }
 
     private let times: [Target: [Date]]
@@ -69,7 +63,8 @@ struct ScanTrafficFilter: Sendable {
     private let before: TimeInterval, after: TimeInterval
 
     init(probes: [ScanTrafficLedger.Probe], before: TimeInterval = 1, after: TimeInterval = ScanTrafficFilter.secondsAfterProbe) {
-        times = Dictionary(grouping: probes) { Target(ip: $0.ip, port: $0.port) }.mapValues { $0.map(\.at) }
+        // Packets carry IPv6 addresses without the interface suffix a scan target can have.
+        times = Dictionary(grouping: probes) { Target(ip: String($0.ip.prefix { $0 != "%" }), port: $0.port) }.mapValues { $0.map(\.at) }
         let dates = probes.map(\.at)
         covered = dates.min().flatMap { first in dates.max().map { first.addingTimeInterval(-before)...$0.addingTimeInterval(after) } }
         self.before = before

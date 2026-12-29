@@ -1,3 +1,4 @@
+import DeviceFingerprint
 import Foundation
 import Testing
 @testable import mDNSShark
@@ -72,13 +73,18 @@ struct ScanTrafficFilterTests {
         #expect(ledger.probes().last?.ip == "fe80::1")
     }
 
-    @Test func portScanIsRecordedBeforeItConnects() async {
+    @Test func probesAreRecorded() async throws {
         let before = Date()
         _ = await withCheckedContinuation { done in
             PortScanner().scan(ip: "127.0.0.1", ports: [9, 11], timeout: 1) { done.resume(returning: $0) }
         }
+        _ = await GoogleWifiStatusProbe().probe(ip: "127.0.0.1", timeout: 0.5)
+        let pacer = UDPSendPacer(minimumSpacing: .zero)
+        _ = await NetBIOSProbe().probe(ip: "127.0.0.1", pacer: pacer, timeout: 0.1)
+        _ = await ASUSDiscoveryProbe().probe(ip: "127.0.0.1", pacer: pacer, timeout: 0.1)
+        _ = await UbiquitiDiscoveryProbe().probe(ip: "127.0.0.1", pacer: pacer, timeout: 0.1)
         let ports = ScanTrafficLedger.shared.probes().filter { $0.ip == "127.0.0.1" && $0.at >= before }.map(\.port)
-        #expect(ports.contains(9) && ports.contains(11))
+        #expect(Set(ports).isSuperset(of: [9, 11, 80, 137, 9_999, 10_001]))
     }
 
     @Test func theListIsFilteredBetweenChipAndSearch() {
@@ -90,6 +96,10 @@ struct ScanTrafficFilterTests {
         let scope = TrafficSearch.Scope(text: "443", chip: "All", decryptedOnly: false, exchanges: false, hidesScan: true)
         let found = TrafficSearch.filter(.init(scope: scope, packets: packets, rows: [], scanFilter: filter))
         #expect(found.packets.map(\.id) == [packets[1].id] && found.hiddenScan == 2)
+        // The list without a search takes the same way.
+        let unsearched = TrafficSearch.filter(.init(scope: .init(text: "", chip: "All", decryptedOnly: false, exchanges: false, hidesScan: true),
+                                                    packets: packets, rows: [], scanFilter: filter))
+        #expect(unsearched.packets.map(\.id) == [packets[1].id] && unsearched.hiddenScan == 2)
     }
 
     @Test func headerNamesHiddenPackets() {
