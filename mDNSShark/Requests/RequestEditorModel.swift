@@ -74,8 +74,6 @@ final class RequestEditorModel: ObservableObject {
     private(set) var task: Task<Void, Never>?
     /// Changes when the request is cleared, so a reply that still arrives is dropped.
     private var generation = 0
-    /// Contents that are already in the history or saved, so closing the screen needs no draft for them.
-    private var settled: [RequestDraft] = []
 
     static let blank = RequestDraft(method: "GET", url: "https://")
 
@@ -88,10 +86,8 @@ final class RequestEditorModel: ObservableObject {
         case .saved(let saved):
             draft = Self.copy(saved)
             draft.savedID = saved.id
-            settled = [saved]
         case .history(let entry):
             draft = Self.copy(entry.request)
-            settled = [entry.request]
             // The kind of error is not stored, only its text.
             let error = entry.error.map { RequestSender.SendError.transport(code: 0, text: $0) }
             result = Result(request: entry.request, withheld: entry.withheld, outcome: .init(response: entry.response, error: error),
@@ -154,7 +150,8 @@ final class RequestEditorModel: ObservableObject {
     private var contentTypeIndex: Int? { draft.headers.firstIndex { $0.enabled && $0.name.lowercased() == "content-type" } }
 
     var isBlank: Bool {
-        draft.method == Self.blank.method && draft.url == Self.blank.url && draft.headers.isEmpty && draft.body == nil
+        draft.method == Self.blank.method && [Self.blank.url, ""].contains(draft.url.trimmingCharacters(in: .whitespacesAndNewlines))
+            && draft.headers.allSatisfy { $0.name.isEmpty && $0.value.isEmpty } && draft.body == nil
             && queryRows.allSatisfy { $0.name.isEmpty && $0.value.isEmpty }
     }
 
@@ -177,7 +174,7 @@ final class RequestEditorModel: ObservableObject {
     /// Keeps the request in Drafts, unless it is blank, saved or already in the history as it is.
     func keepDraft() {
         let current = current
-        if isBlank || settled.contains(where: { $0.hasSameContent(as: current) }) {
+        if isBlank || store.holds(current) {
             store.remove(draft: draft.id)
         } else {
             store.keep(draft: current)
@@ -217,7 +214,6 @@ final class RequestEditorModel: ObservableObject {
         request.headers.removeAll { $0.name.isEmpty && $0.value.isEmpty }
         store.save(request)
         draft.savedID = id
-        settled.append(request)
     }
 
     // MARK: Sending
@@ -287,7 +283,8 @@ final class RequestEditorModel: ObservableObject {
         // Also when it was stopped or cleared, because the server may have received it.
         store.record(HistoryEntry(id: UUID(), sentAt: sentAt, request: draft, withheld: withheld, response: outcome.response,
                                   error: outcome.error.map(ResponseSections.text(for:)), captureStopped: mustStop))
-        settled.append(draft)
+        // The screen may have closed during the send and kept a draft of it; one edited since then stays.
+        if let kept = store.drafts.first(where: { $0.id == draft.id }), kept.hasSameContent(as: draft) { store.remove(draft: kept.id) }
         // The user stopped it, so there is nothing to explain; a reply that already began is still shown.
         if outcome.error == .cancelled, outcome.response == nil { return }
         let response = outcome.response

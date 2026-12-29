@@ -345,6 +345,41 @@ struct RequestEditorModelTests {
         #expect(third.savedOriginal == nil)
     }
 
+    @Test func theContentBeforeSaveChangesIsKeptAsADraft() {
+        let store = stored
+        store.save(RequestDraft(method: "GET", url: "https://h/old"))
+        let model = RequestEditorModel(store: store, opening: .saved(store.saved[0]), capture: capture, blockedAddresses: { [] })
+        model.url = "https://h/new"
+        model.saveChanges()
+        model.url = "https://h/old"
+        model.keepDraft()
+        #expect(store.drafts.map(\.url) == ["https://h/old"])
+    }
+
+    @Test func anUnfilledRequestIsNoDraft() {
+        let model = model()
+        model.headers = [HeaderField(name: "", value: "")]
+        model.queryRows = [QueryRow(name: "", value: "")]
+        model.keepDraft()
+        model.url = " "
+        model.keepDraft()
+        #expect(stored.drafts.isEmpty)
+    }
+
+    @Test func closingDuringASendLeavesOnlyLaterEditsAsADraft() async {
+        let sent = model(RequestDraft(method: "GET", url: "https://h/"))
+        sender.onSend = { sent.keepDraft() }
+        await send(sent)
+        #expect(stored.drafts.isEmpty)
+        let edited = model(RequestDraft(method: "GET", url: "https://h/2"))
+        sender.onSend = {
+            edited.url = "https://h/3"
+            edited.keepDraft()
+        }
+        await send(edited)
+        #expect(stored.drafts.map(\.url) == ["https://h/3"])
+    }
+
     @Test func theFreeLimitStopsTheEleventhSave() {
         let store = stored
         let model = RequestEditorModel(store: store, capture: capture, blockedAddresses: { [] })

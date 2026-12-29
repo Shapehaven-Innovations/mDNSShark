@@ -7,12 +7,14 @@ struct RequestFile<Value: Codable> {
     private(set) var value: Value
     private let url: URL
     private let initial: Value
+    /// False for a file whose contents must not outlive their expiry in a copy nobody sees.
+    private let keepsDamagedCopy: Bool
     private var pending: [(inout Value) -> Void] = []
     /// False while the file exists but cannot be read, so `value` may lack what it holds.
     private var isLoaded = false
 
-    init(_ url: URL, initial: Value) {
-        (self.url, self.initial, value) = (url, initial, initial)
+    init(_ url: URL, initial: Value, keepsDamagedCopy: Bool = true) {
+        (self.url, self.initial, self.keepsDamagedCopy, value) = (url, initial, keepsDamagedCopy, initial)
         load()
     }
 
@@ -29,7 +31,8 @@ struct RequestFile<Value: Codable> {
     private mutating func load() {
         switch RequestFiles.read(Value.self, from: url) {
         case .value(let stored): value = stored
-        case .missing, .damaged: break
+        case .missing: break
+        case .damaged: if !keepsDamagedCopy { try? FileManager.default.removeItem(at: url) }
         case .unreadable(let error): return Self.log("read", error, url)
         }
         isLoaded = true
@@ -40,6 +43,7 @@ struct RequestFile<Value: Codable> {
             value = try RequestFiles.update(url, initial: initial) { stored in for change in pending { change(&stored) } }
             pending = []
             isLoaded = true
+            if !keepsDamagedCopy { try? FileManager.default.removeItem(at: RequestFiles.damagedCopy(of: url)) }
         } catch {
             Self.log("write", error, url)
         }
@@ -58,6 +62,8 @@ final class RequestStore: ObservableObject {
     static let historyAge: TimeInterval = 7 * 86_400
     /// The whole history is one file, rewritten after every send.
     static let historyBodyCap = 64 << 10
+    /// For all bodies together. Request bodies are never cut, because an entry can be sent again.
+    static let historyTotalCap = 4 << 20
 
     let trust: TrustStore
     /// Hosts the user already agreed to change data on, for this launch only.
@@ -66,7 +72,6 @@ final class RequestStore: ObservableObject {
     @Published private var draftFile: RequestFile<[RequestDraft]>
     @Published private var savedFile: RequestFile<[RequestDraft]>
     @Published private var historyFile: RequestFile<[HistoryEntry]>
-    private let historyURL: URL
     private let now: () -> Date
 
     /// Requests that were neither sent nor saved as they are, newest first.
@@ -78,11 +83,10 @@ final class RequestStore: ObservableObject {
 
     init(directory: URL = RequestFiles.directory, now: @escaping () -> Date = Date.init) {
         self.now = now
-        historyURL = directory.appendingPathComponent("history.json")
         trust = TrustStore(fileURL: directory.appendingPathComponent("trust.json"))
         draftFile = RequestFile(directory.appendingPathComponent("drafts.json"), initial: [])
         savedFile = RequestFile(directory.appendingPathComponent("saved.json"), initial: [])
-        historyFile = RequestFile(historyURL, initial: [])
+        historyFile = RequestFile(directory.appendingPathComponent("history.json"), initial: [], keepsDamagedCopy: false)
         pruneHistory()
     }
 
@@ -116,6 +120,11 @@ final class RequestStore: ObservableObject {
         draftFile.change { $0.removeAll { $0.id == id } }
     }
 
+    /// Whether the request is already saved or in the history as it is.
+    func holds(_ request: RequestDraft) -> Bool {
+        saved.contains { $0.hasSameContent(as: request) } || history.contains { $0.request.hasSameContent(as: request) }
+    }
+
     // MARK: Saved requests
 
     func canSaveMore(hasProTools: Bool) -> Bool { hasProTools || saved.count < Self.freeSavedCap }
@@ -142,15 +151,22 @@ final class RequestStore: ObservableObject {
         let oldest = now().addingTimeInterval(-Self.historyAge)
         historyFile.change { [entry] history in
             history.insert(entry, at: 0)
-            history = Array(history.filter { $0.sentAt > oldest }.prefix(Self.historyCap))
+            history = Self.fitting(history.filter { $0.sentAt > oldest }.prefix(Self.historyCap))
         }
     }
 
     func remove(entry id: UUID) { historyFile.change { $0.removeAll { $0.id == id } } }
 
-    func clearHistory() {
-        historyFile.change { $0 = [] }
-        try? FileManager.default.removeItem(at: RequestFiles.damagedCopy(of: historyURL))
+    func clearHistory() { historyFile.change { $0 = [] } }
+
+    /// The newest entries whose bodies stay under the total; the newest one always stays.
+    private nonisolated static func fitting(_ entries: ArraySlice<HistoryEntry>) -> [HistoryEntry] {
+        var total = 0
+        let kept = entries.prefix {
+            total += ($0.request.body?.utf8.count ?? 0) + ($0.response?.body?.count ?? 0)
+            return total <= historyTotalCap
+        }
+        return Array(kept.isEmpty ? entries.prefix(1) : kept)
     }
 
     private func pruneHistory() {

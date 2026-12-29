@@ -51,18 +51,38 @@ struct RequestStoreTests {
         #expect(store.history.first?.response?.bodyTruncated == true)
     }
 
-    @Test func clearingRemovesHistoryAndItsDamagedCopy() throws {
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let file = folder.appendingPathComponent("history.json")
-        try Data("not json".utf8).write(to: file)
+    @Test func clearingHistoryLeavesSavedRequests() {
         let first = store()
         first.record(entry())
-        #expect(FileManager.default.fileExists(atPath: RequestFiles.damagedCopy(of: file).path))
         first.save(RequestDraft(method: "GET", url: "https://h/"))
         first.clearHistory()
-        #expect(!FileManager.default.fileExists(atPath: RequestFiles.damagedCopy(of: file).path))
         #expect(store().history.isEmpty)
         #expect(store().saved.count == 1)
+    }
+
+    /// It can hold passwords and would never expire; damaged saved requests are kept aside.
+    @Test func aDamagedHistoryIsDeleted() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let history = folder.appendingPathComponent("history.json"), saved = folder.appendingPathComponent("saved.json")
+        for file in [history, saved] { try Data("not json".utf8).write(to: file) }
+        let store = store()
+        #expect(!FileManager.default.fileExists(atPath: history.path))
+        store.record(entry())
+        store.save(RequestDraft(method: "GET", url: "https://h/"))
+        #expect(!FileManager.default.fileExists(atPath: RequestFiles.damagedCopy(of: history).path))
+        #expect(FileManager.default.fileExists(atPath: RequestFiles.damagedCopy(of: saved).path))
+    }
+
+    @Test func largeRequestBodiesPushOutTheOldestEntries() {
+        let store = store()
+        func large(_ size: Int) -> HistoryEntry {
+            let request = RequestDraft(method: "POST", url: "https://h/", body: String(repeating: "a", count: size))
+            return HistoryEntry(id: UUID(), sentAt: start, request: request, withheld: [], response: nil, error: nil, captureStopped: false)
+        }
+        for _ in 0..<6 { store.record(large(1 << 20)) }
+        #expect(store.history.count == 4)
+        store.record(large(5 << 20))
+        #expect(store.history.count == 1)
     }
 
     /// A folder in the file's place cannot be read or written, like a file while the phone is locked.
