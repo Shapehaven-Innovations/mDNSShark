@@ -10,6 +10,8 @@ struct BodyPresentation: Equatable, Sendable {
 
     var content = Content.none
     var notes: [String] = []
+    /// True for a response body that was not kept, which the Response bodies setting decides.
+    var isResponseNotRecorded = false
 
     static func make(message: HTTPMessageRecord, fellBehind: Bool = false) -> BodyPresentation {
         var shown = BodyPresentation()
@@ -20,7 +22,8 @@ struct BodyPresentation: Equatable, Sendable {
         if message.bodyLength == 0, stored.isEmpty {
             shown.notes.append(message.complete ? "No body." : "No body received.")
         } else if message.body == nil {
-            shown.notes.append("Body not recorded (\(size(message.bodyLength)))." + (isResponse ? " Turn on Response bodies in Settings." : ""))
+            shown.notes.append("Body not recorded (\(size(message.bodyLength))).")
+            shown.isResponseNotRecorded = isResponse
         } else if message.bodyTruncated {
             shown.notes.append("First \(size(stored.count)) of \(size(message.bodyLength)) recorded.")
         }

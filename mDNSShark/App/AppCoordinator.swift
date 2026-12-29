@@ -28,15 +28,24 @@ enum AppDestination: Equatable {
     case settings
 }
 
+enum SettingsRow: Hashable { case responseBodies }
+
 /// The selected tab, the Settings sheet, and a link count for each tab.
 struct TabNavigation: Equatable {
     var selected: AppTab = .topology
-    var showSettings = false
+    var showSettings = false { didSet { if !showSettings { settingsRow = nil } } }
+    /// The row Settings scrolls to when it opens.
+    private(set) var settingsRow: SettingsRow?
     private var linkCounts: [AppTab: Int] = [:]
 
     init(selected: AppTab = .topology, showSettings: Bool = false) {
         self.selected = selected
         self.showSettings = showSettings
+    }
+
+    mutating func openSettings(at row: SettingsRow) {
+        settingsRow = row
+        showSettings = true
     }
 
     /// A new value tells the tab to close its open sheets and pushed screens.
