@@ -15,12 +15,12 @@ public struct HomeKitBLEAdvertisement: Equatable, Sendable {
         self.deviceID = deviceID
     }
 
-    /// Needs 14 bytes: subtype and length, status flags, 6 device ID bytes, category LE, GSN, config number, compat version.
+    /// Needs 13 bytes: status flags, 6 device ID bytes, category LE, GSN, config number, compat version.
     public static func parse(continuityPayload: Data) -> HomeKitBLEAdvertisement? {
         let b = Array(continuityPayload)
-        guard b.count >= 14 else { return nil }
-        let category = Int(b[8]) | Int(b[9]) << 8
-        return HomeKitBLEAdvertisement(category: category, pairingEnabled: b[1] & 0x01 != 0, categoryKind: BonjourTypeCatalog.hapCategoryKind(category),
-                                       deviceID: b[2..<8].map { String(format: "%02X", $0) }.joined(separator: ":"))
+        guard b.count >= 13 else { return nil }
+        let category = Int(b[7]) | Int(b[8]) << 8
+        return HomeKitBLEAdvertisement(category: category, pairingEnabled: b[0] & 0x01 != 0, categoryKind: BonjourTypeCatalog.hapCategoryKind(category),
+                                       deviceID: BLESensorDecoder.address(b[1..<7]))
     }
 }

@@ -45,7 +45,7 @@ final class BLEFrameParserTests: XCTestCase {
         XCTAssertNil(AppleContinuity.proximityPairingModelHint(Data([0x01])))
     }
     func test_homeKit() {
-        var bytes = [UInt8](repeating: 0, count: 14); bytes[1] = 0x01; bytes[8] = 0x11
+        var bytes = [UInt8](repeating: 0, count: 13); bytes[0] = 0x01; bytes[7] = 0x11
         let hk = HomeKitBLEAdvertisement.parse(continuityPayload: Data(bytes))
         XCTAssertEqual(hk?.category, 17); XCTAssertEqual(hk?.pairingEnabled, true); XCTAssertEqual(hk?.categoryKind, .camera)
         XCTAssertNil(HomeKitBLEAdvertisement.parse(continuityPayload: Data(bytes.prefix(10))))

@@ -128,6 +128,8 @@ struct IdentifierTrace: Equatable {
     var lastRSSI: Int
     /// True once a frame under this identifier carried a company ID.
     var hadCompany: Bool = false
+    /// The device's own address as last sent under this identifier; in memory only.
+    var address: String?
 }
 
 struct BLEPeripheral: Identifiable, Equatable {
@@ -151,6 +153,8 @@ struct BLEPeripheral: Identifiable, Equatable {
     var lastJoined: UUID? = nil
     /// When `parsed.sensor` and `parsed.earbudBattery` were last heard; other frames of the device do not carry them.
     var sensorAt: Date?
+    /// When each sensor value was last heard, by label, because one frame may carry only some of them.
+    var valuesAt: [String: Date] = [:]
     var batteryAt: Date?
 
     var identifiers: Set<UUID> { Set(identifierTraces.keys) }

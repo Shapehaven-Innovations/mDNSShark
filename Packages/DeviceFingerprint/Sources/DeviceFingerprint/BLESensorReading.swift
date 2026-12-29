@@ -34,7 +34,16 @@ public struct BLESensorReading: Equatable, Sendable {
 extension BLESensorReading {
     /// Some devices send one value per frame, so values the new frame lacks are kept, in their old order. A button press is over by then.
     public func merged(over old: BLESensorReading?) -> BLESensorReading {
-        guard let old, old.format == format, !isEncrypted else { return self }
+        guard let old else { return self }
+        // Two known addresses that differ are two sensors.
+        if let mine = hardwareAddress, let other = old.hardwareAddress, mine != other { return self }
+        // Shelly sends its model and address beside or between BTHome frames; they do not replace the readings.
+        if format == "Shelly", old.format == "BTHome", !old.values.isEmpty || old.isEncrypted {
+            var kept = old
+            kept.hardwareAddress = hardwareAddress ?? old.hardwareAddress
+            return kept
+        }
+        guard old.format == format, !isEncrypted else { return self }
         var merged = self, rest = values
         merged.values = []
         for value in old.values {
@@ -47,6 +56,8 @@ extension BLESensorReading {
             }
         }
         merged.values += rest
+        // An idle frame has no values and says nothing about encryption.
+        merged.isEncrypted = values.isEmpty && old.isEncrypted
         merged.product = product ?? old.product
         merged.hardwareAddress = hardwareAddress ?? old.hardwareAddress
         return merged
@@ -64,7 +75,10 @@ public enum BLESensorDecoder {
     /// `serviceData` is keyed by the short upper case UUID. The first format that fits wins.
     public static func reading(serviceData: [String: Data], companyID: UInt16?, manufacturerPayload: Data?, localName: String?) -> BLESensorReading? {
         let payload = Array(manufacturerPayload ?? Data())
-        if let data = serviceData["FCD2"], let reading = btHome(Array(data)) { return reading }
+        if let data = serviceData["FCD2"], var reading = btHome(Array(data)) {
+            if companyID == 0x0BA9 { reading.hardwareAddress = shelly(payload)?.hardwareAddress }
+            return reading
+        }
         if let data = serviceData["FD3D"], let reading = switchBot(Array(data), manufacturer: companyID == 0x0969 ? payload : []) { return reading }
         if let data = serviceData["FE95"], let reading = xiaomi(Array(data)) { return reading }
         if companyID == 0x0499, let reading = ruuvi(payload) { return reading }
@@ -259,7 +273,7 @@ public enum BLESensorDecoder {
         if word(3) != 0xFFFF { reading.values.append(.init("Humidity", number(Double(word(3)) * 0.0025, digits: 2) + "%")) }
         if word(5) != 0xFFFF { reading.values.append(.init("Pressure", number((Double(word(5)) + 50_000) / 100, digits: 2) + " hPa")) }
         if word(13) >> 5 != 0x7FF { reading.values.append(.init("Battery voltage", number(Double(word(13) >> 5 + 1600) / 1000, digits: 3) + " V")) }
-        if b[18..<24].contains(where: { $0 != 0xFF }) { reading.hardwareAddress = address(b[18..<24]) }
+        reading.hardwareAddress = address(b[18..<24])
         return reading
     }
 
@@ -325,7 +339,16 @@ public enum BLESensorDecoder {
 
     private static func tenths(_ bytes: ArraySlice<UInt8>, signed: Bool) -> String { number(Double(integer(bytes, signed: signed)) / 10, digits: 1) }
 
-    private static func number(_ value: Double, digits: Int) -> String { String(format: "%.\(digits)f", value) }
+    /// A small negative value rounds to "-0.0", which is shown as zero.
+    private static func number(_ value: Double, digits: Int) -> String {
+        let text = String(format: "%.\(digits)f", value)
+        return text.hasPrefix("-") && Double(text) == 0 ? String(text.dropFirst()) : text
+    }
 
-    private static func address(_ bytes: some Sequence<UInt8>) -> String { bytes.map { String(format: "%02X", $0) }.joined(separator: ":") }
+    /// Nil for all zeros or all ones, which devices send when they have no address to give.
+    static func address(_ bytes: some Sequence<UInt8>) -> String? {
+        let seen = Set(bytes)
+        guard seen != [0x00], seen != [0xFF] else { return nil }
+        return bytes.map { String(format: "%02X", $0) }.joined(separator: ":")
+    }
 }

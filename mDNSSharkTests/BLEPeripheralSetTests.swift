@@ -63,6 +63,64 @@ struct BLEPeripheralSetTests {
         #expect(set.peripherals[0].parsed.sensor == nil)
     }
 
+    private func btHome(_ id: UUID, _ bytes: [UInt8], name: String? = nil, at: TimeInterval) -> BLESighting {
+        sighting(id, name: name, company: nil, at: t0 + at, serviceData: ["FCD2": Data([0x40] + bytes)])
+    }
+
+    private func ruuvi(_ id: UUID, at: TimeInterval) -> BLESighting {
+        let bytes: [UInt8] = [0x99, 4, 5, 0x12, 0xFC, 0x53, 0x94, 0xC3, 0x7C, 0, 4, 0xFF, 0xFC, 4, 0x0C, 0xAC, 0x36, 0x42, 0, 0xCD, 0xCB, 0xB8, 0x33, 0x4C, 0x88, 0x4F]
+        return BLESighting(identifier: id, fields: BLEAdvertisementFields(manufacturerData: Data(bytes)), rssi: -60, at: t0 + at)
+    }
+
+    @Test func eachValueExpiresOnItsOwn() {
+        var set = BLEPeripheralSet()
+        let id = UUID()
+        ingest(&set, btHome(id, [0x02, 0xC4, 0x09], at: 0))
+        ingest(&set, btHome(id, [0x01, 90], at: 60))
+        #expect(set.peripherals[0].parsed.sensor?.values.map(\.label) == ["Temperature", "Battery"])
+        for minute in 2...6 { ingest(&set, btHome(id, [0x01, 90], at: Double(minute) * 60)) }
+        #expect(set.peripherals[0].parsed.sensor?.values.map(\.label) == ["Battery"])
+        // A frame with no values keeps none alive.
+        for minute in 7...12 { ingest(&set, btHome(id, [0x00, UInt8(minute)], at: Double(minute) * 60)) }
+        #expect(set.peripherals[0].parsed.sensor?.values.isEmpty == true)
+    }
+
+    @Test func aFrameWithoutTheProductKeepsTheTitle() {
+        var set = BLEPeripheralSet()
+        let id = UUID(), maker = Data([0x69, 0x09, 1, 2, 3, 4, 5, 6])
+        let full = BLEAdvertisementFields(manufacturerData: maker, serviceData: ["FD3D": Data([0x54, 0, 0x64, 5, 0x99, 0x32])])
+        ingest(&set, BLESighting(identifier: id, fields: full, rssi: -60, at: t0))
+        #expect(set.peripherals[0].displayName == "SwitchBot Meter")
+        ingest(&set, BLESighting(identifier: id, fields: BLEAdvertisementFields(manufacturerData: maker), rssi: -60, at: t0 + 1))
+        #expect(set.peripherals[0].displayName == "SwitchBot Meter")
+    }
+
+    @Test func oneAddressUnderTwoIdentifiersIsOneRow() {
+        var set = BLEPeripheralSet()
+        let a = UUID(), b = UUID()
+        for (index, id) in [a, b, a, b, a].enumerated() { ingest(&set, ruuvi(id, at: Double(index) * 4)) }
+        #expect(set.peripherals.count == 1)
+        // The address can also arrive after another row already has it.
+        var late = BLEPeripheralSet()
+        ingest(&late, sighting(b, company: nil))
+        ingest(&late, ruuvi(a, at: 1))
+        #expect(late.peripherals.count == 2)
+        ingest(&late, ruuvi(b, at: 2))
+        #expect(late.peripherals.count == 1)
+        #expect(late.peripherals[0].identifiers == [a, b])
+    }
+
+    @Test func absorbingARowKeepsItsReadings() {
+        var set = BLEPeripheralSet()
+        let a = UUID(), b = UUID()
+        ingest(&set, btHome(a, [0x02, 0xC4, 0x09], name: "Buds", at: 0))
+        ingest(&set, sighting(b, company: nil, at: t0 + 1))
+        ingest(&set, sighting(b, name: "Buds", company: nil, at: t0 + 2))
+        #expect(set.peripherals.count == 1)
+        #expect(set.peripherals[0].parsed.sensor?.values.map(\.text) == ["25.00 °C"])
+        #expect(set.peripherals[0].kind == .smartHome)
+    }
+
     @Test func theRowLineShowsReadings() {
         #expect(BLEPeripheralRowView.detailLine(company: nil, typeLabel: "Smart Home", readings: ["25.00 °C", "50.55%"], rssi: -61, distance: "Mid", lastSeenSeconds: nil)
             == "Smart Home · 25.00 °C · 50.55% · -61 dBm · Mid")

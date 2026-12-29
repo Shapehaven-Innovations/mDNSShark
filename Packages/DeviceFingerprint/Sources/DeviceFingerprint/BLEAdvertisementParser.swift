@@ -75,7 +75,7 @@ public struct BLEAdvertisementParser: Sendable {
             frameHint = BLEFrameHint(label: "\(sensor.format) device", kind: .smartHome, reason: "Sends a \(sensor.format) frame")
         } else if frameHint?.label ?? "Google device" == "Google device", fastPair != nil, fastPair?.modelID == nil {
             // Google owns the service ID, not the device, so a known maker names it better.
-            let isMakerKnown = companyID.flatMap { companies.name(for: $0) } != nil
+            let isMakerKnown = companyID.map { companies.name(for: $0) != nil && !BLEFrameHint.chipVendorCompanyIDs.contains($0) } ?? false
             frameHint = isMakerKnown ? nil : BLEFrameHint(label: "Fast Pair device", kind: .unknown, reason: "Sends a Google Fast Pair frame while not in pairing mode")
         }
         var (kind, reason) = Self.classify(serviceUUIDs: uuids + data.keys.sorted(), matter: matter, eddystone: eddystone,
