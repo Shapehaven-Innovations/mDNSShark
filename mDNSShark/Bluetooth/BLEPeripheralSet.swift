@@ -160,8 +160,17 @@ struct BLEPeripheralSet: Equatable {
         survivor.agingAnchor = donor.agingAnchor
         survivor.rssi = donor.rssi
         survivor.rssiHistory = donor.rssiHistory
-        survivor.fields = donor.fields
-        var parsed = donor.parsed
+        var parsed = donor.parsed, fields = donor.fields
+        keepIdentity(of: survivor, in: &parsed, fields: &fields)
+        // The donor may still carry a value older than the survivor's.
+        if parsed.sensor?.format == survivor.parsed.sensor?.format {
+            let kept = Set(survivor.parsed.sensor?.values.map(\.label) ?? [])
+            parsed.sensor?.values.removeAll { value in
+                guard kept.contains(value.label), let mine = survivor.valuesAt[value.label], let theirs = donor.valuesAt[value.label] else { return false }
+                return mine > theirs
+            }
+        }
+        survivor.fields = fields
         keepReadings(of: survivor, in: &parsed, at: donor.lastSeen)
         survivor.parsed = parsed
         survivor.sensorAt = [survivor.sensorAt, donor.sensorAt].compactMap { $0 }.max()
@@ -174,14 +183,9 @@ struct BLEPeripheralSet: Equatable {
         if donor.readState == .reading { survivor.readState = .reading }
     }
 
-    /// Records the sighting on the row. Every field the fingerprint reads is sticky: a frame that lacks the name,
-    /// the Matter IDs, the Fast Pair model or the company keeps the last value heard, so one row keeps one fingerprint.
-    private static func apply(_ sighting: BLESighting, parsed: BLEParsedAdvertisement, to row: inout BLEPeripheral) {
-        let valid = sighting.rssi <= maxValidRSSI
-        var fields = sighting.fields
-        let frameHasCompany = parsed.companyID != nil
-        let frame = parsed
-        var parsed = parsed
+    /// Every field the fingerprint reads is sticky: a frame that lacks the name, the Matter IDs, the Fast Pair model
+    /// or the company keeps the last value heard, so one row keeps one fingerprint.
+    private static func keepIdentity(of row: BLEPeripheral, in parsed: inout BLEParsedAdvertisement, fields: inout BLEAdvertisementFields) {
         if fields.localName == nil { fields.localName = row.fields.localName }
         if parsed.displayName == nil { parsed.displayName = row.parsed.displayName }
         if parsed.matter == nil { parsed.matter = row.parsed.matter }
@@ -190,6 +194,16 @@ struct BLEPeripheralSet: Equatable {
             parsed.companyID = row.parsed.companyID
             parsed.companyName = row.parsed.companyName
         }
+    }
+
+    /// Records the sighting on the row.
+    private static func apply(_ sighting: BLESighting, parsed: BLEParsedAdvertisement, to row: inout BLEPeripheral) {
+        let valid = sighting.rssi <= maxValidRSSI
+        var fields = sighting.fields
+        let frameHasCompany = parsed.companyID != nil
+        let frame = parsed
+        var parsed = parsed
+        keepIdentity(of: row, in: &parsed, fields: &fields)
         keepReadings(of: row, in: &parsed, at: sighting.at)
         noteReadings(frame, at: sighting.at, on: &row)
         if var trace = row.identifierTraces[sighting.identifier] {

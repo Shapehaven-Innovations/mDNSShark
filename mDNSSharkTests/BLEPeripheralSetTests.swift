@@ -121,6 +121,38 @@ struct BLEPeripheralSetTests {
         #expect(set.peripherals[0].kind == .smartHome)
     }
 
+    /// Xiaomi frame with the device's address and, when given, a temperature in tenths.
+    private func xiaomi(_ id: UUID, name: String? = nil, tenths: UInt8? = nil, at: TimeInterval) -> BLESighting {
+        let head: [UInt8] = [tenths == nil ? 0x10 : 0x50, 0x50, 0xAA, 0x01, 0x07, 6, 5, 4, 3, 2, 1]
+        let data = Data(head + (tenths.map { [0x04, 0x10, 2, $0, 0] } ?? []))
+        return sighting(id, name: name, company: nil, at: t0 + at, serviceData: ["FE95": data])
+    }
+
+    @Test func joiningByAddressKeepsTheName() {
+        var set = BLEPeripheralSet()
+        let a = UUID(), b = UUID()
+        ingest(&set, xiaomi(a, name: "Bedroom", tenths: 100, at: 0))
+        ingest(&set, sighting(b, company: nil, at: t0 + 1))
+        #expect(set.peripherals.count == 2)
+        ingest(&set, xiaomi(b, at: 2))
+        #expect(set.peripherals.count == 1)
+        #expect(set.peripherals[0].displayName == "Bedroom")
+        #expect(set.peripherals[0].fingerprint != nil)
+        #expect(set.peripherals[0].parsed.sensor?.values.map(\.text) == ["10.0 °C"])
+    }
+
+    @Test func joiningKeepsTheNewerValue() {
+        var set = BLEPeripheralSet()
+        let a = UUID(), b = UUID()
+        // The second row reads a temperature without sending an address.
+        ingest(&set, xiaomi(a, tenths: 100, at: 0))
+        ingest(&set, sighting(b, company: nil, at: t0 + 1, serviceData: ["FE95": Data([0x40, 0x50, 0xAA, 0x01, 0x07, 0x04, 0x10, 2, 50, 0])]))
+        ingest(&set, xiaomi(a, tenths: 240, at: 100))
+        ingest(&set, xiaomi(b, at: 101))
+        #expect(set.peripherals.count == 1)
+        #expect(set.peripherals[0].parsed.sensor?.values.map(\.text) == ["24.0 °C"])
+    }
+
     @Test func theRowLineShowsReadings() {
         #expect(BLEPeripheralRowView.detailLine(company: nil, typeLabel: "Smart Home", readings: ["25.00 °C", "50.55%"], rssi: -61, distance: "Mid", lastSeenSeconds: nil)
             == "Smart Home · 25.00 °C · 50.55% · -61 dBm · Mid")
