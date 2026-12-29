@@ -47,6 +47,7 @@ final class SSDPDescriptionFetcher {
     /// True only if `host` is a literal IPv4/IPv6 address in a private,
     /// link-local, or loopback range:
     /// IPv4: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 (RFC 1918),
+    ///        100.64.0.0/10 (RFC 6598, used by some guest Wi-Fi; Info.plist allows plain HTTP to it),
     ///        169.254.0.0/16 (link-local), 127.0.0.0/8 (loopback).
     /// IPv6: ::1 (loopback), fe80::/10 (link-local), fc00::/7 (unique local).
     ///
@@ -61,6 +62,7 @@ final class SSDPDescriptionFetcher {
             if a == 10 { return true }
             if a == 172, (16...31).contains(b) { return true }
             if a == 192, b == 168 { return true }
+            if a == 100, (64...127).contains(b) { return true }
             if a == 169, b == 254 { return true }
             if a == 127 { return true }
             return false

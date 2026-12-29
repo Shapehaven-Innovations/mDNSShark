@@ -81,7 +81,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     override func startTunnel(options: [String: NSObject]?,
                               completionHandler: @escaping (Error?) -> Void) {
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
-        // 100.64.0.0/10 (RFC 6598 CGNAT range) keeps the tunnel subnet from colliding with any real LAN, unlike the old 192.168.100.1/24 that matched a tester's Wi-Fi.
+        // 100.64.0.0/10 (RFC 6598 CGNAT range) rarely collides with a real LAN (some guest Wi-Fi uses it), unlike the old 192.168.100.1/24 that matched a tester's Wi-Fi.
         let ipv4 = NEIPv4Settings(addresses: ["100.64.0.1"], subnetMasks: ["255.255.255.0"])
         var includedRoutes = [NEIPv4Route.default()]
         // Opt-in LAN capture adds the LAN subnet route (recorded in lanRouteStatus), though iOS keeps router traffic on the LAN interface so it is never captured.
