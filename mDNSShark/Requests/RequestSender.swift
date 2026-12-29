@@ -70,7 +70,7 @@ final class RequestSender: Sendable {
         return RequestTargetPolicy.isLocal(host) && approved == presented
     }
 
-    static func text(code: Int, host: String, responseStarted: Bool, fallback: String) -> String {
+    static func text(code: Int, method: String, host: String, responseStarted: Bool, fallback: String) -> String {
         switch code {
         case NSURLErrorTimedOut: return responseStarted ? "The response did not finish in time" : "Timed out after 30 seconds"
         case NSURLErrorCannotConnectToHost: return "Connection refused"
@@ -78,6 +78,8 @@ final class RequestSender: Sendable {
             // iOS reports a denied Local Network permission with this same code.
             return RequestTargetPolicy.isLocal(host)
                 ? "The phone is offline, or Local Network access is off for mDNSShark in Settings" : "The phone is offline"
+        case NSURLErrorNetworkConnectionLost where ["GET", "HEAD"].contains(method):
+            return "The server closed the connection before the reply was complete. iOS may have sent this request more than once"
         case NSURLErrorSecureConnectionFailed: return "TLS handshake failed"
         case NSURLErrorAppTransportSecurityRequiresSecureConnection: return "Blocked by App Transport Security"
         default: return fallback
@@ -86,7 +88,7 @@ final class RequestSender: Sendable {
 }
 
 /// The delegate of one send. URLSession calls it on one serial queue; only the continuation is touched from elsewhere.
-private final class RequestExchange: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+final class RequestExchange: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private static let logger = Logger(subsystem: "com.mDNSShark", category: "RequestSender")
     private static let certificateErrors: Set<Int> = [
         NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasBadDate,
@@ -97,13 +99,19 @@ private final class RequestExchange: NSObject, URLSessionDataDelegate, @unchecke
     private let method: String
     private let trust: @Sendable (String, Int) -> String?
     private let bodyCap: Int
-    private let continuation = OSAllocatedUnfairLock<CheckedContinuation<RequestSender.Outcome, Never>?>(uncheckedState: nil)
+    private let state = OSAllocatedUnfairLock<State>(uncheckedState: .idle)
+
+    /// A cancelled task can finish before anyone waits for it, so the outcome is kept until then.
+    private enum State {
+        case idle, done
+        case waiting(CheckedContinuation<RequestSender.Outcome, Never>)
+        case finished(RequestSender.Outcome)
+    }
 
     private var response: HTTPURLResponse?
     private var body = Data()
     private var bodyLength = 0
     private var stoppedAtLogin = false
-    private var unreadBodyLength = 0
     private var metrics: URLSessionTaskMetrics?
     private var certificateHash: String?
     private var certificateSummary: String?
@@ -116,7 +124,29 @@ private final class RequestExchange: NSObject, URLSessionDataDelegate, @unchecke
     }
 
     func start(_ continuation: CheckedContinuation<RequestSender.Outcome, Never>) {
-        self.continuation.withLockUnchecked { $0 = continuation }
+        let outcome: RequestSender.Outcome? = state.withLockUnchecked { state in
+            guard case .finished(let outcome) = state else {
+                state = .waiting(continuation)
+                return nil
+            }
+            state = .done
+            return outcome
+        }
+        if let outcome { continuation.resume(returning: outcome) }
+    }
+
+    func finish(_ outcome: RequestSender.Outcome) {
+        let waiting: CheckedContinuation<RequestSender.Outcome, Never>? = state.withLockUnchecked { state in
+            switch state {
+            case .idle: state = .finished(outcome)
+            case .waiting(let continuation):
+                state = .done
+                return continuation
+            case .finished, .done: break
+            }
+            return nil
+        }
+        waiting?.resume(returning: outcome)
     }
 
     // MARK: URLSession
@@ -154,7 +184,6 @@ private final class RequestExchange: NSObject, URLSessionDataDelegate, @unchecke
             return completionHandler(.performDefaultHandling, nil)
         }
         response = refusal
-        unreadBodyLength = max(0, Int(refusal.expectedContentLength))
         stoppedAtLogin = true
         completionHandler(.cancelAuthenticationChallenge, nil)
     }
@@ -180,11 +209,7 @@ private final class RequestExchange: NSObject, URLSessionDataDelegate, @unchecke
         let outcome = RequestSender.Outcome(response: record(), error: error.map(sendError))
         let status = response?.statusCode ?? 0, code = (error as NSError?)?.code ?? 0
         Self.logger.info("\(self.method, privacy: .public) \(self.target.host, privacy: .private(mask: .hash)) status \(status, privacy: .public) error \(code, privacy: .public)")
-        let waiting = continuation.withLockUnchecked { held in
-            defer { held = nil }
-            return held
-        }
-        waiting?.resume(returning: outcome)
+        finish(outcome)
     }
 
     // MARK: results
@@ -218,19 +243,25 @@ private final class RequestExchange: NSObject, URLSessionDataDelegate, @unchecke
                                          canApprove: certificateHash != nil && RequestTargetPolicy.isLocal(target.host))
         default:
             return .transport(code: error.code, text: RequestSender.text(
-                code: error.code, host: target.host, responseStarted: response != nil, fallback: error.localizedDescription))
+                code: error.code, method: method, host: target.host, responseStarted: response != nil, fallback: error.localizedDescription))
         }
     }
 
     private func record() -> ResponseRecord? {
         guard let response else { return nil }
         let last = metrics?.transactionMetrics.last
-        let length = bodyLength + unreadBodyLength
+        let length = stoppedAtLogin ? Self.announcedLength(response) : bodyLength
         return ResponseRecord(
             status: response.statusCode, httpVersion: last?.networkProtocolName, headers: Self.fields(response.allHeaderFields),
-            body: body.isEmpty ? nil : body, bodyLength: length, bodyTruncated: length > body.count,
+            body: body.isEmpty ? nil : body, bodyLength: length, bodyTruncated: length.map { $0 > body.count } ?? true,
             asSentHeaders: Self.fields(last?.request.allHTTPHeaderFields ?? [:]), timing: timing(last),
             serverCertificateSHA256: certificateHash, finishedAt: Date())
+    }
+
+    /// Nil when the server did not say, or gave the size before decoding.
+    private static func announcedLength(_ response: HTTPURLResponse) -> Int? {
+        guard response.expectedContentLength >= 0, response.value(forHTTPHeaderField: "Content-Encoding") == nil else { return nil }
+        return Int(response.expectedContentLength)
     }
 
     private func timing(_ last: URLSessionTaskTransactionMetrics?) -> ResponseTiming {

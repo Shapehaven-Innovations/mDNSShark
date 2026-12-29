@@ -171,6 +171,18 @@ struct RequestSenderTests {
         #expect(server.requests.count == 1)
     }
 
+    @Test func refusedPostWithAChunkedBodySaysTheLengthIsUnknown() async throws {
+        let server = try FakeHTTPServer { _ in
+            Data("HTTP/1.1 401 Unauthorized\r\nTransfer-Encoding: chunked\r\nWWW-Authenticate: Basic realm=\"cam\"\r\nConnection: close\r\n\r\n2\r\nno\r\n0\r\n\r\n".utf8)
+        }
+        defer { server.stop() }
+        let outcome = await RequestSender(trust: { _, _ in nil }).send(try request(try await server.start(), method: "POST", body: "x"))
+        let response = try #require(outcome.response)
+        #expect(response.status == 401)
+        #expect(response.bodyLength == nil)
+        #expect(response.bodyTruncated)
+    }
+
     @Test func loginTypedInTheURLAnswersTheChallenge() async throws {
         let server = try FakeHTTPServer { text in
             text.contains("Authorization: Basic dTpw") ? http("200 OK") : http("401 Unauthorized", ["WWW-Authenticate: Basic realm=\"cam\""])
@@ -204,6 +216,15 @@ struct RequestSenderTests {
         let outcome = await task.value
         #expect(outcome.error == .cancelled)
         #expect(outcome.response == nil)
+    }
+
+    @Test func outcomeThatArrivesBeforeTheWaitIsDelivered() async throws {
+        let target = try #require(RequestTargetPolicy.target(urlString: "http://127.0.0.1/"))
+        let exchange = RequestExchange(target: target, method: "GET", trust: { _, _ in nil }, bodyCap: 1)
+        exchange.finish(RequestSender.Outcome(error: .cancelled))
+        exchange.finish(RequestSender.Outcome(error: .bodyTooLarge))
+        let outcome = await withCheckedContinuation { exchange.start($0) }
+        #expect(outcome.error == .cancelled)
     }
 
     /// A continuation resumed twice traps and one never resumed hangs, so finishing is the check.
@@ -247,8 +268,8 @@ struct RequestSenderTests {
     }
 
     @Test func errorTextNamesTheLocalNetworkPermissionOnlyForLocalHosts() {
-        func text(_ code: Int, _ host: String = "192.168.1.1", started: Bool = false) -> String {
-            RequestSender.text(code: code, host: host, responseStarted: started, fallback: "other")
+        func text(_ code: Int, _ host: String = "192.168.1.1", started: Bool = false, method: String = "GET") -> String {
+            RequestSender.text(code: code, method: method, host: host, responseStarted: started, fallback: "other")
         }
         #expect(text(NSURLErrorNotConnectedToInternet).contains("Local Network"))
         #expect(text(NSURLErrorNotConnectedToInternet, "example.com") == "The phone is offline")
@@ -256,6 +277,8 @@ struct RequestSenderTests {
         #expect(text(NSURLErrorTimedOut, started: true) == "The response did not finish in time")
         #expect(text(NSURLErrorSecureConnectionFailed) == "TLS handshake failed")
         #expect(text(-1) == "other")
+        for method in ["GET", "HEAD"] { #expect(text(NSURLErrorNetworkConnectionLost, method: method).contains("more than once")) }
+        #expect(text(NSURLErrorNetworkConnectionLost, method: "POST") == "other")
     }
 
     #if targetEnvironment(simulator)

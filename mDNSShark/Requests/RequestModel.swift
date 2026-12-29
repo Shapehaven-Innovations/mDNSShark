@@ -40,9 +40,9 @@ struct ResponseRecord: Codable, Equatable, Sendable {
     var httpVersion: String?
     /// Sorted by name; iOS has already merged duplicates.
     var headers: [HeaderField]
-    /// The first bytes, up to the sender's cap; `bodyLength` counts all of them after decoding.
+    /// The first bytes, up to the sender's cap; `bodyLength` counts all of them after decoding, nil when unknown.
     var body: Data?
-    var bodyLength: Int
+    var bodyLength: Int?
     var bodyTruncated: Bool
     /// Empty when iOS reported no metrics.
     var asSentHeaders: [HeaderField]
