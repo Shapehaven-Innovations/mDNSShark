@@ -30,7 +30,7 @@ enum RequestTargetPolicy {
     }
 
     static func target(urlString: String) -> Target? {
-        URL(string: urlString.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap(target(url:))
+        RequestURL.parse(urlString).flatMap(target(url:))
     }
 
     static func target(url: URL) -> Target? {
@@ -43,7 +43,7 @@ enum RequestTargetPolicy {
 
     static func verdict(urlString: String, blockedAddresses: Set<String>) -> Verdict {
         guard let target = target(urlString: urlString) else {
-            let scheme = URL(string: urlString.trimmingCharacters(in: .whitespacesAndNewlines))?.scheme?.lowercased()
+            let scheme = RequestURL.parse(urlString)?.scheme?.lowercased()
             return scheme == nil || scheme == "http" || scheme == "https" ? .invalidURL : .unsupportedScheme
         }
         if blockedAddresses.contains(where: { canonicalHost($0) == target.host }) { return .paymentOrRoadside }

@@ -56,7 +56,7 @@ enum RedirectPolicy {
         let location = location.trimmingCharacters(in: .whitespacesAndNewlines)
         guard [301, 302, 303, 307, 308].contains(status), !location.isEmpty,
               let old = RequestTargetPolicy.target(urlString: draft.url),
-              let new = URL(string: location, relativeTo: old.url).flatMap(RequestTargetPolicy.target(url:)),
+              let new = RequestURL.parse(location, relativeTo: old.url).flatMap(RequestTargetPolicy.target(url:)),
               ["http", "https"].contains(new.scheme) else { return nil }
         var headers = draft.headers, method = draft.method, body = draft.body
         if status < 304 {

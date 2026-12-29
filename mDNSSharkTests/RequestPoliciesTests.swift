@@ -109,6 +109,9 @@ struct RequestPoliciesTests {
         #expect(try url("b") == "https://api.example.com/v1/b")
         #expect(try url("?y=2") == "https://api.example.com/v1/a?y=2")
         #expect(try url("//h.example/x") == "https://h.example/x")
+        #expect(try url("/f%2Fx y") == "https://api.example.com/f%2Fx%20y")
+        #expect(try url("?a[]=%20&b=5%") == "https://api.example.com/v1/a?a%5B%5D=%20&b=5%25")
+        #expect(try url("//bücher.example/a|b%2F") == "https://xn--bcher-kva.example/a%7Cb%2F")
     }
 
     @Test func redirectsThatCannotBeFollowedGiveNil() {

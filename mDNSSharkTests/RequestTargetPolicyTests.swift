@@ -44,6 +44,14 @@ struct RequestTargetPolicyTests {
         #expect(verdict("https://\(host)/x", blocked: ["192.168.1.1"]) == .paymentOrRoadside)
     }
 
+    /// Characters that need escaping elsewhere in the URL must not change how the host is read.
+    @Test(arguments: ["http://3232235777/a|b?x[]=%20", "http://u|x:p%40@192.168.1.1/%zz", "http://１９２.168.1.1/a b", "http://a@b@192.168.1.1?q=[",
+                      "http://evil.example\\@192.168.1.1/", "http://192%2E168.1.1/|", "//192.168.1.1"])
+    func escapingElsewhereDoesNotHideABlockedHost(url: String) {
+        let url = url.hasPrefix("//") ? "http:" + url : url
+        #expect(verdict(url, blocked: ["192.168.1.1"]) == .paymentOrRoadside)
+    }
+
     @Test func blockedIPv6AndNamesMatchAcrossSpellings() {
         for host in ["[fe80::1]", "[FE80:0:0:0:0:0:0:1]", "[fe80::1%25en0]"] {
             #expect(verdict("http://\(host)/", blocked: ["fe80::1%en0"]) == .paymentOrRoadside)
