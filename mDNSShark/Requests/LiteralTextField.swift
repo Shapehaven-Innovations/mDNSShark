@@ -7,11 +7,13 @@ struct LiteralTextField: View {
     @Binding var text: String
     var prompt = ""
     var allowsNewLines = false
+    /// A pasted cURL command replaces the text, line breaks included.
+    var takesCommands = false
     var keyboard = UIKeyboardType.asciiCapable
     var color = UIColor.label
 
     var body: some View {
-        LiteralTextView(label: label, text: $text, allowsNewLines: allowsNewLines, keyboard: keyboard, color: color)
+        LiteralTextView(label: label, text: $text, allowsNewLines: allowsNewLines, takesCommands: takesCommands, keyboard: keyboard, color: color)
             .overlay(alignment: .topLeading) {
                 if text.isEmpty {
                     Text(verbatim: prompt).font(.system(.subheadline, design: .monospaced)).foregroundStyle(.tertiary)
@@ -26,6 +28,7 @@ private struct LiteralTextView: UIViewRepresentable {
     let label: String
     @Binding var text: String
     let allowsNewLines: Bool
+    let takesCommands: Bool
     let keyboard: UIKeyboardType
     let color: UIColor
 
@@ -75,8 +78,12 @@ private struct LiteralTextView: UIViewRepresentable {
         func textViewDidChange(_ view: UITextView) { parent.text = view.text }
 
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-            // The line breaks of a cURL command separate its options.
-            guard !parent.allowsNewLines, text.contains(where: \.isNewline), !CurlCommand.isCommand(text) else { return true }
+            if parent.takesCommands, CurlCommand.isCommand(text) {
+                view.text = text
+                parent.text = text
+                return false
+            }
+            guard !parent.allowsNewLines, text.contains(where: \.isNewline) else { return true }
             if text == "\n" {
                 view.resignFirstResponder()
             } else if let start = view.position(from: view.beginningOfDocument, offset: range.location),

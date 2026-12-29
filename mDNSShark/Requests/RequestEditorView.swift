@@ -13,6 +13,7 @@ struct RequestEditorView: View {
     @State private var isNaming = false
     @State private var typedName = ""
     @State private var notice: String?
+    @State private var isReplacing = false
     @ObservedObject private var purchase = PurchaseManager.shared
 
     private static let methods = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
@@ -136,13 +137,18 @@ struct RequestEditorView: View {
                 }
                 .accessibilityLabel("Method")
                 .accessibilityValue(model.method)
-                LiteralTextField(label: "URL", text: $model.url, prompt: "https://", keyboard: .URL)
+                LiteralTextField(label: "URL", text: $model.url, prompt: "https://", takesCommands: true, keyboard: .URL)
             }
             if model.isCurlCommand {
                 Button(purchase.hasProTools ? "Fill from cURL" : "Fill from cURL, Pro Tools", systemImage: "text.badge.checkmark") {
-                    if purchase.hasProTools { model.fillFromCurl() } else { export.sheet = .proTools }
+                    guard purchase.hasProTools else { return export.sheet = .proTools }
+                    if model.hasHeadersOrBody { isReplacing = true } else { model.fillFromCurl() }
                 }
                 .frame(minHeight: 28)
+                .alert("Replace this request?", isPresented: $isReplacing) {
+                    Button("Replace", role: .destructive) { model.fillFromCurl() }
+                    Button("Cancel", role: .cancel) {}
+                } message: { Text("The headers and the body are replaced by those of the command.") }
             }
             if let problem = model.problem, problem.headerID == nil { ProblemText(text: problem.text) }
             if let note = model.note { Label(note, systemImage: "info.circle").font(.footnote).foregroundStyle(.secondary) }

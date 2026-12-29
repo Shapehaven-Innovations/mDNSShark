@@ -87,6 +87,51 @@ struct CurlCommandTests {
         #expect(rows(try parse("curl https://h/a\n -H 'A: 1'\n# note").draft) == ["A: 1"])
     }
 
+    @Test func valuesOfOtherOptionsAreNotTheAddress() throws {
+        for text in ["curl --proto =http --tlsv1.2 -sSf https://h/", "curl --keepalive-time 2 https://h/", "curl --doh-url https://dns.example/ https://h/",
+                     "curl --not-known-yet 5 https://h/"] {
+            #expect(try parse(text).draft.url == "https://h/", "\(text)")
+        }
+        #expect(try parse("curl 'h/r?u=https://x'").draft.url == "http://h/r?u=https://x")
+    }
+
+    @Test func repeatedOptionsWorkAsInCurl() throws {
+        let draft = try parse("curl https://h/ -b a=1 -b b=2 -A one -A two -u a:1 -u b:2").draft
+        #expect(rows(draft) == ["Cookie: a=1; b=2", "User-Agent: two", "Authorization: Basic Yjoy"])
+    }
+
+    @Test func aDigestLoginIsNotSentAsBasic() throws {
+        let parsed = try parse("curl --digest -u user:pass https://h/")
+        #expect(parsed.draft.headers.isEmpty)
+        #expect(parsed.note?.contains("--digest") == true)
+    }
+
+    @Test func whatAShellWouldFillInIsNamed() throws {
+        let parsed = try parse(#"curl "https://h/${ID}?a=$(date)" -H "Authorization: Bearer $TOKEN" -H 'X: $not' -H "Y: \$no""#)
+        #expect(parsed.ignored.map { $0.prefix { $0 != " " } } == ["${ID}", "the", "$TOKEN"])
+        #expect(rows(parsed.draft).first == "Authorization: Bearer $TOKEN")
+    }
+
+    @Test func redirectionsAreSkipped() throws {
+        for text in ["curl https://h/ >/dev/null -H 'A: 1'", "curl https://h/ 2>&1 -H 'A: 1'", "curl https://h/ &> out -H 'A: 1'", "curl https://h/ > out 2> err -H 'A: 1'"] {
+            let parsed = try parse(text)
+            #expect(rows(parsed.draft) == ["A: 1"], "\(text)")
+            #expect(parsed.ignored.isEmpty, "\(text)")
+        }
+    }
+
+    @Test func addressPatternsAreNamed() throws {
+        #expect(try parse("curl 'https://h/[1-2]'").note != nil)
+        #expect(try parse("curl 'https://h/{a,b}'").note != nil)
+        #expect(try parse("curl -g 'https://h/{a,b}'").note == nil)
+        #expect(try parse("curl 'http://[fd00::1]/'").note == nil)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func longTextIsReadOrRefused() throws {
+        #expect(try parse("curl https://h/ -d " + String(repeating: "a", count: 900_000)).draft.body?.count == 900_000)
+        #expect(CurlCommand.parse("curl https://h/ -d " + String(repeating: "a", count: 2 << 20)) == nil)
+    }
+
     @Test func incompleteTextGivesNothing() {
         for text in ["curl 'https://h/", "curl \"https://h/", "curl -X POST", "curl https://h/ -H", "https://h/", "curling https://h/", ""] {
             #expect(CurlCommand.parse(text) == nil, "\(text)")
@@ -106,6 +151,7 @@ struct CurlCommandTests {
     @Test func onlyWhatWouldBeSentIsWritten() throws {
         let draft = RequestDraft(method: "GET", url: "https://h/", headers: [HeaderField(name: "Off", value: "1", enabled: false), HeaderField(name: "Host", value: "x")])
         #expect(CurlCommand.format(draft) == "curl -X GET 'https://h/'")
+        #expect(CurlCommand.format(RequestDraft(method: "put", url: "https://h/")) == "curl -X PUT 'https://h/'")
         #expect(CurlCommand.format(RequestDraft(method: "GET", url: "https://")) == nil)
     }
 }

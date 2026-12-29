@@ -12,6 +12,9 @@ enum CurlCommand {
         var note: String? { ignored.isEmpty ? nil : "Not taken over: " + ignored.joined(separator: ", ") + "." }
     }
 
+    /// In UTF-16 units; longer clipboard text is not read.
+    private static let maxLength = 1 << 20
+
     static func isCommand(_ text: String) -> Bool {
         text.trimmingCharacters(in: .whitespacesAndNewlines).range(of: #"^([$%]\s+)?curl\s"#, options: .regularExpression) != nil
     }
@@ -22,17 +25,19 @@ enum CurlCommand {
         let tags = HeaderPolicy.tags(for: draft.headers)
         let headers = draft.headers.filter { $0.enabled && !$0.name.isEmpty && tags[$0.id] != .setByIOS }
         let body = draft.body.map { Data($0.utf8) }
-        return CurlFormatter.command(method: draft.method, url: url, headers: headers.map { HTTPHeaderField(name: $0.name, value: $0.value) },
+        return CurlFormatter.command(method: RequestMethod.normalized(draft.method), url: url, headers: headers.map { HTTPHeaderField(name: $0.name, value: $0.value) },
                                      body: body, bodyLength: body?.count ?? 0)
     }
 
     /// Nil when the text is not one complete command with an address.
     static func parse(_ text: String) -> Parsed? {
-        guard isCommand(text), var words = Self.words(text) else { return nil }
+        guard isCommand(text), case (var words, let variables)? = Self.words(text) else { return nil }
         if ["$", "%"].contains(words.first) { words.removeFirst() }
         var reader = Reader(words: words.dropFirst())
         guard reader.read() else { return nil }
-        return reader.result
+        var result = reader.result
+        result.ignored += variables.map { $0.hasPrefix("$") ? "\($0) (type its value where it stands)" : $0 }
+        return result
     }
 
     // MARK: Options
@@ -43,22 +48,35 @@ enum CurlCommand {
     ]
     /// They change what a terminal shows, or what this app does anyway.
     private static let silent: Set<String> = [
-        "-s", "-S", "-v", "-i", "-f", "-g", "-N", "-#", "--silent", "--show-error", "--verbose", "--include", "--fail", "--globoff",
+        "-s", "-S", "-v", "-i", "-f", "-N", "-#", "--silent", "--show-error", "--verbose", "--include", "--fail", "--basic",
         "--no-buffer", "--progress-bar", "--compressed"
     ]
-    /// Options with a value that must not be read as the address.
-    private static let withValue: Set<String> = [
-        "-o", "-x", "-E", "-m", "-w", "-c", "-K", "-r", "-y", "-Y", "-z", "-C", "-D", "-P", "-Q", "-t", "-U",
-        "--output", "--proxy", "--cert", "--key", "--cacert", "--capath", "--pass", "--max-time", "--connect-timeout", "--retry", "--retry-delay",
-        "--retry-max-time", "--resolve", "--connect-to", "--write-out", "--cookie-jar", "--config", "--range", "--ciphers", "--tls-max",
-        "--proxy-user", "--interface", "--dns-servers", "--limit-rate", "--max-redirs", "--noproxy", "--output-dir", "--dump-header",
-        "--cert-type", "--key-type", "--unix-socket", "--max-filesize", "--trace", "--trace-ascii", "--stderr", "--pinnedpubkey",
-        "--form-string", "--aws-sigv4", "--url-query", "--local-port", "--socks5", "--socks5-hostname", "--preproxy"
-    ]
+    /// Options with a value that must not be read as the address: from "curl --help all" of 8.7.1, less those read here.
+    private static let withValue = Set("""
+        -c -C -D -E -K -m -o -P -Q -r -t -U -w -x -y -Y -z
+        --abstract-unix-socket --alt-svc --aws-sigv4 --cacert --capath --cert --cert-type --ciphers --config --connect-timeout --connect-to
+        --continue-at --cookie-jar --create-file-mode --crlfile --curves --delegation --dns-interface --dns-ipv4-addr --dns-ipv6-addr
+        --dns-servers --doh-url --dump-header --ech --egd-file --engine --etag-compare --etag-save --expect100-timeout --form-string --ftp-account
+        --ftp-alternative-to-user --ftp-method --ftp-port --ftp-ssl-ccc-mode --happy-eyeballs-timeout-ms --haproxy-clientip --hostpubmd5
+        --hostpubsha256 --hsts --interface --ip-tos --ipfs-gateway --keepalive-cnt --keepalive-time --key --key-type --krb --libcurl
+        --limit-rate --local-port --login-options --mail-auth --mail-from --mail-rcpt --max-filesize --max-redirs --max-time --netrc-file
+        --noproxy --output --output-dir --parallel-max --pass --pinnedpubkey --preproxy --proto --proto-default --proto-redir --proxy
+        --proxy-cacert --proxy-capath --proxy-cert --proxy-cert-type --proxy-ciphers --proxy-crlfile --proxy-header --proxy-key
+        --proxy-key-type --proxy-pass --proxy-pinnedpubkey --proxy-service-name --proxy-tls13-ciphers --proxy-tlsauthtype
+        --proxy-tlspassword --proxy-tlsuser --proxy-user --proxy1.0 --pubkey --quote --random-file --range --rate --request-target --resolve
+        --retry --retry-delay --retry-max-time --sasl-authzid --service-name --socks4 --socks4a --socks5 --socks5-gssapi-service
+        --socks5-hostname --speed-limit --speed-time --stderr --telnet-option --tftp-blksize --time-cond --tls-max --tls13-ciphers
+        --tlsauthtype --tlspassword --tlsuser --trace --trace-ascii --trace-config --unix-socket --url-query --variable --vlan-priority
+        --write-out
+        """.split(whereSeparator: \.isWhitespace).map(String.init))
+    /// curl asks the server first with these, so the password must not go out as a Basic login.
+    private static let otherLogins: Set<String> = ["--digest", "--ntlm", "--ntlm-wb", "--negotiate", "--anyauth"]
 
     private struct Reader {
         var words: ArraySlice<String>
-        private var url: String?
+        private var addresses: [String] = []
+        private var isGlobOff = false
+        private var hasOtherLogin = false
         private var method: String?
         private var headers: [HeaderField] = []
         private var data: [String] = []
@@ -83,10 +101,10 @@ enum CurlCommand {
                 } else if word.hasPrefix("-"), word.count > 1 {
                     guard readShort(word.dropFirst()) else { return false }
                 } else if word != "--" {
-                    address(word)
+                    addresses.append(word)
                 }
             }
-            return url != nil
+            return !addresses.isEmpty
         }
 
         /// Letters can be joined, and the rest of the word is the value of the first one that takes one.
@@ -117,6 +135,11 @@ enum CurlCommand {
                     ignored.append("\(option) (you approve a certificate when the reply asks)")
                 } else if ["-L", "--location"].contains(option) {
                     ignored.append("\(option) (you follow a redirect with a tap)")
+                } else if otherLogins.contains(option) {
+                    hasOtherLogin = true
+                    ignored.append("\(option) and its login (only Basic logins are written here)")
+                } else if ["-g", "--globoff"].contains(option) {
+                    isGlobOff = true
                 } else if !silent.contains(option) {
                     ignored.append(option)
                 }
@@ -127,15 +150,15 @@ enum CurlCommand {
         private mutating func take(_ option: String, _ value: String) {
             switch option {
             case "--request": method = value
-            case "--url": address(value)
+            case "--url": addresses.append(value)
             case "--header": header(value)
-            case "--user": implied.append(("Authorization", "Basic " + Data((value.contains(":") ? value : value + ":").utf8).base64EncodedString()))
-            case "--oauth2-bearer": implied.append(("Authorization", "Bearer " + value))
-            case "--user-agent": implied.append(("User-Agent", value))
-            case "--referer": implied.append(("Referer", value))
+            case "--user": imply("Authorization", "Basic " + Data((value.contains(":") ? value : value + ":").utf8).base64EncodedString())
+            case "--oauth2-bearer": imply("Authorization", "Bearer " + value)
+            case "--user-agent": imply("User-Agent", value)
+            case "--referer": imply("Referer", value)
             case "--cookie":
                 // Without "=" it names a cookie file.
-                if value.contains("=") { implied.append(("Cookie", value)) } else { ignored.append("cookies from the file \(value)") }
+                if value.contains("=") { imply("Cookie", value) } else { ignored.append("cookies from the file \(value)") }
             case "--form", "--upload-file":
                 hasBody = true
                 if method == nil, option == "--upload-file" { method = "PUT" }
@@ -144,8 +167,12 @@ enum CurlCommand {
             }
         }
 
-        private mutating func address(_ text: String) {
-            if url == nil { url = text.contains("://") ? text : "http://" + text } else { ignored.append(text) }
+        private static func hasScheme(_ text: String) -> Bool { text.range(of: "^[A-Za-z][A-Za-z0-9+.-]*://", options: .regularExpression) != nil }
+
+        /// A later header of the same name wins, except that cookies add up.
+        private mutating func imply(_ name: String, _ value: String) {
+            guard let index = implied.firstIndex(where: { $0.name == name }) else { return implied.append((name, value)) }
+            implied[index].value = name == "Cookie" ? implied[index].value + "; " + value : value
         }
 
         private mutating func header(_ text: String) {
@@ -164,7 +191,8 @@ enum CurlCommand {
             hasBody = true
             if option == "--json" {
                 separator = ""
-                implied += [("Content-Type", "application/json"), ("Accept", "application/json")]
+                imply("Content-Type", "application/json")
+                imply("Accept", "application/json")
             }
             if option == "--data-urlencode" {
                 let mark = value.firstIndex { "=@".contains($0) }
@@ -184,7 +212,15 @@ enum CurlCommand {
         }
 
         var result: Parsed {
-            var url = self.url ?? ""
+            var ignored = ignored
+            // The value of an option this list does not know could stand before the address.
+            let place = addresses.firstIndex(where: Self.hasScheme) ?? 0
+            var url = addresses[place]
+            ignored += addresses.indices.filter { $0 != place }.map { addresses[$0] }
+            if !Self.hasScheme(url) { url = "http://" + url }
+            if !isGlobOff, url.range(of: #"\{[^}]*,[^}]*\}|\[[^\]:]+-[^\]:]+\]"#, options: .regularExpression) != nil {
+                ignored.append("the pattern in the address (curl sends one request for each match)")
+            }
             var body: String? = data.isEmpty ? nil : data.joined(separator: separator)
             if isGet, let query = body {
                 let fragment = url.firstIndex(of: "#").map { String(url[$0...]) } ?? ""
@@ -195,7 +231,8 @@ enum CurlCommand {
             var headers = self.headers
             let given = removed.union(headers.map { $0.name.lowercased() })
             var added: Set<String> = []
-            for (name, value) in implied where !given.contains(name.lowercased()) && added.insert(name).inserted {
+            for (name, value) in implied where !given.contains(name.lowercased()) && !(hasOtherLogin && value.hasPrefix("Basic ")) {
+                added.insert(name)
                 headers.append(RequestDraft.importedHeader(name, value))
             }
             if body != nil, !given.contains("content-type"), !added.contains("Content-Type") {
@@ -215,64 +252,94 @@ enum CurlCommand {
 
     // MARK: Shell words
 
-    /// The words of the first command, as a shell splits them; nil when a quote is left open.
-    private static func words(_ text: String) -> [String]? {
+    /// The words of the first command, as a shell splits them, and what the shell would have filled in; nil when a quote is left open.
+    private static func words(_ text: String) -> (words: [String], variables: [String])? {
         // By UTF-16 unit, because $'…' writes characters as such units.
         let units = Array(text.replacingOccurrences(of: "\r\n", with: "\n").utf16)
-        var words: [String] = [], word: [UInt16]?
-        var index = 0
+        guard units.count <= maxLength else { return nil }
+        var words: [String] = [], variables: [String] = [], word: [UInt16]?
+        var index = 0, isFileName = false
         func at(_ position: Int) -> Character? {
             position < units.count ? Unicode.Scalar(units[position]).map(Character.init) ?? "\u{FFFD}" : nil
         }
+        func add(_ part: some Collection<UInt16>) {
+            if word == nil { word = [] }
+            word?.append(contentsOf: part)
+        }
         func endWord() {
-            if let done = word { words.append(String(decoding: done, as: UTF16.self)) }
+            if let done = word {
+                if isFileName { isFileName = false } else { words.append(String(decoding: done, as: UTF16.self)) }
+            }
             word = nil
+        }
+        func noteVariable(at start: Int) {
+            guard let next = at(start + 1) else { return }
+            var name: String?
+            if at(start) == "`" || next == "(" {
+                name = "the output of a shell command"
+            } else if next == "{" || next == "_" || (next.isLetter && next.isASCII) {
+                let rest = units[(start + 1)...].prefix(80)
+                let part = next == "{" ? rest.prefix { $0 != 125 } + [125] : rest.prefix {
+                    Unicode.Scalar($0).map { $0 == "_" || ($0.isASCII && $0.properties.isAlphabetic) || ("0"..."9").contains($0) } ?? false
+                }
+                name = "$" + String(decoding: part, as: UTF16.self)
+            }
+            if let name, !variables.contains(name) { variables.append(name) }
         }
         scan: while let character = at(index) {
             index += 1
             switch character {
             case "'":
                 guard let end = units[index...].firstIndex(of: 39) else { return nil }
-                word = (word ?? []) + units[index..<end]
+                add(units[index..<end])
                 index = end + 1
             case "\"":
-                var inside = word ?? []
+                add([])
                 while true {
                     guard let next = at(index) else { return nil }
                     index += 1
                     if next == "\"" { break }
                     if next == "\\", let escaped = at(index), "\"\\$`\n".contains(escaped) {
-                        if escaped != "\n" { inside.append(units[index]) }
+                        if escaped != "\n" { add(units[index...index]) }
                         index += 1
                     } else {
-                        inside.append(units[index - 1])
+                        if "$`".contains(next) { noteVariable(at: index - 1) }
+                        add(units[(index - 1)..<index])
                     }
                 }
-                word = inside
             case "$" where at(index) == "'":
                 guard let (value, end) = ansiQuoted(units, from: index + 1) else { return nil }
-                word = (word ?? []) + value
+                add(value)
                 index = end
             case "\\":
                 guard let escaped = at(index) else { break }
-                if escaped != "\n" { word = (word ?? []) + [units[index]] }
+                if escaped != "\n" { add(units[index...index]) }
                 index += 1
             case "\n":
                 endWord()
                 while let next = at(index), next.isWhitespace { index += 1 }
                 // Copied text can lose the backslash before a line break, so a line of options still belongs to the command.
                 if !words.isEmpty, at(index) != "-" { break scan }
-            case "|", ";", "&", ">", "<", "#":
+            case ">", "<":
+                // "2>file" and "&>file": the number or sign before it is not a word, and the file name after it is not one either.
+                if word?.allSatisfy({ (48...57).contains($0) }) == true { word = nil }
+                endWord()
+                while let next = at(index), "<>&".contains(next) { index += 1 }
+                isFileName = true
+            case "&" where word == nil && at(index) == ">": break
+            case "|", ";", "&", "#":
                 let startsWord = word == nil
                 let endsWord = at(index).map(\.isWhitespace) ?? true
                 if startsWord || (character != "#" && endsWord) { break scan }
-                word?.append(units[index - 1])
+                add(units[(index - 1)..<index])
             case _ where character.isWhitespace: endWord()
-            default: word = (word ?? []) + [units[index - 1]]
+            default:
+                if "$`".contains(character) { noteVariable(at: index - 1) }
+                add(units[(index - 1)..<index])
             }
         }
         endWord()
-        return words
+        return (words, variables)
     }
 
     /// The inside of $'…', which browsers write for text with line breaks or special characters.

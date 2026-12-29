@@ -339,8 +339,10 @@ struct RequestEditorModelTests {
     @Test func aPastedCommandIsKeptAsADraft() {
         let store = stored
         let draft = RequestDraft(method: "GET", url: "https://h/", origin: .curl)
-        RequestEditorModel(store: store, opening: .prepared(draft, note: nil), capture: capture, blockedAddresses: { [] }).keepDraft()
+        RequestEditorModel(store: store, opening: .prepared(draft, note: "n"), capture: capture, blockedAddresses: { [] }).keepDraft()
         #expect(store.drafts.map(\.id) == [draft.id])
+        let reopened = RequestEditorModel(store: store, opening: .draft(store.drafts[0]), capture: capture, blockedAddresses: { [] })
+        #expect(reopened.note == "n")
     }
 
     @Test func aPreparedRequestBecomesADraftOnlyWhenChanged() {
