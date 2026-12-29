@@ -107,6 +107,7 @@ struct ScanTrafficFilterTests {
             PacketListHeader.text(isCapturing: capturing, shown: shown, total: 200, hiddenScan: hidden, isSearching: searching)
         }
         #expect(text() == "Capture stopped · 128 packets" && text(shown: 1, capturing: true) == "Capturing · 1 packet")
+        #expect(text(shown: 1_333, hidden: 2_302) == "Capture stopped · \(1_333.formatted()) packets · \(2_302.formatted()) hidden (my scan)")
         #expect(text(hidden: 72) == "Capture stopped · 128 packets · 72 hidden (my scan)")
         #expect(text(shown: 3, hidden: 72, searching: true) == "3 of 200 entries match · 72 hidden (my scan)")
     }
