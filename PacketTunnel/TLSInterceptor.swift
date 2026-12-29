@@ -365,6 +365,14 @@ final class TLSSession {
         get { stageLock.lock(); defer { stageLock.unlock() }; return _meta }
         set { stageLock.lock(); defer { stageLock.unlock() }; _meta = newValue }
     }
+    // Set once the device's bytes go to the server. Before that the device can only have sent its ClientHello.
+    private var _isRelaying = false
+    private var isRelaying: Bool {
+        get { stageLock.lock(); defer { stageLock.unlock() }; return _isRelaying }
+        set { stageLock.lock(); defer { stageLock.unlock() }; _isRelaying = newValue }
+    }
+    /// Bytes handed to the server's connection. Only the one chain that sends them uses it.
+    private var sentUpstream = 0
     private var _closeReason: CloseReason?
     private var closeReason: CloseReason? { stageLock.lock(); defer { stageLock.unlock() }; return _closeReason }
     private let events: TLSSessionEvents
@@ -407,7 +415,7 @@ final class TLSSession {
     // `isFailure` is false for a drop that is counted here but is not why the connection ended.
     private func dropSession(_ reason: String, isFailure: Bool = true) {
         // The device hung up first, so what fails afterwards is not a drop.
-        guard !sessionClosed else { return }
+        guard !sessionClosed, closeReason != .deviceClosed else { return }
         if isFailure { setCloseReason(.failed(reason)) }
         SharedSettings.tlsInterceptorLastError = reason
         SharedSettings.incrementDropCount()
@@ -462,6 +470,29 @@ final class TLSSession {
         stream.close()
 
         releases.forEach { $0() }
+    }
+
+    /// The device's FIN: its last bytes still go to the server, then the session closes.
+    func deviceFinished() {
+        setCloseReason(.deviceClosed)
+        if isRelaying { closeSoon() } else { close() }
+    }
+
+    /// A server that takes the last bytes slowly, or not at all, may not hold the session for longer.
+    private func closeSoon() {
+        DispatchQueue.global().asyncAfter(deadline: .now() + 5) { [weak self] in self?.close() }
+    }
+
+    /// Closes after the last send to the server. iOS drops what `cancel()` finds beyond the 128 KB socket buffer, even when
+    /// `contentProcessed` came, so a session that sent more than a little gives it time to go out.
+    private func closeAfterLastSend() {
+        // The drain's cancel() ends the read from the device before proxyToDevice has read the last records, so that thread owns the close.
+        guard !drainingToDevice else { return }
+        guard sentUpstream >= 65_536 else { return close() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self, !self.drainingToDevice else { return }
+            self.close()
+        }
     }
 
     /// Has close() run `release`. When the session closed meanwhile it runs at once and the answer is false.
@@ -849,6 +880,7 @@ final class TLSSession {
         tlsConn.start(queue: .global())
         logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms bridge threads starting")
 
+        isRelaying = true
         // Thread A: drain the stream → POSIX fd (device bytes → NWListener TLS input)
         fdUsers.enter()
         Thread.detachNewThread { self.deviceToProxy(fd: fd); fdUsers.leave() }
@@ -894,6 +926,7 @@ final class TLSSession {
         stage = "passthrough"
         logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms passthrough upstream READY")
 
+        isRelaying = true
         Thread.detachNewThread { self.devicePassthroughLoop(to: conn) }
         passthroughReceive(from: conn)
     }
@@ -901,7 +934,14 @@ final class TLSSession {
     // Device bytes → upstream, unmodified.
     private func devicePassthroughLoop(to conn: NWConnection) {
         while !sessionClosed {
-            guard let chunk = stream.takeInbound(timeout: 30) else { continue }
+            guard let chunk = stream.takeInbound(timeout: 30) else {
+                guard stream.isInboundFinished else { continue }
+                // Runs after every send above.
+                conn.send(content: nil, contentContext: .finalMessage, isComplete: true,
+                          completion: .contentProcessed { [weak self] _ in self?.closeAfterLastSend() })
+                return
+            }
+            sentUpstream += chunk.count
             autoreleasepool {
                 conn.send(content: chunk, completion: .contentProcessed { [weak self] err in
                     self?.stream.finishedInbound(chunk.count)
@@ -930,7 +970,12 @@ final class TLSSession {
     // Device bytes → POSIX fd (feeds the NWListener TLS state machine)
     private func deviceToProxy(fd: Int32) {
         while !sessionClosed {
-            guard let chunk = stream.takeInbound(timeout: 30) else { continue }
+            guard let chunk = stream.takeInbound(timeout: 30) else {
+                guard stream.isInboundFinished else { continue }
+                // The device-facing TLS connection reads what is left, then the end, and receiveFromTLS closes.
+                shutdown(fd, SHUT_WR)
+                return
+            }
             chunk.withUnsafeBytes { ptr in
                 guard let base = ptr.baseAddress else { return }
                 var offset = 0
@@ -973,11 +1018,12 @@ final class TLSSession {
                     self.logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms decrypted request chunk from device: \(data.count) bytes for \(sni, privacy: .private(mask: .hash))")
                 }
                 if let meta = self.meta { self.events.decrypted(self.sessionNumber, .request, data, meta) }
+                self.sentUpstream += data.count
                 upstream.send(content: data, completion: .contentProcessed { [weak self] sendError in
                     if let sendError {
                         self?.logger.debug("[\(self?.tag ?? "?", privacy: .private(mask: .hash))] upstream.send failed: \(String(describing: sendError), privacy: .public)")
                     }
-                    if readsOn { self?.receiveFromTLS(tlsConn: tlsConn, sni: sni, upstream: upstream) }
+                    if readsOn { self?.receiveFromTLS(tlsConn: tlsConn, sni: sni, upstream: upstream) } else { self?.closeAfterLastSend() }
                 })
             }
             if readsOn {
@@ -986,8 +1032,8 @@ final class TLSSession {
                 self.logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms device-facing TLS receive ended: isDone=\(isDone) error=\(String(describing: error), privacy: .public)")
                 self.recordBridgeEnd(side: "Device-facing TLS for \(sni)", isDone: isDone, error: error, state: tlsConn.state)
                 if isDone, error == nil { self.setCloseReason(.deviceClosed) }
-                // The drain's cancel() completes this receive before proxyToDevice has read the last records, so that thread owns the close.
-                if !self.drainingToDevice { self.close() }
+                // With data, the send above closes once the server has it.
+                if data?.isEmpty != false { self.closeAfterLastSend() } else if !self.drainingToDevice { self.closeSoon() }
             }
         }
     }
@@ -1120,6 +1166,10 @@ final class TLSInterceptor {
         guard let stream else { return false }
         let outcome = stream.receive(segment)
         guard outcome != .handled else { return true }
+        if outcome == .deviceFinished {
+            session?.deviceFinished()
+            return true
+        }
         session?.setCloseReason(.deviceClosed)
         session?.close()
         guard outcome == .replaced else { return true }

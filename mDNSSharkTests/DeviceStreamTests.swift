@@ -187,11 +187,66 @@ struct DeviceStreamTests {
         let h = Harness()
         #expect(h.device(fin, seq: 510) == .handled)
         #expect(h.take().map(\.ack) == [500])
-        #expect(h.device(fin, bytes(10)) == .deviceClosed)
+        #expect(h.device(fin, bytes(10)) == .deviceFinished)
         #expect(h.take().last?.ack == 511)
         h.stream.close()
         let sent = h.take()
         #expect(sent.map(\.flags) == [fin] && sent.first?.ack == 511)
+    }
+
+    @Test func lastBytesBeforeTheFINAreStillHandedOut() {
+        let h = Harness()
+        h.device(ack, bytes(10))
+        #expect(h.device(fin, seq: 510, bytes(20)) == .deviceFinished)
+        #expect(!h.stream.isInboundFinished)
+        #expect(h.stream.takeInbound(timeout: 0) == bytes(10) + bytes(20))
+        #expect(h.stream.isInboundFinished)
+        // The end is known, so there is nothing to wait for.
+        let began = Date()
+        #expect(h.stream.takeInbound(timeout: 20) == nil)
+        #expect(Date().timeIntervalSince(began) < 10)
+    }
+
+    @Test func aFINFreesAWaitingReader() async {
+        let h = Harness()
+        let reader = Task.detached { h.stream.takeInbound(timeout: 40) }
+        try? await Task.sleep(for: .milliseconds(200))
+        let began = Date()
+        h.device(fin)
+        #expect(await reader.value == nil)
+        #expect(Date().timeIntervalSince(began) < 10)
+    }
+
+    @Test func afterItsFINTheDeviceStillReceivesButSendsNothingNew() {
+        let h = Harness()
+        h.device(fin, bytes(10))
+        _ = h.take()
+        #expect(h.device(fin, bytes(10)) == .handled)
+        #expect(h.device(ack, seq: 511, bytes(5)) == .handled)
+        #expect(h.device(fin, seq: 511) == .handled)
+        #expect(h.take().allSatisfy { $0.ack == 511 && $0.payload.isEmpty })
+        #expect(h.stream.takeInbound(timeout: 0) == bytes(10))
+        h.stream.write(bytes(30))
+        #expect(h.take().map(\.payload) == [bytes(30)])
+    }
+
+    /// An app that closes with a reply unread sends its FIN and then a RST. What it sent before still counts.
+    @Test func resetAfterTheFINKeepsTheLastBytesAndSendsNothing() {
+        let h = Harness(window: 100)
+        h.stream.write(bytes(5000))
+        h.device(fin, bytes(10))
+        _ = h.take()
+        #expect(h.device(rst, seq: 511) == .handled)
+        #expect(h.budget.used == 0)
+        #expect(h.stream.takeInbound(timeout: 0) == bytes(10))
+        #expect(h.stream.isInboundFinished)
+        h.stream.finishedInbound(10)
+        h.stream.write(bytes(10))
+        h.stream.close()
+        h.advance(60)
+        h.stream.timerFired()
+        #expect(h.take().isEmpty)
+        #expect(h.stream.isForgettable(after: 60))
     }
 
     @Test func deviceFINAfterOursIsAnsweredOnce() {
