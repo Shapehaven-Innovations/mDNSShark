@@ -88,6 +88,24 @@ struct RequestEntryTests {
         #expect(empty.note == nil)
     }
 
+    @Test func anUnfinishedRequestIsNamed() throws {
+        var cut = record(headers: [("Content-Length", "500")])
+        cut.request?.complete = false
+        #expect(try #require(RequestDraft.captured(cut)).note?.contains("whole request") == true)
+        cut.request?.body = Data("abc".utf8)
+        cut.request?.bodyLength = 3
+        let (draft, note) = try #require(RequestDraft.captured(cut))
+        #expect(draft.body == nil)
+        #expect(note?.contains("3 bytes") == false)
+    }
+
+    @Test func aLostBodyTakesItsEncodingAlong() throws {
+        let lost = try #require(RequestDraft.captured(record(headers: [("Content-Encoding", "gzip")], body: Data([0x1F, 0x8B])))).draft
+        #expect(lost.headers.map(\.enabled) == [false])
+        let kept = try #require(RequestDraft.captured(record(headers: [("Content-Encoding", "identity")], body: Data("a".utf8)))).draft
+        #expect(kept.headers.map(\.enabled) == [true])
+    }
+
     @Test func withoutARequestThereIsNothingToEdit() {
         var empty = record()
         empty.request = nil
