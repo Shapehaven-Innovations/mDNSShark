@@ -3,15 +3,18 @@ import SwiftUI
 
 private extension View {
     /// The card's own colour behind the text, so no line runs through it.
-    func mapLabel() -> some View {
-        lineLimit(1).fixedSize().padding(.horizontal, 3)
+    /// A name is cut in the middle, because endings such as "-08" tell devices apart.
+    func mapLabel(width: CGFloat) -> some View {
+        lineLimit(1).truncationMode(.middle).padding(.horizontal, 2)
             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 4))
+            .frame(maxWidth: width)
     }
 }
 
 /// One node standing for every advertisement that resolved to no device; drawn dashed and grey so it reads as not-a-device.
 struct ServicesGroupNodeView: View {
     let count: Int
+    let labelWidth: CGFloat
 
     /// VoiceOver text; the dashed grey border alone says "not a device".
     static func accessibilityLabel(count: Int) -> String {
@@ -32,7 +35,7 @@ struct ServicesGroupNodeView: View {
                 Text("\(count) \(count == 1 ? "service" : "services")").font(.caption2.weight(.medium))
                 Text("no device").font(.caption2).foregroundColor(.secondary)
             }
-            .mapLabel()
+            .mapLabel(width: labelWidth)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Self.accessibilityLabel(count: count))
@@ -41,6 +44,7 @@ struct ServicesGroupNodeView: View {
 
 struct TopologyNodeView: View {
     let node: TopologyNode
+    let labelWidth: CGFloat
 
     private var borderColor: Color { node.securityStatus.color }
 
@@ -76,9 +80,9 @@ struct TopologyNodeView: View {
             }
             VStack(spacing: 0) {
                 Text(verbatim: TopologyNode.mapLabel(node.displayName)).font(.caption2.weight(.medium))
-                Text(verbatim: node.device.ipAddress).font(.caption2).foregroundColor(.secondary)
+                Text(verbatim: node.device.ipAddress).font(.caption2).foregroundColor(.secondary).minimumScaleFactor(0.6)
             }
-            .mapLabel()
+            .mapLabel(width: labelWidth)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(node.accessibilityLabel)

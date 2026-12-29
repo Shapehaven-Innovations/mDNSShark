@@ -45,15 +45,10 @@ struct TopologyNode: Identifiable {
 
     var displayName: String { device.listName }
 
-    /// The name for the small label under a node: a long one is cut in the middle, because endings such as "-08" tell devices apart.
+    /// The name for the small label under a node. A long one first loses an ending many names share; the label cuts the rest to its width.
     static func mapLabel(_ name: String) -> String {
-        let limit = 16
-        guard name.count > limit else { return name }
-        // Endings many names share say nothing, so they go before anything is cut.
-        let base = [" (by address)", ".local", ".local."].first(where: name.hasSuffix).map { String(name.dropLast($0.count)) } ?? name
-        if base.count <= limit { return base }
-        if base.hasSuffix(" device") { return "\(base.prefix(8))… device" }
-        return "\(base.prefix(6))…\(base.suffix(6))"
+        guard name.count > 14 else { return name }
+        return [" (by address)", ".local", ".local."].first(where: name.hasSuffix).map { String(name.dropLast($0.count)) } ?? name
     }
 
     /// Chip semantics: no chip shows every device, each chip shows its own status.

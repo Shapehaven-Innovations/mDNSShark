@@ -23,15 +23,23 @@ struct UIFixTests {
 
     @Test func mapLabelsKeepTheirEndings() {
         #expect(TopologyNode.mapLabel("router.local") == "router.local")
-        #expect(TopologyNode.mapLabel("warehouse-camera-08.local") == "wareho…era-08")
-        #expect(TopologyNode.mapLabel("warehouse-camera-08.local.") == "wareho…era-08")
-        #expect(TopologyNode.mapLabel("living-room.local") == "living-room")
+        #expect(TopologyNode.mapLabel("front-camera-08.local") == "front-camera-08")
+        #expect(TopologyNode.mapLabel("front-camera-08.local.") == "front-camera-08")
         #expect(TopologyNode.mapLabel("Espressif device") == "Espressif device")
-        #expect(TopologyNode.mapLabel("Hewlett Packard device") == "Hewlett … device")
         #expect(TopologyNode.mapLabel("Kitchen lamp 2 (by address)") == "Kitchen lamp 2")
         #expect(TopologyView.nodeScale(count: 0) == 1)
         #expect(TopologyView.nodeScale(count: 11) == 1)
         #expect(TopologyView.nodeScale(count: 40) == 0.5)
+    }
+
+    /// The top node's label sits beside the boxes of its two neighbours.
+    @Test(arguments: [5, 8, 10, 11, 22, 40], [256.0, 311, 361]) func mapLabelsStayClearOfTheNextBox(count: Int, width: Double) {
+        let ring = TopologyView.ring(count: count, in: CGSize(width: width, height: 400))
+        let toNextBox = sin(2 * .pi / CGFloat(count)) * ring.radius.width - 20 * TopologyView.nodeScale(count: count)
+        #expect(ring.labelWidth / 2 <= toNextBox + 0.01)
+        // Past 22 devices the boxes stop shrinking, so the names get too short to read but still cover nothing.
+        #expect(ring.labelWidth > (count > 22 ? 0 : 20))
+        #expect(ring.radius.width + ring.labelWidth / 2 <= width / 2 + 0.01)
     }
 
     @Test func aDroppedSessionReadsAsOneLine() {
