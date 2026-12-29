@@ -205,7 +205,7 @@ struct DevicesView: View {
         List {
             Section { filterPicker }
             TabBanners(tab: .devices)
-            RequestsHomeSections { openRequest = $0 }
+            RequestsHomeSections(open: { openRequest = $0 }, showProTools: { export.sheet = .proTools })
         }
         .listStyle(.insetGrouped)
         .contentMargins(.top, 8, for: .scrollContent)

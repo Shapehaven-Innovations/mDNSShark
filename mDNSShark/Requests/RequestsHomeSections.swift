@@ -47,19 +47,26 @@ struct RequestsHomeSections: View {
     @EnvironmentObject private var store: RequestStore
     @ObservedObject private var purchase = PurchaseManager.shared
     let open: (RequestOpening) -> Void
+    let showProTools: () -> Void
     @State private var isClearing = false
+    @State private var isPasteEmpty = false
+
+    private var isEmpty: Bool { store.drafts.isEmpty && store.saved.isEmpty && store.history.isEmpty }
 
     var body: some View {
-        if store.drafts.isEmpty, store.saved.isEmpty, store.history.isEmpty {
-            Section {
-                ContentUnavailableView {
-                    Label("No requests yet", systemImage: "paperplane")
-                } description: {
-                    Text("Write a request to a device on your network or to an HTTPS API and read the reply.")
-                } actions: {
-                    Button("New request") { open(.new) }.buttonStyle(.borderedProminent).controlSize(.large)
+        if isEmpty { Section { emptyState } }
+        Section {
+            Button(action: paste) {
+                AdaptiveRow(spacing: 8) {
+                    Label("Paste cURL command", systemImage: "doc.on.clipboard").frame(maxWidth: .infinity, alignment: .leading)
+                    if !purchase.hasProTools { Text("Pro Tools").font(.footnote).foregroundStyle(.secondary) }
                 }
-                .clearListRow()
+                .frame(minHeight: 28)
+            }
+            .alert("No cURL command found", isPresented: $isPasteEmpty) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Copy a complete command that starts with curl, then try again.")
             }
         }
         if !store.drafts.isEmpty {
@@ -96,6 +103,26 @@ struct RequestsHomeSections: View {
                 Text("The last \(RequestStore.historyCap) requests, kept on this device for 7 days.")
             }
         }
+    }
+
+    private var emptyState: some View {
+        ContentUnavailableView {
+            Label("No requests yet", systemImage: "paperplane")
+        } description: {
+            Text("Write a request to a device on your network or to an HTTPS API and read the reply.")
+        } actions: {
+            Button("New request") { open(.new) }.buttonStyle(.borderedProminent).controlSize(.large)
+        }
+        .clearListRow()
+    }
+
+    private func paste() {
+        guard purchase.hasProTools else { return showProTools() }
+        guard let parsed = UIPasteboard.general.string.flatMap(CurlCommand.parse) else {
+            isPasteEmpty = true
+            return
+        }
+        open(.prepared(parsed.draft, note: parsed.note))
     }
 
     private func header(_ title: String) -> some View { Text(title).accessibilityAddTraits(.isHeader) }

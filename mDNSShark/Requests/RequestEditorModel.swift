@@ -66,8 +66,6 @@ final class RequestEditorModel: ObservableObject {
     @Published private(set) var problem: Problem?
     @Published var confirming: Confirmation?
     @Published private(set) var isCaptureRunning = false
-    /// What could not be taken over from where the request came from.
-    @Published private(set) var note: String?
 
     private let store: RequestStore
     private let capture: CaptureControl
@@ -92,8 +90,9 @@ final class RequestEditorModel: ObservableObject {
             draft.savedID = saved.id
         case .prepared(let filled, let note):
             draft = filled
-            prepared = filled
-            self.note = note
+            draft.note = note
+            // A pasted command is the user's own text, so closing keeps it.
+            if filled.origin != .curl { prepared = filled }
         case .history(let entry):
             draft = Self.copy(entry.request)
             // The kind of error is not stored, only its text.
@@ -112,7 +111,7 @@ final class RequestEditorModel: ObservableObject {
 
     private static func copy(_ request: RequestDraft) -> RequestDraft {
         var copy = request
-        (copy.id, copy.name) = (UUID(), nil)
+        (copy.id, copy.name, copy.note) = (UUID(), nil, nil)
         return copy
     }
 
@@ -169,8 +168,30 @@ final class RequestEditorModel: ObservableObject {
         draft = RequestDraft(id: draft.id, method: Self.blank.method, url: Self.blank.url)
         queryRows = []
         result = nil
-        note = nil
     }
+
+    var note: String? { draft.note }
+
+    /// Whether filling from a command would replace something the user wrote.
+    var hasHeadersOrBody: Bool { draft.body != nil || draft.headers.contains { !$0.name.isEmpty || !$0.value.isEmpty } }
+
+    var isCurlCommand: Bool { CurlCommand.isCommand(draft.url) }
+
+    /// Replaces the request with the cURL command in the address field.
+    func fillFromCurl() {
+        guard let parsed = CurlCommand.parse(draft.url) else {
+            problem = Problem(text: "This is not a complete cURL command.")
+            return
+        }
+        problem = nil
+        let filled = parsed.draft
+        (draft.method, draft.url, draft.headers, draft.body, draft.origin) = (filled.method, filled.url, filled.headers, filled.body, .curl)
+        queryRows = QueryEditor.items(from: filled.url)
+        draft.note = parsed.note
+    }
+
+    /// Nil when the request cannot be written as a command.
+    var curlCommand: String? { CurlCommand.format(draft) }
 
     /// The draft with everything on screen, including what the URL cannot hold.
     private var current: RequestDraft {

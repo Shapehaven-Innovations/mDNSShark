@@ -318,6 +318,33 @@ struct RequestEditorModelTests {
         #expect(store.drafts.isEmpty)
     }
 
+    @Test func aCommandInTheAddressFillsTheRequest() {
+        let model = model(RequestDraft(method: "GET", url: "https://h/?old=1", headers: [HeaderField(name: "Old", value: "1")]))
+        model.queryRows[0].enabled = false
+        model.url = "curl 'https://h/new?a=1' \\\n  -k -H 'A: 1' -d x"
+        #expect(model.isCurlCommand)
+        model.fillFromCurl()
+        #expect(model.url == "https://h/new?a=1")
+        #expect(model.method == "POST")
+        #expect(model.body == "x")
+        #expect(model.headers.map(\.name) == ["A", "Content-Type"])
+        #expect(model.queryRows.map(\.name) == ["a"])
+        #expect(model.note?.contains("-k") == true)
+        model.url = "curl 'https://h/"
+        model.fillFromCurl()
+        #expect(model.problem != nil)
+        #expect(model.url == "curl 'https://h/")
+    }
+
+    @Test func aPastedCommandIsKeptAsADraft() {
+        let store = stored
+        let draft = RequestDraft(method: "GET", url: "https://h/", origin: .curl)
+        RequestEditorModel(store: store, opening: .prepared(draft, note: "n"), capture: capture, blockedAddresses: { [] }).keepDraft()
+        #expect(store.drafts.map(\.id) == [draft.id])
+        let reopened = RequestEditorModel(store: store, opening: .draft(store.drafts[0]), capture: capture, blockedAddresses: { [] })
+        #expect(reopened.note == "n")
+    }
+
     @Test func aPreparedRequestBecomesADraftOnlyWhenChanged() {
         let store = stored
         let filled = RequestDraft(method: "GET", url: "http://192.168.1.1/?a=1", origin: .device(ip: "192.168.1.1", port: 80))

@@ -24,11 +24,13 @@ struct RequestDraft: Codable, Equatable, Identifiable, Sendable {
     var turnedOffQuery: [String]?
     /// The saved request this one was opened from.
     var savedID: UUID?
+    /// What could not be taken over from where the request came from.
+    var note: String?
     var origin: RequestOrigin = .manual
     var createdAt = Date()
     var updatedAt = Date()
 
-    /// Whether both would show and send the same; ids, dates and blank header rows do not count.
+    /// Whether both would show and send the same; ids, dates, notes and blank header rows do not count.
     func hasSameContent(as other: RequestDraft) -> Bool {
         func rows(_ draft: RequestDraft) -> [[String]] {
             draft.headers.filter { !$0.name.isEmpty || !$0.value.isEmpty }.map { [$0.name, $0.value, $0.enabled ? "on" : "off"] }

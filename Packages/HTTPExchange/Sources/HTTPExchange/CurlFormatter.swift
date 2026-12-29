@@ -5,12 +5,18 @@ public enum CurlFormatter {
 
     /// A command that repeats the request, values verbatim; nil without a request.
     public static func command(for record: HTTPExchangeRecord) -> String? {
-        guard let request = record.request, let method = request.method, let url = record.url, isSafe(method), isSafe(url) else { return nil }
+        guard let request = record.request, let method = request.method, let url = record.url else { return nil }
+        return command(method: method, url: url, headers: request.headers, body: request.body, bodyLength: request.bodyLength)
+    }
+
+    /// `bodyLength` is the true length, also when `body` was cut or is missing. Nil when the method or the URL is not safe in a command.
+    public static func command(method: String, url: String, headers all: [HTTPHeaderField], body: Data?, bodyLength: Int) -> String? {
+        guard isSafe(method), isSafe(url) else { return nil }
         var parts = ["curl -X \(shellWord(method)) \(quoted(url))"]
         var comments: [String] = []
 
         // A name that starts with "@" would make curl read a file, so only real header names pass.
-        let headers = request.headers.filter {
+        let headers = all.filter {
             let name = $0.name.lowercased()
             // curl makes Host from the URL, so it is only left out when that gives the same one.
             return name == "host" ? !isHost($0.value, of: url) : !droppedHeaders.contains(name)
@@ -18,18 +24,18 @@ public enum CurlFormatter {
         let usable = headers.filter { !$0.name.isEmpty && $0.name.utf8.allSatisfy(HTTP1Syntax.isTokenByte) && isSafe($0.value) }
         // curl sends an empty header only when it ends in a semicolon.
         parts += usable.map { "-H " + quoted($0.value.isEmpty ? "\($0.name);" : "\($0.name): \($0.value)") }
-        if request.headerValue("Accept-Encoding") != nil { parts.append("--compressed") }
+        if all.contains(where: { $0.name.lowercased() == "accept-encoding" }) { parts.append("--compressed") }
         // curl reads brackets and braces in a URL as ranges, and waits for a body after a plain -X HEAD.
         if url.contains(where: { "[]{}".contains($0) }) { parts.append("--globoff") }
         if method.uppercased() == "HEAD" { parts.append("--head") }
 
-        if request.bodyLength > 0 {
-            if let body = request.body, let text = HTTP1Syntax.exactUTF8(body), !text.isEmpty, isSafe(text) {
+        if bodyLength > 0 {
+            if let body, let text = HTTP1Syntax.exactUTF8(body), !text.isEmpty, isSafe(text) {
                 parts.append("--data-raw \(quoted(text))")
-                if body.count < request.bodyLength { comments.append("# body cut: first \(body.count) of \(request.bodyLength) bytes") }
+                if body.count < bodyLength { comments.append("# body cut: first \(body.count) of \(bodyLength) bytes") }
             } else {
                 parts.append("--data-binary @body.bin")
-                comments.append("# body.bin: \(request.bodyLength) bytes, not included; export the exchange for the bytes")
+                comments.append("# body.bin: \(bodyLength) bytes, not included; export the exchange for the bytes")
             }
         }
         let leftOut = headers.count - usable.count
