@@ -23,6 +23,7 @@ struct UIFixTests {
     @Test func mapLabelsKeepTheirEndings() {
         #expect(TopologyNode.mapLabel("router.local") == "router.local")
         #expect(TopologyNode.mapLabel("front-camera-08.local") == "front-…era-08")
+        #expect(TopologyNode.mapLabel("front-camera-08.local.") == "front-…era-08")
         #expect(TopologyNode.mapLabel("living-room.local") == "living-room")
         #expect(TopologyView.nodeScale(count: 0) == 1)
         #expect(TopologyView.nodeScale(count: 11) == 1)

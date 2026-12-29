@@ -177,7 +177,7 @@ struct HARExportSheet: View {
             .padding(20)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(280)])
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(260)])
         .presentationDragIndicator(.visible)
     }
 
@@ -194,6 +194,7 @@ struct HARExportSheet: View {
 
 /// An info circle that opens a bubble with a short text.
 struct InfoButton: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let label: String
     let text: String
     var isLiteral = false
@@ -204,15 +205,20 @@ struct InfoButton: View {
             .buttonStyle(.borderless)
             .accessibilityLabel(label)
             .popover(isPresented: $isShown) {
-                ScrollView {
-                    Text(verbatim: text).font(isLiteral ? .footnote.monospaced() : .subheadline).textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: 300, alignment: .leading)
-                        .padding(16)
+                // A bubble cannot hold accessibility text sizes, so those get a sheet that scrolls.
+                if dynamicTypeSize.isAccessibilitySize {
+                    ScrollView { words.frame(maxWidth: .infinity, alignment: .leading).padding(20) }
+                        .presentationDragIndicator(.visible)
+                        .presentationCompactAdaptation(.sheet)
+                } else {
+                    words.frame(width: 240, alignment: .leading).padding(16).presentationCompactAdaptation(.popover)
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                .presentationCompactAdaptation(.popover)
             }
+    }
+
+    private var words: some View {
+        Text(verbatim: text).font(isLiteral ? .footnote.monospaced() : .subheadline).textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

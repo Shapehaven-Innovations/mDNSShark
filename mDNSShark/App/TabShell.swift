@@ -130,23 +130,25 @@ struct TabBanners: View {
 
     /// One line; the recorded reason, word for word, is behind the info button.
     private func tlsError(_ reason: String) -> some View {
-        HStack(spacing: 8) {
-            Label {
-                Text(verbatim: SharedSettings.userFacingTLSDropMessage(reason) ?? reason).font(.subheadline)
-            } icon: {
-                Image(systemName: "exclamationmark.shield.fill").foregroundStyle(AppColors.warning)
+        AdaptiveRow(spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "exclamationmark.shield.fill").foregroundStyle(AppColors.warning).accessibilityHidden(true)
+                Text(verbatim: SharedSettings.userFacingTLSDropMessage(reason) ?? reason).fixedSize(horizontal: false, vertical: true)
             }
-            .fixedSize(horizontal: false, vertical: true)
+            .font(.subheadline)
             .frame(maxWidth: .infinity, alignment: .leading)
-            InfoButton(label: "Technical reason", text: reason, isLiteral: true)
-            Button {
-                SharedSettings.tlsInterceptorLastError = ""
-                coordinator.tlsError = ""
-            } label: {
-                Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).tapTarget()
+            HStack(spacing: 0) {
+                InfoButton(label: "Technical reason", text: reason, isLiteral: true)
+                Button {
+                    SharedSettings.tlsInterceptorLastError = ""
+                    coordinator.tlsError = ""
+                } label: {
+                    Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).tapTarget()
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Dismiss")
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Dismiss")
+            .padding(.trailing, -12)
         }
     }
 }

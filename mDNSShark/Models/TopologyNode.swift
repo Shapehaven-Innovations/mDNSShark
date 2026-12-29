@@ -48,7 +48,7 @@ struct TopologyNode: Identifiable {
     /// The name for the small label under a node: a long one is cut in the middle, because endings such as "-08" tell devices apart.
     static func mapLabel(_ name: String) -> String {
         guard name.count > 14 else { return name }
-        let base = name.hasSuffix(".local") ? String(name.dropLast(6)) : name
+        let base = [".local", ".local."].first(where: name.hasSuffix).map { String(name.dropLast($0.count)) } ?? name
         return base.count <= 14 ? base : "\(base.prefix(6))…\(base.suffix(6))"
     }
 

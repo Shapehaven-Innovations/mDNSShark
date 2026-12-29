@@ -54,8 +54,12 @@ struct FindingRowView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("What to do").font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
             ForEach(Array(finding.steps.enumerated()), id: \.offset) { _, step in
-                Label { Text(step.text).foregroundStyle(Color.primary) } icon: { Image(systemName: step.symbol).foregroundStyle(AppColors.info) }
-                    .font(.subheadline)
+                // Not a Label, whose height a list row measures wrong at accessibility sizes.
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: step.symbol).foregroundStyle(AppColors.info).frame(minWidth: 24).accessibilityHidden(true)
+                    Text(step.text).fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.subheadline)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -65,10 +69,11 @@ struct FindingRowView: View {
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(finding.description).font(.subheadline)
+            Text(finding.description).font(.subheadline).fixedSize(horizontal: false, vertical: true)
             if !finding.cveTiers.isEmpty { tierCapsules }
             steps
             Text("Source: \(finding.source == .portRule ? "Port scan" : finding.source.rawValue)").font(.footnote).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             if let url = finding.referenceURL {
                 Link(destination: url) {
                     Text("View \(finding.cveID ?? "reference") →").font(.subheadline.weight(.medium)).tapTarget()
