@@ -225,12 +225,12 @@ struct SecurityViewModelTests {
         var device = DiscoveredDevice(hostname: "server", ipAddress: "192.168.1.70", openPorts: [22, 23], probesSettled: true)
         let vm = model()
         vm.assess(devices: [device])
-        #expect(vm.toFix.map(\.title) == ["Telnet Exposed", "SSH Exposed"] && vm.toFix.allSatisfy { $0.acceptKey == nil })
+        #expect(vm.vulnerableFindings.map(\.title) == ["Telnet Exposed", "SSH Exposed"] && vm.vulnerableFindings.allSatisfy { $0.acceptKey == nil })
         device.saved = LANSaved(record: LANRecord(firstSeen: Date(), lastSeen: Date()))
         vm.assess(devices: [device])
-        let ssh = try #require(vm.toFix.last)
+        let ssh = try #require(vm.vulnerableFindings.last)
         vm.setAccepted(Date(), for: ssh)
-        #expect(vm.toFix.map(\.title) == ["Telnet Exposed"] && vm.acceptedFindings.map(\.title) == ["SSH Exposed"])
+        #expect(vm.vulnerableFindings.map(\.title) == ["Telnet Exposed"] && vm.acceptedFindings.map(\.title) == ["SSH Exposed"])
         #expect(vm.current(ssh)?.id == ssh.id && vm.vulnerableDeviceCount == 1)
         #expect(vm.exportText.contains("[ACCEPTED, WARNING] SSH Exposed") && vm.exportText.contains("Warning: 0"))
 
@@ -248,9 +248,10 @@ struct SecurityViewModelTests {
     }
 
     @Test("the headline never says all is fine when nothing was checked") func headline() {
-        #expect(SecurityHeadline.text(toFix: 2, coverage: nil) == "2 things to fix" && SecurityHeadline.text(toFix: 1, coverage: nil) == "1 thing to fix")
-        #expect(SecurityHeadline.text(toFix: 0, coverage: ScanCoverage(checked: 0, notProbed: 3)) == "Nothing checked")
-        #expect(SecurityHeadline.text(toFix: 0, coverage: ScanCoverage(checked: 3, notProbed: 0)) == "Nothing to fix")
+        #expect(SecurityHeadline.text(critical: 0, warnings: 2, coverage: nil) == "2 warnings" && SecurityHeadline.text(critical: 0, warnings: 1, coverage: nil) == "1 warning")
+        #expect(SecurityHeadline.text(critical: 1, warnings: 0, coverage: nil) == "1 critical" && SecurityHeadline.text(critical: 1, warnings: 2, coverage: nil) == "1 critical, 2 warnings")
+        #expect(SecurityHeadline.text(critical: 0, warnings: 0, coverage: ScanCoverage(checked: 0, notProbed: 3)) == "Nothing checked")
+        #expect(SecurityHeadline.text(critical: 0, warnings: 0, coverage: ScanCoverage(checked: 3, notProbed: 0)) == "No warnings")
     }
 
     @Test("every checked port has a name") func portNames() {
@@ -413,7 +414,7 @@ struct SecurityViewModelTests {
         #expect(vm.findings.contains { $0.source == .thisPhone })
         #expect(vm.onScreenFindings.isEmpty)
         #expect(vm.warningFindings.isEmpty)
-        #expect(vm.toFix.isEmpty)
+        #expect(vm.vulnerableFindings.isEmpty)
         #expect(vm.findingsByDevice.isEmpty)
     }
 

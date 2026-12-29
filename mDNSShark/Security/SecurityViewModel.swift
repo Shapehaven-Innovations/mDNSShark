@@ -269,7 +269,7 @@ final class SecurityViewModel: ObservableObject {
     var warningFindings: [SecurityFinding] { findings(.warning) }
     var informationalFindings: [SecurityFinding] { findings(.informational) }
     /// Critical first, then warnings.
-    var toFix: [SecurityFinding] { onScreenFindings.filter(\.needsFixing).sorted(by: Self.isWorse) }
+    var vulnerableFindings: [SecurityFinding] { onScreenFindings.filter(\.countsAsWarning).sorted(by: Self.isWorse) }
     var acceptedFindings: [SecurityFinding] { onScreenFindings.filter { $0.acceptedAt != nil }.sorted(by: Self.isWorse) }
     var advisoryFindings: [SecurityFinding] { onScreenFindings.filter { $0.source == .vendorAdvisory } }
 
@@ -490,6 +490,6 @@ extension Array where Element == SecurityFinding {
     /// Single source of truth for "vulnerable device", shared by the header, Security and Analysis tabs.
     /// This device's own iOS warning is not a scanned device, so it does not count.
     var vulnerableDeviceIDs: Set<UUID> {
-        Set(filter(\.needsFixing).map(\.deviceID))
+        Set(filter(\.countsAsWarning).map(\.deviceID))
     }
 }

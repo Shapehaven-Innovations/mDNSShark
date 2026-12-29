@@ -85,7 +85,7 @@ struct FindingDetailView: View {
 
     private var acceptNote: String {
         if let date = finding.acceptedAt {
-            return "Accepted \(date.formatted(date: .abbreviated, time: .shortened)). It no longer counts as something to fix, and reports still list it."
+            return "Accepted \(date.formatted(date: .abbreviated, time: .shortened)). It is left out of the counts, and reports still list it."
         }
         let base = "Accept it if you run this on purpose. It moves to Accepted and reports still list it."
         return device?.saved?.byAddress == true ? base + " This device is known only by its address, so another device that gets the address is accepted too." : base

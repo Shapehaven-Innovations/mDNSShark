@@ -44,7 +44,7 @@ Every scan runs on your phone, with **no external servers**. The one exception i
 
 ## Security Assessment
 
-The Security tab opens with how much there is to fix, in three lists: To fix, Info and Accepted. The same finding on several devices is one row that opens to them. Each finding has its own page with what to do and what was seen. Check again asks only that device, and a device that does not answer keeps its earlier results. Accept marks something you run on purpose: it stops counting, and reports still list it as accepted. Acceptances are kept on the phone and deleted with the saved devices. Findings are exportable as a plain-text report or, with Pro Tools, as a PDF. The report says how many devices were checked and how many were not probed. Everything is computed on-device from what the scan found.
+The Security tab opens with the number of critical findings and warnings, in three lists: Warnings, Info and Accepted. The same finding on several devices is one row that opens to them. Each finding has its own page with what to do and what was seen. Check again asks only that device, and a device that does not answer keeps its earlier results. Accept marks something you run on purpose: it stops counting, and reports still list it as accepted. Acceptances are kept on the phone and deleted with the saved devices. Findings are exportable as a plain-text report or, with Pro Tools, as a PDF. The report says how many devices were checked and how many were not probed. Everything is computed on-device from what the scan found.
 
 ### What it checks
 
