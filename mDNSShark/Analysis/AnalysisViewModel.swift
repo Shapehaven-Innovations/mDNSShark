@@ -54,7 +54,7 @@ final class AnalysisViewModel: ObservableObject {
     func update(findings: [SecurityFinding]) {
         var recs: [SecurityRecommendation] = []
         // Distinct devices, vendor advisories excluded.
-        let critCount = Set(findings.filter { $0.severity == .critical && $0.source != .vendorAdvisory }.map(\.deviceID)).count
+        let critCount = Set(findings.filter { $0.severity == .critical && $0.needsFixing }.map(\.deviceID)).count
         if critCount > 0 {
             recs.append(SecurityRecommendation(
                 severity: .critical,

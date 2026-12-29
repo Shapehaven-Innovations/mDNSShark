@@ -63,12 +63,14 @@ struct SecurityReport: Equatable {
     }
 
     var summary: [String] {
-        func count(_ severity: Severity) -> Int { findings.filter { $0.severity == severity && $0.source != .vendorAdvisory }.count }
+        func count(_ severity: Severity) -> Int { findings.filter { $0.severity == severity && $0.source != .vendorAdvisory && $0.acceptedAt == nil }.count }
         let advisories = findings.filter { $0.source == .vendorAdvisory }.count
         var lines = [
             "Total findings: \(findings.count)  |  Devices with warnings: \(vulnerableDevices)",
             "Critical: \(count(.critical))  |  Warning: \(count(.warning))  |  Informational: \(count(.informational))  |  Vendor advisories: \(advisories)"
         ]
+        let accepted = findings.filter { $0.acceptedAt != nil }.count
+        if accepted > 0 { lines.append("Accepted by the user, not counted above by severity: \(accepted)") }
         if let coverage { lines.append(coverage.text + (scannedAt.map { " Scanned \(Self.date($0))." } ?? "")) }
         return lines
     }

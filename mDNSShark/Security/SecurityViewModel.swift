@@ -3,12 +3,6 @@ import Foundation
 import Combine
 import os
 
-enum GroupMode: String, CaseIterable {
-    case severity = "Severity"
-    case device   = "Device"
-    case all      = "All"
-}
-
 /// User-facing reason a threat-data refresh didn't succeed. Distinct from
 /// `ThreatRefreshError` (the actor's internal error) so the UI only has to
 /// handle the handful of cases it actually shows different copy for.
@@ -35,7 +29,6 @@ final class SecurityViewModel: ObservableObject {
     @Published private(set) var refreshError: ThreatRefreshFailure?
     /// When the last refresh finished both its KEV and NVD phases.
     @Published private(set) var lastRefreshCompletedAt: Date?
-    @Published var groupMode:    GroupMode = .severity
     /// Set while this device's iOS is missing the CVE-2026-114015 fix; the Security card shows it.
     @Published private(set) var osAdvisory: OSAdvisoryRule.Advisory?
 
@@ -47,6 +40,8 @@ final class SecurityViewModel: ObservableObject {
     private let threatDatabase: ThreatDatabase
     private let isTunnelActive: @Sendable () async -> Bool
     private let currentOSAdvisory: OSAdvisoryRule.Advisory?
+    private let defaults: UserDefaults
+    private var accepted: AcceptedFindings
     private var refreshTask: Task<Void, Never>?
     /// Row id to the certificates that changed since the scan before.
     var certificateChanges: [UUID: [CertificateChange]] = [:] {
@@ -100,7 +95,10 @@ final class SecurityViewModel: ObservableObject {
 
     init(threatDatabase: ThreatDatabase, isTunnelActive: @escaping @Sendable () async -> Bool,
          osVersion: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion,
-         isPad: Bool = DeviceModel.isPad, machine: String = DeviceModel.machine) {
+         isPad: Bool = DeviceModel.isPad, machine: String = DeviceModel.machine,
+         defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        accepted = AcceptedFindings(defaults: defaults)
         self.threatDatabase = threatDatabase
         self.isTunnelActive = isTunnelActive
         // The version and model cannot change while the app runs, so the rule is evaluated once.
@@ -122,6 +120,7 @@ final class SecurityViewModel: ObservableObject {
         }
         if let currentOSAdvisory { all.append(currentOSAdvisory.finding) }
         if osAdvisory != currentOSAdvisory { osAdvisory = currentOSAdvisory }
+        for index in all.indices { all[index].acceptedAt = accepted.date(all[index].acceptKey) }
         var seen = Set<String>()
         let deduped = all.filter { f in seen.insert(findingKey(f)).inserted }
         // Reuse existing IDs so unchanged rows keep their identity, and skip publishing an identical result.
@@ -140,6 +139,22 @@ final class SecurityViewModel: ObservableObject {
     static func rawName(_ device: DiscoveredDevice) -> String? {
         device.saved?.name == nil || device.hostname == device.ipAddress ? nil : device.hostname
     }
+
+    /// Moves a finding to Accepted, or back with nil. A finding without a key cannot be accepted.
+    func setAccepted(_ date: Date?, for finding: SecurityFinding) {
+        guard let key = finding.acceptKey else { return }
+        accepted.set(date, for: key, in: defaults)
+        assess(devices: lastAssessedDevices)
+    }
+
+    /// With the saved devices gone, nothing is left that an acceptance could belong to.
+    func removeAllAccepted() {
+        accepted.removeAll(in: defaults)
+        assess(devices: lastAssessedDevices)
+    }
+
+    /// The same finding after another assessment, nil once the device no longer shows it.
+    func current(_ finding: SecurityFinding) -> SecurityFinding? { findings.first { findingKey($0) == findingKey(finding) } }
 
     private func findingKey(_ f: SecurityFinding) -> String { "\(f.deviceID)-\(f.title)" }
 
@@ -243,11 +258,14 @@ final class SecurityViewModel: ObservableObject {
     /// What the Security tab lists: everything except this device's own iOS warning, which has its card instead.
     var onScreenFindings: [SecurityFinding] { findings.filter { $0.source != .thisPhone } }
 
-    /// Findings about devices themselves; `advisoryFindings` are about their makers.
-    func findings(_ severity: Severity) -> [SecurityFinding] { onScreenFindings.filter { $0.severity == severity && $0.source != .vendorAdvisory } }
+    /// Findings about devices themselves that were not accepted; `advisoryFindings` are about their makers.
+    func findings(_ severity: Severity) -> [SecurityFinding] { onScreenFindings.filter { $0.severity == severity && $0.source != .vendorAdvisory && $0.acceptedAt == nil } }
     var criticalFindings: [SecurityFinding] { findings(.critical) }
     var warningFindings: [SecurityFinding] { findings(.warning) }
     var informationalFindings: [SecurityFinding] { findings(.informational) }
+    /// Critical first, then warnings.
+    var toFix: [SecurityFinding] { onScreenFindings.filter(\.needsFixing).sorted(by: Self.isWorse) }
+    var acceptedFindings: [SecurityFinding] { onScreenFindings.filter { $0.acceptedAt != nil }.sorted(by: Self.isWorse) }
     var advisoryFindings: [SecurityFinding] { onScreenFindings.filter { $0.source == .vendorAdvisory } }
 
     /// The same finding on several devices, in the order each title first appears.
@@ -287,11 +305,8 @@ final class SecurityViewModel: ObservableObject {
     /// Worst first, and maker advisories last.
     private static func isWorse(_ a: SecurityFinding, _ b: SecurityFinding) -> Bool {
         func rank(_ finding: SecurityFinding) -> Int { finding.source == .vendorAdvisory ? -1 : finding.severity.rawValue }
-        return rank(a) > rank(b)
-    }
-
-    var allFindingsSorted: [SecurityFinding] {
-        onScreenFindings.sorted(by: Self.isWorse)
+        // Sorting is not promised to keep equal items in order, and a list must not shuffle.
+        return (rank(a), b.title, b.deviceName) > (rank(b), a.title, a.deviceName)
     }
 
     var findingsByDevice: [(deviceName: String, deviceIcon: String, findings: [SecurityFinding])] {
@@ -366,7 +381,8 @@ final class SecurityViewModel: ObservableObject {
             return SecurityFinding(
                 deviceID: device.id, deviceName: name, deviceIcon: icon, rawName: Self.rawName(device),
                 severity: sev, title: title, description: desc,
-                recommendation: rec, source: .portRule, port: port
+                recommendation: rec, source: .portRule, port: port,
+                acceptKey: device.saved.map { AcceptedFindings.key(record: $0.recordID, port: port, title: title) }
             )
         }
     }
@@ -469,6 +485,6 @@ extension Array where Element == SecurityFinding {
     /// Single source of truth for "vulnerable device", shared by the header, Security and Analysis tabs.
     /// This device's own iOS warning is not a scanned device, so it does not count.
     var vulnerableDeviceIDs: Set<UUID> {
-        Set(filter { $0.source != .vendorAdvisory && $0.source != .thisPhone && $0.severity >= .warning }.map(\.deviceID))
+        Set(filter(\.needsFixing).map(\.deviceID))
     }
 }

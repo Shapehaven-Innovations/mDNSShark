@@ -11,6 +11,10 @@ final class NetworkScanViewModel: ObservableObject {
     /// Advertisements with no resolved device (no IP, or a host name no device carries); shown as services, never counted as devices.
     @Published var unattachedServices: [DiscoveredService] = []
     @Published var isScanning: Bool = false
+    /// Devices being asked again on the user's tap, by probed address.
+    @Published private var rechecking: [String: UUID] = [:]
+    /// When a device was last asked again since the scan.
+    @Published private(set) var recheckedAt: [UUID: Date] = [:]
     /// Sent after the final rows are applied when a scan really ends, so listeners read the finished list.
     let scanFinished = PassthroughSubject<Void, Never>()
     /// Sent when a pass lands after the scan with no change to `devices`, so evidence only the inventory reads still gets saved.
@@ -234,6 +238,8 @@ final class NetworkScanViewModel: ObservableObject {
     /// their address goes unseen for three whole scans, so a recycled DHCP address does not inherit a long-gone host.
     func resetForNewScan() {
         enrichmentCoordinator.cancelAll()
+        rechecking.removeAll()
+        recheckedAt.removeAll()
         enrichedIPsThisScan.removeAll()
         cameraHintIPs.removeAll()
         refusedProbeIPs.removeAll()
@@ -445,6 +451,7 @@ final class NetworkScanViewModel: ObservableObject {
         if let unopened { unopenedPortsByIP[ip] = unopened }
         if let upnpName { upnpNameByIP[ip] = Stamped(value: upnpName, generation: scanGeneration) }
         store(ip: ip, enrichments: enrichments, completesProbeSet: completesProbeSet)
+        if completesProbeSet, let id = rechecking.removeValue(forKey: ip) { recheckedAt[id] = Date() }
         guard !holdingUntilFirstResult else { return }
         apply(raw: lastRaw)
     }
@@ -456,6 +463,26 @@ final class NetworkScanViewModel: ObservableObject {
             carriedEnrichmentsByIP.removeValue(forKey: ip)
         }
     }
+
+    /// Asks one device again: the same probe set as the scan, once. Its last results stay on screen until the new ones land.
+    func recheck(_ device: DiscoveredDevice) {
+        guard canRecheck(device), let ip = probeTargetByIP[device.ipAddress] else { return }
+        rechecking[ip] = device.id
+        carriedEnrichmentsByIP[ip] = Stamped(value: rawEnrichmentsByIP[ip] ?? [], generation: scanGeneration)
+        rawEnrichmentsByIP[ip] = nil
+        settledIPsThisScan.remove(ip)
+        if fetchedGoogleWifiIPs.contains(ip) { heldGoogleWifiIPs.insert(ip) }
+        let location = lastRaw.first { $0.resolvedIPAddress == ip && $0.locationURL != nil }?.locationURL
+        if device.isOnLocalSubnet == false { passARPGate(ip: ip, locationURL: location, arpMAC: nil) } else { startARPGate(ip: ip, locationURL: location) }
+    }
+
+    /// Only a device the finished scan has checked; during a scan it is being checked anyway.
+    func canRecheck(_ device: DiscoveredDevice) -> Bool {
+        !isScanning && !scanner.isScanning && !isRechecking(device) && device.probeCoverage == .probed
+            && probeTargetByIP[device.ipAddress].map(settledIPsThisScan.contains) == true
+    }
+
+    func isRechecking(_ device: DiscoveredDevice) -> Bool { rechecking.values.contains(device.id) }
 
     /// Merges and publishes, assigning only when the result changed so SwiftUI and the assess pipeline see real changes only.
     func apply(raw: [NetworkScanner.Device]) {

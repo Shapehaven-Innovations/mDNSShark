@@ -1,0 +1,224 @@
+// mDNSShark/Security/FindingDetailView.swift
+import SwiftUI
+
+/// One finding on its own page: what it means, what to do, what was seen, and Check again, Accept and Open device.
+struct FindingDetailView: View {
+    @EnvironmentObject private var securityVM: SecurityViewModel
+    @EnvironmentObject private var scanVM: NetworkScanViewModel
+    /// As it was when the page opened; shown on when the device no longer has it.
+    let snapshot: SecurityFinding
+    /// False where the page was opened from the device itself.
+    var linksToDevice = true
+
+    init(_ finding: SecurityFinding, linksToDevice: Bool = true) {
+        snapshot = finding
+        self.linksToDevice = linksToDevice
+    }
+
+    private var live: SecurityFinding? { securityVM.current(snapshot) }
+    private var finding: SecurityFinding { live ?? snapshot }
+    private var device: DiscoveredDevice? { scanVM.devices.first { $0.id == snapshot.deviceID } }
+
+    var body: some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(finding.statusLabel, systemImage: finding.statusSymbol).foregroundStyle(finding.statusColor).fontWeight(.semibold)
+                    Text(verbatim: finding.deviceName).textSelection(.enabled)
+                }
+                Text(finding.description).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            } footer: {
+                if live == nil { Text("Not found any more. This is what the earlier check saw.") }
+            }
+            actions
+            Section("What to do") {
+                ForEach(Array(finding.steps.enumerated()), id: \.offset) { index, step in
+                    AdaptiveRow(spacing: 12) {
+                        Text(verbatim: "\(index + 1)").foregroundStyle(.secondary).monospacedDigit()
+                        Text(verbatim: step.text).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            if finding.source != .vendorAdvisory { evidence }
+            ForEach(finding.cveTiers) { CVETierSection(tier: $0) }
+            if let url = finding.referenceURL {
+                Section { Link("Open \(url.host() ?? "reference")", destination: url) }
+            }
+        }
+        .font(.body)
+        .listStyle(.insetGrouped)
+        .detailScreen(finding.title)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                ShareLink(item: Self.shareText(finding)).accessibilityLabel("Share finding")
+            }
+        }
+    }
+
+    static func shareText(_ finding: SecurityFinding) -> String {
+        (["[\(finding.exportLabel)] \(finding.title)", finding.deviceName] + SecurityReport.details(finding)).joined(separator: "\n")
+    }
+
+    // MARK: - Actions
+
+    @ViewBuilder private var actions: some View {
+        let key = finding.acceptKey
+        if device != nil || key != nil {
+            Section {
+                if finding.source == .portRule, let device { RecheckButton(device: device) }
+                if key != nil, live != nil {
+                    if finding.acceptedAt == nil {
+                        Button("Accept", systemImage: "checkmark.circle") { securityVM.setAccepted(Date(), for: finding) }
+                    } else {
+                        Button("Stop accepting", systemImage: "arrow.uturn.backward.circle") { securityVM.setAccepted(nil, for: finding) }
+                    }
+                }
+                if linksToDevice, let device {
+                    NavigationLink { DeviceDetailView(device: device) } label: { Label("Open device", systemImage: device.shownIcon) }
+                }
+            } footer: {
+                if key != nil { Text(acceptNote) }
+            }
+        }
+    }
+
+    private var acceptNote: String {
+        if let date = finding.acceptedAt {
+            return "Accepted \(date.formatted(date: .abbreviated, time: .shortened)). It no longer counts as something to fix, and reports still list it."
+        }
+        let base = "Accept it if you run this on purpose. It moves to Accepted and reports still list it."
+        return device?.saved?.byAddress == true ? base + " This device is known only by its address, so another device that gets the address is accepted too." : base
+    }
+
+    // MARK: - Evidence
+
+    @ViewBuilder private var evidence: some View {
+        let port = finding.port
+        Section("What was seen") {
+            if let device { SeenRow(label: "Address", value: device.ipAddress) }
+            if let port { SeenRow(label: "Open port", value: "\(port)/tcp") }
+            if let device, let port {
+                let facts = device.facts.filter { $0.port == port }
+                ForEach(facts, id: \.self) { SeenRow(label: $0.label, value: $0.value) }
+                if facts.isEmpty, live != nil { SeenRow(label: "Answer", value: "Accepted a connection") }
+            }
+            SeenRow(label: "Found by", value: finding.source == .portRule ? "Port scan" : "Bonjour announcement")
+            if let checked = scanVM.recheckedAt[snapshot.deviceID] ?? securityVM.scannedAt {
+                SeenRow(label: "Checked", value: checked.formatted(date: .abbreviated, time: .shortened))
+            }
+        }
+    }
+}
+
+/// Asks one device again without a scan of the whole network.
+struct RecheckButton: View {
+    @EnvironmentObject private var scanVM: NetworkScanViewModel
+    let device: DiscoveredDevice
+
+    var body: some View {
+        let isRunning = scanVM.isRechecking(device)
+        Button { scanVM.recheck(device) } label: {
+            HStack {
+                Label(isRunning ? "Checking…" : "Check again", systemImage: "arrow.clockwise")
+                Spacer()
+                if isRunning { ProgressView() }
+            }
+        }
+        .disabled(!scanVM.canRecheck(device))
+    }
+}
+
+/// A label with the literal value under or beside it; the value can be copied.
+private struct SeenRow: View {
+    let label: String
+    let value: String
+
+    var body: some View {
+        AdaptiveRow(spacing: 12) {
+            Text(label).foregroundStyle(.secondary)
+            Text(verbatim: value.wrappingWithoutHyphens(longerThan: 24)).monospaced().frame(maxWidth: .infinity, alignment: .trailing)
+                .multilineTextAlignment(.trailing)
+                .accessibilityLabel(Text(verbatim: value))
+        }
+        .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = value } }
+    }
+}
+
+/// The flaws of one group, each linked to its NVD page.
+private struct CVETierSection: View {
+    let tier: CVETier
+    @State private var showsAll = false
+
+    var body: some View {
+        Section {
+            ForEach(showsAll ? tier.entries : Array(tier.entries.prefix(8))) { entry in
+                if let url = URL(string: "https://nvd.nist.gov/vuln/detail/\(entry.cveID)") {
+                    Link(destination: url) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.cveID).monospaced().wholeValue()
+                            Text(entry.title).foregroundStyle(.secondary)
+                        }
+                        .multilineTextAlignment(.leading)
+                    }
+                }
+            }
+            if !showsAll, tier.entries.count > 8 { Button("Show \(tier.entries.count - 8) more") { showsAll = true } }
+        } header: {
+            Text(tier.label)
+        }
+    }
+}
+
+/// The same finding on several devices, or a maker's advisory and its devices.
+struct FindingDevicesView: View {
+    let findings: [SecurityFinding]
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(findings) { finding in
+                    NavigationLink { FindingDetailView(finding) } label: {
+                        Label { Text(verbatim: finding.deviceName) } icon: { Image(systemName: finding.deviceIcon).foregroundStyle(.secondary) }
+                    }
+                }
+            } footer: {
+                if let first = findings.first { Text(first.source == .vendorAdvisory ? SecurityFinding.advisoryNote : first.description) }
+            }
+        }
+        .font(.body)
+        .listStyle(.insetGrouped)
+        .detailScreen(findings.first?.title ?? "Finding")
+    }
+}
+
+extension SecurityFinding {
+    static let advisoryNote = "Known flaws in products from this maker. Not checked on your device."
+}
+
+/// The ports every checked device is asked about, from the scanner's own list.
+struct CheckedPortsView: View {
+    var body: some View {
+        List {
+            Section {
+                ForEach(PortScanner.ports(cameraHint: false).sorted(), id: \.self) { port in
+                    HStack {
+                        Text(verbatim: String(port)).monospacedDigit()
+                        Spacer()
+                        Text(PortScanner.serviceNames[port] ?? "").foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            } footer: {
+                Text("TCP ports tried on each device. A device that looks like a camera is also tried on \(CameraPortText.extra).")
+            }
+        }
+        .font(.body)
+        .listStyle(.insetGrouped)
+        .detailScreen("Ports checked")
+    }
+}
+
+private enum CameraPortText {
+    static let extra = Set(PortScanner.ports(cameraHint: true)).subtracting(PortScanner.ports(cameraHint: false)).sorted().map(String.init).joined(separator: ", ")
+}

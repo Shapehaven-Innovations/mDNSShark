@@ -104,6 +104,11 @@ class PortScanner {
     /// NetBIOS, SMB, RDP and the VNC web page wait for the client, so the scanner only connects, sends nothing and closes at once.
     static let silentServicePorts = [139, 445, 3389, 5800]
 
+    /// What usually answers on each port, for the list of checked ports.
+    static let serviceNames = [21: "FTP", 22: "SSH", 23: "Telnet", 53: "DNS", 80: "HTTP", 139: "NetBIOS", 443: "HTTPS", 445: "SMB", 554: "RTSP",
+                               3389: "RDP", 5800: "VNC web page", 5900: "VNC", 6789: "UniFi speed test", 7442: "UniFi Protect", 7447: "UniFi Protect",
+                               8000: "Hikvision control", 8080: "HTTP alternate", 8443: "HTTPS alternate"]
+
     /// The ports for one host: the always set, plus the connect-only camera ports (no bytes written) only when the host already
     /// looks like a camera. Every other host is never scanned on those ports.
     static func ports(cameraHint: Bool) -> [Int] {

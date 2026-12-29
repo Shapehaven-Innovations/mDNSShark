@@ -4,10 +4,7 @@ import SwiftUI
 struct SecurityView: View {
     @EnvironmentObject var securityVM: SecurityViewModel
     @EnvironmentObject var captureManager: PacketCaptureManager
-    /// Section ids the user closed or opened; informational notices start closed.
-    @State private var collapsed: Set<String> = [Severity.informational.sectionTitle]
-    /// Findings opened to their devices, by section and title.
-    @State private var openGroups: Set<String> = []
+    @State private var tab: SecurityTab = .fix
     @State private var showAdvisory = false
     @State private var export = ExportState()
     @State private var showRefreshSuccess = false
@@ -18,23 +15,25 @@ struct SecurityView: View {
         NavigationStack {
             List {
                 TabBanners(tab: .security)
+                if vm.coverage != nil { headline }
                 if let advisory = vm.osAdvisory {
                     Section { OSAdvisoryRow(advisory: advisory) { showAdvisory = true } }
                 }
-                Section { SecurityStatsView(stats: SecurityStats(findings: vm.findings, vulnerableDevices: vm.vulnerableDeviceCount)) }
-                if !vm.findings.isEmpty || vm.coverage != nil { controls }
-                if vm.onScreenFindings.isEmpty {
-                    ScanEmptyState(symbol: vm.coverage?.checked == 0 ? "questionmark.circle" : "checkmark.shield",
+                if let coverage = vm.coverage, coverage.checked > 0 || !vm.onScreenFindings.isEmpty {
+                    tabPicker
+                    findingsSection
+                    scopeSection
+                } else {
+                    ScanEmptyState(symbol: vm.coverage == nil ? "checkmark.shield" : "questionmark.circle",
                                    title: vm.coverage?.emptyTitle ?? "No findings", text: vm.coverage?.text ?? "Run a scan to assess your network.")
                         .clearListRow()
-                } else {
-                    findingsContent
                 }
                 refreshSection
             }
+            .font(.body)
             .listStyle(.insetGrouped)
             .contentMargins(.top, 8, for: .scrollContent)
-            .listSectionSpacing(.compact)
+            .listSectionSpacing(16)
             .titleRow(.security)
             .onLinkArrival { showAdvisory = false }
             .sheet(isPresented: $showAdvisory) {
@@ -48,12 +47,17 @@ struct SecurityView: View {
 
     // MARK: - Subviews
 
-    /// How the findings are grouped, and the report to share.
-    private var controls: some View {
-        HStack(spacing: 8) {
-            if vm.onScreenFindings.isEmpty { Spacer() } else { groupPicker }
+    /// The answer first: how much there is to fix, and what that rests on.
+    private var headline: some View {
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(SecurityHeadline.text(toFix: vm.toFix.count, coverage: vm.coverage)).fontWeight(.bold).accessibilityAddTraits(.isHeader)
+                if let coverage = vm.coverage { Text(coverage.text).foregroundStyle(.secondary) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             ExportButton(label: "Share report", title: "Share report as", formats: ExportFormat.report, state: $export) { shareReport(as: $0) }
         }
+        .padding(.horizontal, 4)
         .clearListRow()
     }
 
@@ -66,84 +70,52 @@ struct SecurityView: View {
         }
     }
 
-    private var groupPicker: some View {
-        Picker("Group by", selection: Binding(
-            get: { vm.groupMode },
-            set: { vm.groupMode = $0 }
-        )) {
-            ForEach(GroupMode.allCases, id: \.self) { mode in
-                Text(mode.rawValue).tag(mode)
-            }
+    private var tabPicker: some View {
+        Picker("Findings", selection: $tab) {
+            ForEach(SecurityTab.allCases) { Text("\($0.rawValue) \(findings(in: $0).count)").tag($0) }
         }
         .pickerStyle(.segmented)
+        .clearListRow()
     }
 
-    @ViewBuilder
-    private var findingsContent: some View {
-        switch vm.groupMode {
-        case .severity:
-            ForEach([Severity.critical, .warning, .informational], id: \.self) { severity in
-                let findings = vm.findings(severity)
-                if !findings.isEmpty {
-                    findingSection(severity.sectionTitle, findings: findings, groupedBySeverity: true)
-                }
-            }
-            if !vm.advisoryFindings.isEmpty {
-                findingSection("Vendor advisories", findings: vm.advisoryFindings, groupedBySeverity: true,
-                               footer: "Known flaws in products from this maker. Not checked on your device.")
-            }
-        case .device:
-            ForEach(vm.findingsByDevice, id: \.deviceName) { group in
-                findingSection(group.deviceName, findings: group.findings, groupedBySeverity: false)
-            }
-        case .all:
-            Section { ForEach(vm.allFindingsSorted) { FindingRowView(finding: $0) } }
+    private func findings(in tab: SecurityTab) -> [SecurityFinding] {
+        switch tab {
+        case .fix: return vm.toFix
+        case .info: return vm.informationalFindings
+        case .accepted: return vm.acceptedFindings
         }
     }
 
-    /// A list section whose header opens and closes it.
-    private func findingSection(_ title: String, findings: [SecurityFinding], groupedBySeverity: Bool, footer: String? = nil) -> some View {
-        let isOpen = !collapsed.contains(title)
+    /// A finding on one device opens its page; the same one on several opens the list of those devices.
+    private var findingsSection: some View {
+        let groups = SecurityViewModel.groupedByTitle(findings(in: tab))
         return Section {
-            if isOpen {
-                if groupedBySeverity { groupedRows(findings, in: title) } else { ForEach(findings) { FindingRowView(finding: $0, showDeviceName: false) } }
-            }
-        } header: {
-            Button {
-                withAnimation { if isOpen { collapsed.insert(title) } else { collapsed.remove(title) } }
-            } label: {
-                HStack {
-                    Text(verbatim: "\(title)  \(findings.count)").multilineTextAlignment(.leading)
-                    Spacer()
-                    Image(systemName: isOpen ? "chevron.up" : "chevron.down").accessibilityHidden(true)
+            if groups.isEmpty { Text(tab.emptyText).foregroundStyle(.secondary) }
+            ForEach(groups, id: \.title) { group in
+                NavigationLink {
+                    if group.findings.count == 1 { FindingDetailView(group.findings[0]) } else { FindingDevicesView(findings: group.findings) }
+                } label: {
+                    FindingRowView(finding: group.findings[0], deviceCount: group.findings.count, showStep: tab == .fix)
                 }
-                .tapTarget()
             }
-            .buttonStyle(.plain)
-            .textCase(nil)
-            .font(.subheadline.weight(.semibold))
-            .accessibilityLabel("\(title), \(findings.count) \(findings.count == 1 ? "finding" : "findings")")
-            .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
-            .accessibilityAddTraits(.isHeader)
-        } footer: {
-            if isOpen, let footer { Text(footer) }
         }
     }
 
-    /// A finding on one device is a plain row; the same one on several is a row that opens to them.
-    private func groupedRows(_ findings: [SecurityFinding], in section: String) -> some View {
-        ForEach(SecurityViewModel.groupedByTitle(findings), id: \.title) { group in
-            if group.findings.count == 1 {
-                FindingRowView(finding: group.findings[0], showSeverity: false)
-            } else {
-                let id = section + group.title
-                FindingGroupRow(title: group.title, findings: group.findings, isOpen: openGroups.contains(id)) {
-                    withAnimation { if openGroups.remove(id) == nil { openGroups.insert(id) } }
-                }
-                if openGroups.contains(id) {
-                    ForEach(group.findings) { FindingRowView(finding: $0, showSeverity: false, isInGroup: true).padding(.leading, 16) }
+    /// What the answer covers: the ports that were tried, and what is known about the makers.
+    private var scopeSection: some View {
+        Section {
+            NavigationLink { CheckedPortsView() } label: {
+                LabeledContent("Ports checked", value: "\(PortScanner.ports(cameraHint: false).count)")
+            }
+            ForEach(SecurityViewModel.groupedByTitle(vm.advisoryFindings), id: \.title) { group in
+                NavigationLink {
+                    if group.findings.count == 1 { FindingDetailView(group.findings[0]) } else { FindingDevicesView(findings: group.findings) }
+                } label: {
+                    FindingRowView(finding: group.findings[0], deviceCount: group.findings.count, showStep: false)
                 }
             }
+        } footer: {
+            if !vm.advisoryFindings.isEmpty { Text(SecurityFinding.advisoryNote) }
         }
     }
 
@@ -216,12 +188,23 @@ struct SecurityView: View {
     }
 }
 
-private extension Severity {
-    var sectionTitle: String {
+enum SecurityTab: String, CaseIterable, Identifiable {
+    case fix = "To fix", info = "Info", accepted = "Accepted"
+    var id: String { rawValue }
+
+    var emptyText: String {
         switch self {
-        case .critical:      return "Critical"
-        case .warning:       return "Warnings"
-        case .informational: return "Informational"
+        case .fix: return "Nothing to fix on the checked ports."
+        case .info: return "No notes."
+        case .accepted: return "Findings you accept are listed here."
         }
+    }
+}
+
+enum SecurityHeadline {
+    /// Never says all is fine when nothing was checked.
+    static func text(toFix count: Int, coverage: ScanCoverage?) -> String {
+        if count > 0 { return count == 1 ? "1 thing to fix" : "\(count) things to fix" }
+        return coverage.map { $0.checked == 0 ? $0.emptyTitle : "Nothing to fix" } ?? "No findings"
     }
 }

@@ -194,7 +194,14 @@ struct DeviceDetailView: View {
                     TitledCard(title: "Findings") {
                         VStack(alignment: .leading, spacing: 10) {
                             ForEach(device.securityFindings) { finding in
-                                FindingRowView(finding: finding, showDeviceName: false)
+                                NavigationLink { FindingDetailView(finding, linksToDevice: false) } label: {
+                                    HStack(spacing: 8) {
+                                        FindingRowView(finding: finding, showDeviceName: false, showStep: false)
+                                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+                                    }
+                                    .tapTarget()
+                                }
+                                .buttonStyle(.plain)
                                 if finding.id != device.securityFindings.last?.id { Divider() }
                             }
                         }
@@ -346,6 +353,7 @@ struct DeviceDetailView: View {
         let summary = PortsAndServices(device: device)
         return TitledCard(title: "Ports and Services") {
             VStack(alignment: .leading, spacing: 10) {
+                if device.probeCoverage == .probed { RecheckButton(device: device).font(.subheadline).buttonStyle(.borderless).frame(minHeight: 44) }
                 if summary.isEmpty {
                     Text("No open or advertised ports.").font(.caption).foregroundColor(.secondary)
                 }
