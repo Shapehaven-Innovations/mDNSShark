@@ -163,7 +163,9 @@ import DeviceFingerprint
         certificate.identityChanged = true
         #expect(LANChangeRowModel(event: certificate).detail == "Port 443 · new name or issuer")
         #expect(LANChangeRowModel(event: event()).detail == "192.168.1.30")
+        #expect(LANChangeRowModel(event: event(), maker: "Hewlett Packard").name == "Hewlett Packard · \(event().name)")
         var missing = event(.notSeen)
+        #expect(LANChangeRowModel(event: missing, maker: "Hewlett Packard").name == missing.name)
         #expect(LANChangeRowModel(event: missing).detail.isEmpty)
         missing.lastSeen = Date(timeIntervalSince1970: 1_800_000_000)
         #expect(LANChangeRowModel(event: missing).detail.hasPrefix("Last seen "))

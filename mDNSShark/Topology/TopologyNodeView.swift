@@ -1,9 +1,20 @@
 // mDNSShark/Topology/TopologyNodeView.swift
 import SwiftUI
 
+private extension View {
+    /// The card's own colour behind the text, so no line runs through it.
+    /// A name is cut in the middle, because endings such as "-08" tell devices apart.
+    func mapLabel(width: CGFloat) -> some View {
+        lineLimit(1).truncationMode(.middle).padding(.horizontal, 2)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 4))
+            .frame(maxWidth: width)
+    }
+}
+
 /// One node standing for every advertisement that resolved to no device; drawn dashed and grey so it reads as not-a-device.
 struct ServicesGroupNodeView: View {
     let count: Int
+    let labelWidth: CGFloat
 
     /// VoiceOver text; the dashed grey border alone says "not a device".
     static func accessibilityLabel(count: Int) -> String {
@@ -11,21 +22,20 @@ struct ServicesGroupNodeView: View {
     }
 
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 2) {
             ZStack {
-                RoundedRectangle(cornerRadius: 12)
+                RoundedRectangle(cornerRadius: 9)
                     .fill(Color(.tertiarySystemGroupedBackground))
-                    .frame(width: 52, height: 52)
-                    .overlay(RoundedRectangle(cornerRadius: 12)
+                    .frame(width: 40, height: 40)
+                    .overlay(RoundedRectangle(cornerRadius: 9)
                         .stroke(Color(.systemGray), style: StrokeStyle(lineWidth: 2, dash: [4, 3])))
-                Image(systemName: "network").font(.title2).foregroundColor(.secondary)
+                Image(systemName: "network").font(.body).foregroundColor(.secondary)
             }
-            Text("\(count) \(count == 1 ? "service" : "services")")
-                .font(.caption2.weight(.medium))
-                .lineLimit(1).frame(maxWidth: 84)
-            Text("no device")
-                .font(.caption2)
-                .foregroundColor(.secondary)
+            VStack(spacing: 0) {
+                Text("\(count) \(count == 1 ? "service" : "services")").font(.caption2.weight(.medium))
+                Text("no device").font(.caption2).foregroundColor(.secondary)
+            }
+            .mapLabel(width: labelWidth)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Self.accessibilityLabel(count: count))
@@ -34,27 +44,28 @@ struct ServicesGroupNodeView: View {
 
 struct TopologyNodeView: View {
     let node: TopologyNode
+    let labelWidth: CGFloat
 
     private var borderColor: Color { node.securityStatus.color }
 
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 2) {
             ZStack {
-                RoundedRectangle(cornerRadius: 12)
+                RoundedRectangle(cornerRadius: 9)
                     .fill(Color(.tertiarySystemGroupedBackground))
-                    .frame(width: 52, height: 52)
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(borderColor, lineWidth: 2))
+                    .frame(width: 40, height: 40)
+                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(borderColor, lineWidth: 2))
                 Image(systemName: node.device.shownIcon)
-                    .font(.title2).foregroundColor(borderColor)
+                    .font(.body).foregroundColor(borderColor)
             }
             .overlay(alignment: .topTrailing) {
                 if node.device.securityFindings.hasVendorAdvisory {
                     Image(systemName: "info.circle.fill")
-                        .font(.title3.weight(.bold))
+                        .font(.footnote.weight(.bold))
                         .symbolRenderingMode(.palette)
                         .foregroundStyle(.white, AppColors.info)
                         .background(Circle().fill(Color(.systemBackground)).padding(-2))
-                        .offset(x: 8, y: -8)
+                        .offset(x: 7, y: -7)
                 }
             }
             .overlay(alignment: .bottomLeading) {
@@ -67,12 +78,11 @@ struct TopologyNodeView: View {
                         .offset(x: -6, y: 6)
                 }
             }
-            Text(node.displayName)
-                .font(.caption2.weight(.medium))
-                .lineLimit(1).frame(maxWidth: 84)
-            Text(node.device.ipAddress)
-                .font(.caption2)
-                .foregroundColor(.secondary)
+            VStack(spacing: 0) {
+                Text(verbatim: TopologyNode.mapLabel(node.displayName)).font(.caption2.weight(.medium))
+                Text(verbatim: node.device.ipAddress).font(.caption2).foregroundColor(.secondary).minimumScaleFactor(0.6)
+            }
+            .mapLabel(width: labelWidth)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(node.accessibilityLabel)

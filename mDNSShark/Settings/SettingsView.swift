@@ -55,16 +55,25 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                upgradeSection
-                tlsSection
-                bypassListSection
-                dnsSection
-                captureFiltersSection
-                captureRoutingSection
-                lanDevicesSection
-                aboutSection
-                accountSection
+            ScrollViewReader { proxy in
+                List {
+                    upgradeSection
+                    tlsSection
+                    bypassListSection
+                    dnsSection
+                    captureFiltersSection
+                    captureRoutingSection
+                    lanDevicesSection
+                    aboutSection
+                    accountSection
+                }
+                .task {
+                    guard let row = coordinator.navigation.settingsRow else { return }
+                    // The rows exist only after the first layout.
+                    try? await Task.sleep(for: .milliseconds(300))
+                    withAnimation { proxy.scrollTo(row, anchor: .center) }
+                    coordinator.navigation.settingsRowShown()
+                }
             }
             .listStyle(.insetGrouped)
             .changedDeviceDestination()
@@ -220,6 +229,7 @@ struct SettingsView: View {
                     .tint(AppColors.info)
                     .disabled(!recordExchanges)
                     .onChange(of: recordResponseBodies) { SharedSettings.exchangeResponseBodies = recordResponseBodies }
+                    .id(SettingsRow.responseBodies)
 
                 Button("Import from Files…") { activeSheet = .importPicker }
                 Button("Paste PEM / P12…")   { activeSheet = .pastePEM }

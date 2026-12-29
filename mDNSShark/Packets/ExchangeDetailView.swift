@@ -5,6 +5,7 @@ import HTTPExchange
 /// One request and its response: headers and bodies exactly as recorded.
 struct ExchangeDetailView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @EnvironmentObject private var coordinator: AppCoordinator
     let row: ExchangeStore.Row
     let store: ExchangeStore
     let actions: ExchangeActions
@@ -158,6 +159,12 @@ struct ExchangeDetailView: View {
         if let shown {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(shown.body.notes, id: \.self) { note($0).padding(.bottom, 8) }
+                if shown.body.isResponseNotRecorded, !SharedSettings.exchangeResponseBodies {
+                    note("Response bodies are off.")
+                    Button("Open Response bodies setting", systemImage: "gearshape") { coordinator.navigation.openSettings(at: .responseBodies) }
+                        .font(.subheadline.weight(.semibold)).buttonStyle(.borderless).frame(minHeight: 44)
+                    note("Applies to the next capture.")
+                }
                 switch shown.body.content {
                 case .none: EmptyView()
                 case .text(let text):

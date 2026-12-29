@@ -6,6 +6,8 @@ struct FindingRowView: View {
     var showDeviceName: Bool = true
     /// False only where the section title already names the severity.
     var showSeverity: Bool = true
+    /// Inside a group that names the finding, the row names only its device.
+    var isInGroup = false
     @State private var expanded = false
     @State private var expandedTierID: String?
     @State private var showAllInExpandedTier = false
@@ -15,16 +17,15 @@ struct FindingRowView: View {
             Button { withAnimation(.easeInOut(duration: 0.15)) { expanded.toggle() } } label: {
                 HStack(spacing: 12) {
                     AdaptiveRow(spacing: 12) {
-                        Image(systemName: finding.deviceIcon).foregroundStyle(finding.severity.color)
+                        Image(systemName: finding.deviceIcon).foregroundStyle(isAdvisory ? Color.secondary : finding.severity.color)
                             .frame(minWidth: 28).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(finding.title).font(.body).foregroundStyle(.primary)
+                            Text(verbatim: isInGroup ? finding.deviceName : finding.title).font(isInGroup ? .subheadline : .body).foregroundStyle(.primary)
                             if showSeverity {
-                                Text(finding.severity.label).font(.footnote.weight(.semibold)).foregroundStyle(finding.severity.textColor)
+                                Text(finding.label).font(.footnote.weight(.semibold))
+                                    .foregroundStyle(isAdvisory ? Color.secondary : finding.severity.textColor)
                             }
-                            if showDeviceName {
-                                Text(verbatim: finding.deviceName).font(.footnote).foregroundStyle(.secondary)
-                            }
+                            if let place { Text(verbatim: place).font(.footnote).foregroundStyle(.secondary) }
                         }
                     }
                     .multilineTextAlignment(.leading)
@@ -41,13 +42,38 @@ struct FindingRowView: View {
         }
     }
 
+    private var isAdvisory: Bool { finding.source == .vendorAdvisory }
+
+    /// "lobby-camera.local · 192.0.2.20 · port 554", without what the row or its section already says.
+    private var place: String? {
+        let parts = [showDeviceName && !isInGroup ? finding.deviceName : nil, finding.port.map { "port \($0)" }].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private var steps: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("What to do").font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            ForEach(Array(finding.steps.enumerated()), id: \.offset) { _, step in
+                // Not a Label, whose height a list row measures wrong at accessibility sizes.
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: step.symbol).foregroundStyle(AppColors.info).frame(minWidth: 24).accessibilityHidden(true)
+                    Text(step.text).fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.subheadline)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
+    }
+
     private var details: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(finding.description).font(.subheadline)
+            Text(finding.description).font(.subheadline).fixedSize(horizontal: false, vertical: true)
             if !finding.cveTiers.isEmpty { tierCapsules }
-            Text("Recommendation").font(.subheadline.weight(.semibold))
-            Text(finding.recommendation).font(.subheadline)
-            Text("Source: \(finding.source.rawValue)").font(.footnote).foregroundStyle(.secondary)
+            steps
+            Text("Source: \(finding.source == .portRule ? "Port scan" : finding.source.rawValue)").font(.footnote).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             if let url = finding.referenceURL {
                 Link(destination: url) {
                     Text("View \(finding.cveID ?? "reference") →").font(.subheadline.weight(.medium)).tapTarget()
@@ -124,6 +150,46 @@ struct FindingRowView: View {
                 }
             }
         }
+    }
+}
+
+/// One finding that several devices share; it opens to those devices.
+struct FindingGroupRow: View {
+    let title: String
+    let findings: [SecurityFinding]
+    let isOpen: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: 12) {
+                AdaptiveRow(spacing: 12) {
+                    Image(systemName: icon).foregroundStyle(tint).frame(minWidth: 28).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: title).font(.body).foregroundStyle(.primary)
+                        Text("\(Set(findings.map(\.deviceID)).count) devices").font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: isOpen ? "chevron.up" : "chevron.down")
+                    .font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+            }
+            .tapTarget()
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+    }
+
+    /// The devices' own icon when they agree on one.
+    private var icon: String {
+        let icons = Set(findings.map(\.deviceIcon))
+        return icons.count == 1 ? icons.first ?? "square.stack" : "square.stack"
+    }
+
+    private var tint: Color {
+        guard let first = findings.first, first.source != .vendorAdvisory else { return .secondary }
+        return first.severity.color
     }
 }
 

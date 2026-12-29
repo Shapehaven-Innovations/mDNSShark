@@ -28,16 +28,28 @@ enum AppDestination: Equatable {
     case settings
 }
 
+enum SettingsRow: Hashable { case responseBodies }
+
 /// The selected tab, the Settings sheet, and a link count for each tab.
 struct TabNavigation: Equatable {
     var selected: AppTab = .topology
-    var showSettings = false
+    var showSettings = false { didSet { if !showSettings { settingsRow = nil } } }
+    /// The row Settings scrolls to when it opens.
+    private(set) var settingsRow: SettingsRow?
     private var linkCounts: [AppTab: Int] = [:]
 
     init(selected: AppTab = .topology, showSettings: Bool = false) {
         self.selected = selected
         self.showSettings = showSettings
     }
+
+    mutating func openSettings(at row: SettingsRow) {
+        settingsRow = row
+        showSettings = true
+    }
+
+    /// Once shown, so coming back from a pushed screen does not scroll again.
+    mutating func settingsRowShown() { settingsRow = nil }
 
     /// A new value tells the tab to close its open sheets and pushed screens.
     func linkCount(_ tab: AppTab) -> Int { linkCounts[tab, default: 0] }
@@ -66,8 +78,13 @@ final class AppCoordinator: ObservableObject {
     }
     /// The first-launch note, shown on Devices until it is closed.
     @Published var showsOnboarding = false
-    /// Why the last TLS session dropped, in plain words; empty when there is nothing to show.
+    /// The recorded reason the last TLS session dropped; empty when there is nothing to show.
     @Published var tlsError = ""
+
+    func readTLSError() {
+        let reason = SharedSettings.tlsInterceptorLastError
+        tlsError = SharedSettings.userFacingTLSDropMessage(reason) == nil ? "" : reason
+    }
 
     let networkScanViewModel: NetworkScanViewModel
     let securityViewModel: SecurityViewModel

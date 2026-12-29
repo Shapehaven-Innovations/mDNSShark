@@ -17,7 +17,7 @@ struct SecurityStats: Equatable {
         let listed = findings.filter { $0.source != .thisPhone }.count
         tiles = [
             Tile(value: listed, label: listed == 1 ? "Finding" : "Findings", severity: .informational),
-            Tile(value: vulnerableDevices, label: vulnerableDevices == 1 ? "Vulnerable device" : "Vulnerable devices", severity: .warning)
+            Tile(value: vulnerableDevices, label: vulnerableDevices == 1 ? "Device with warnings" : "Devices with warnings", severity: .warning)
         ]
     }
 }

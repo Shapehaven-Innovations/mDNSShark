@@ -24,7 +24,6 @@ struct PacketCaptureScreen: View {
     @State private var showingBluetoothLog = false
     @ObservedObject private var purchase = PurchaseManager.shared
     @State private var showPaywall = false
-    @State private var showHARChoice = false
     @State private var searchText: String
     @StateObject private var search = TrafficSearch()
     @AppStorage("hideOwnScanTraffic") private var hideOwnScan = false
@@ -145,7 +144,6 @@ struct PacketCaptureScreen: View {
             showWarning = false
             showingBluetoothLog = false
             showPaywall = false
-            showHARChoice = false
         }
         .modifier(ExchangeActionsHost(actions: actions))
         .sheet(isPresented: $showPaywall) {
@@ -280,29 +278,16 @@ struct PacketCaptureScreen: View {
             Menu {
                 Button("Export PCAP") { exportPCAP() }
                 Button(purchase.hasAccess ? "Export HAR…" : "Export HAR, TLS plan") {
-                    if purchase.hasAccess { showHARChoice = true } else { showPaywall = true }
+                    if !purchase.hasAccess { showPaywall = true } else if let harRows { actions.askHAR(harRows, name: "requests") }
                 }
                 .disabled(harRows == nil)
             } label: { label }
             .accessibilityLabel("Export")
-            // An alert, because iOS 27 opens a confirmation dialog away from the button.
-            .alert("Export HAR", isPresented: $showHARChoice) {
-                Button("Full (headers, cookies and bodies)") { exportHAR(.full) }
-                Button("Metadata only (no header or query values, no bodies)") { exportHAR(.metadataOnly) }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                let count = harRows?.count ?? 0
-                Text("\(count) \(count == 1 ? "request" : "requests"). A full HAR contains cookies and tokens from the captured apps. Share it only with people you trust.")
-            }
         }
     }
 
     /// What the search found, else everything; nil while the search for the current text still runs.
     private var harRows: [ExchangeStore.Row]? { showsExchanges && isSearching ? search.exact(for: searchScope)?.rows : exchanges.rows }
-
-    private func exportHAR(_ detail: HARDetail) {
-        if let harRows { actions.exportHAR(harRows, detail: detail, name: "requests") }
-    }
 
     // MARK: - Packets
 

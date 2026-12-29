@@ -6,6 +6,8 @@ struct SecurityView: View {
     @EnvironmentObject var captureManager: PacketCaptureManager
     /// Section ids the user closed or opened; informational notices start closed.
     @State private var collapsed: Set<String> = [Severity.informational.sectionTitle]
+    /// Findings opened to their devices, by section and title.
+    @State private var openGroups: Set<String> = []
     @State private var showAdvisory = false
     @State private var export = ExportState()
     @State private var showRefreshSuccess = false
@@ -81,10 +83,14 @@ struct SecurityView: View {
         switch vm.groupMode {
         case .severity:
             ForEach([Severity.critical, .warning, .informational], id: \.self) { severity in
-                let findings = vm.onScreenFindings.filter { $0.severity == severity }
+                let findings = vm.findings(severity)
                 if !findings.isEmpty {
                     findingSection(severity.sectionTitle, findings: findings, groupedBySeverity: true)
                 }
+            }
+            if !vm.advisoryFindings.isEmpty {
+                findingSection("Vendor advisories", findings: vm.advisoryFindings, groupedBySeverity: true,
+                               footer: "Known flaws in products from this maker. Not checked on your device.")
             }
         case .device:
             ForEach(vm.findingsByDevice, id: \.deviceName) { group in
@@ -96,10 +102,12 @@ struct SecurityView: View {
     }
 
     /// A list section whose header opens and closes it.
-    private func findingSection(_ title: String, findings: [SecurityFinding], groupedBySeverity: Bool) -> some View {
+    private func findingSection(_ title: String, findings: [SecurityFinding], groupedBySeverity: Bool, footer: String? = nil) -> some View {
         let isOpen = !collapsed.contains(title)
         return Section {
-            if isOpen { ForEach(findings) { FindingRowView(finding: $0, showDeviceName: groupedBySeverity, showSeverity: !groupedBySeverity) } }
+            if isOpen {
+                if groupedBySeverity { groupedRows(findings, in: title) } else { ForEach(findings) { FindingRowView(finding: $0, showDeviceName: false) } }
+            }
         } header: {
             Button {
                 withAnimation { if isOpen { collapsed.insert(title) } else { collapsed.remove(title) } }
@@ -117,6 +125,25 @@ struct SecurityView: View {
             .accessibilityLabel("\(title), \(findings.count) \(findings.count == 1 ? "finding" : "findings")")
             .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
             .accessibilityAddTraits(.isHeader)
+        } footer: {
+            if isOpen, let footer { Text(footer) }
+        }
+    }
+
+    /// A finding on one device is a plain row; the same one on several is a row that opens to them.
+    private func groupedRows(_ findings: [SecurityFinding], in section: String) -> some View {
+        ForEach(SecurityViewModel.groupedByTitle(findings), id: \.title) { group in
+            if group.findings.count == 1 {
+                FindingRowView(finding: group.findings[0], showSeverity: false)
+            } else {
+                let id = section + group.title
+                FindingGroupRow(title: group.title, findings: group.findings, isOpen: openGroups.contains(id)) {
+                    withAnimation { if openGroups.remove(id) == nil { openGroups.insert(id) } }
+                }
+                if openGroups.contains(id) {
+                    ForEach(group.findings) { FindingRowView(finding: $0, showSeverity: false, isInGroup: true).padding(.leading, 16) }
+                }
+            }
         }
     }
 

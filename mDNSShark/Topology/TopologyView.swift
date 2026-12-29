@@ -56,6 +56,20 @@ struct TopologyView: View {
         return (hub, rest.filter { $0.isOnLocalSubnet != false } + rest.filter { $0.isOnLocalSubnet == false })
     }
 
+    /// Eleven nodes fit the ring at full size; pins can add more, which are drawn smaller.
+    static func nodeScale(count: Int) -> CGFloat { min(1, max(0.5, 11 / CGFloat(max(1, count)))) }
+
+    /// The widest ring and labels where no label reaches the box of the next node or leaves the canvas.
+    static func ring(count: Int, in size: CGSize) -> (radius: CGSize, labelWidth: CGFloat) {
+        let scale = nodeScale(count: count), clear = 22 * scale
+        // How far apart the top two nodes are across, as a share of the radius.
+        let step = count > 4 ? sin(2 * .pi / CGFloat(count)) : 1
+        let widest = (size.width / 2 + clear) / (1 + step)
+        let label = max(0, min(110 * scale, 2 * (step * widest - clear)))
+        // A node is about 74 points high.
+        return (CGSize(width: max(0, (size.width - label) / 2), height: max(0, size.height / 2 - 37 * scale)), label)
+    }
+
     private func unitPosition(index: Int, of total: Int) -> CGPoint {
         let a = 2 * Double.pi / Double(total) * Double(index) - Double.pi / 2
         return CGPoint(x: cos(a), y: sin(a))
@@ -118,14 +132,12 @@ struct TopologyView: View {
 
                                 // Canvas - nodes are strictly within this frame
                                 GeometryReader { geo in
-                                    let count     = max(1, nodes.count - 1 + (services.isEmpty || nodes.isEmpty ? 0 : 1))
-                                    let radius    = CGFloat(max(110, min(180, count * 14)))
-                                    let available = min(geo.size.width, geo.size.height) / 2 - 24
-                                    let scale     = min(1.0, max(0.4, available / (radius + 40)))
-                                    let center    = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
+                                    let count  = nodes.count - 1 + (services.isEmpty || nodes.isEmpty ? 0 : 1)
+                                    let scale  = Self.nodeScale(count: count)
+                                    let (radius, labelWidth) = Self.ring(count: count, in: geo.size)
+                                    let center = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
                                     let pixelPos: (CGPoint) -> CGPoint = { unit in
-                                        CGPoint(x: center.x + unit.x * radius * scale,
-                                                y: center.y + unit.y * radius * scale)
+                                        CGPoint(x: center.x + unit.x * radius.width, y: center.y + unit.y * radius.height)
                                     }
 
                                     ZStack {
@@ -146,7 +158,7 @@ struct TopologyView: View {
                                         }
 
                                         ForEach(nodes) { node in
-                                            TopologyNodeView(node: node)
+                                            TopologyNodeView(node: node, labelWidth: labelWidth / scale)
                                                 .transition(.opacity)
                                                 // Grown before scaling, so the drawn target is still 44 points.
                                                 .frame(minWidth: 44 / scale, minHeight: 44 / scale)
@@ -162,7 +174,7 @@ struct TopologyView: View {
                                         }
 
                                         if let servicesPos {
-                                            ServicesGroupNodeView(count: services.count)
+                                            ServicesGroupNodeView(count: services.count, labelWidth: labelWidth / scale)
                                                 .frame(minWidth: 44 / scale, minHeight: 44 / scale)
                                                 .contentShape(Rectangle())
                                                 .scaleEffect(scale)
@@ -174,7 +186,7 @@ struct TopologyView: View {
                                     // Nodes glide to their new slots when devices join or leave, instead of jumping.
                                     .animation(.snappy(duration: 0.3), value: nodes.map(\.id))
                                 }
-                                .frame(height: 320)
+                                .frame(height: 400)
                                 // The map is a fixed drawing; larger text would cover other nodes. Devices has the same facts at full size.
                                 .dynamicTypeSize(...DynamicTypeSize.xLarge)
 

@@ -10,6 +10,16 @@ final class ExchangeActions: ObservableObject {
     @Published var notice: String?
     @Published var exportFailed = false
     @Published var openRequest: RequestOpening?
+    @Published var harExport: HARExport?
+
+    /// Requests waiting for the choice between a full HAR and metadata only.
+    struct HARExport: Identifiable {
+        let id = UUID()
+        let rows: [ExchangeStore.Row]
+        let name: String
+    }
+
+    static let harWarning = "A full HAR contains cookies and tokens from the captured apps. Share it only with people you trust."
 
     nonisolated static let noCommandText = "This request cannot be written as a command."
     static let notShownText = "The share sheet could not open. Try again."
@@ -57,6 +67,11 @@ final class ExchangeActions: ObservableObject {
         [.localOnly: true, .expirationDate: now.addingTimeInterval(60)]
     }
 
+    func askHAR(_ rows: [ExchangeStore.Row], name: String) {
+        guard purchase.hasAccess else { paywall = .tls; return }
+        harExport = HARExport(rows: rows, name: name)
+    }
+
     func exportHAR(_ rows: [ExchangeStore.Row], detail: HARDetail, name: String) {
         guard purchase.hasAccess else { paywall = .tls; return }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
@@ -100,7 +115,7 @@ struct ExchangeMenu: View {
             Button(purchase.hasAccess ? "Edit and resend" : "Edit and resend, TLS plan", systemImage: "square.and.pencil") { actions.editAndResend(row) }
             Button(purchase.hasProTools ? "Copy as cURL" : "Copy as cURL, Pro Tools", systemImage: "doc.on.doc") { actions.copyCurl(row) }
             Button(purchase.hasAccess ? "Export as HAR" : "Export as HAR, TLS plan", systemImage: "square.and.arrow.up") {
-                actions.exportHAR([row], detail: .full, name: row.record.host)
+                actions.askHAR([row], name: row.record.host)
             }
         }
         if !BypassRule.covers(row.record.host, in: SharedSettings.tlsBypassList) {
@@ -112,18 +127,98 @@ struct ExchangeMenu: View {
 /// Shows what `ExchangeActions` asks for, above the list and the pushed detail screen.
 struct ExchangeActionsHost: ViewModifier {
     @ObservedObject var actions: ExchangeActions
+    /// Exported once the sheet is gone, because the share sheet cannot open over it.
+    @State private var chosen: (export: ExchangeActions.HARExport, detail: HARDetail)?
 
     func body(content: Content) -> some View {
         content
             .noticeToast($actions.notice)
             .sheet(item: $actions.paywall) { PaywallView(purchase: .shared, context: $0) }
+            .sheet(item: $actions.harExport, onDismiss: {
+                guard let picked = chosen else { return }
+                chosen = nil
+                actions.exportHAR(picked.export.rows, detail: picked.detail, name: picked.export.name)
+            }, content: { export in
+                HARExportSheet(count: export.rows.count) { chosen = (export, $0) }
+            })
             .alert("Export failed", isPresented: $actions.exportFailed) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text("The file could not be written. Check that this device has free storage.")
             }
             .requestEditor($actions.openRequest)
-            .onLinkArrival { actions.paywall = nil }
+            .onLinkArrival {
+                actions.paywall = nil
+                actions.harExport = nil
+            }
+    }
+}
+
+/// Full or metadata only, with what a full file gives away behind the info button.
+struct HARExportSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let count: Int
+    let choose: (HARDetail) -> Void
+
+    static func title(_ count: Int) -> String { "Export \(count) \(count == 1 ? "request" : "requests") as HAR" }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 8) {
+                HStack(spacing: 4) {
+                    Text(Self.title(count)).font(.headline).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
+                    InfoButton(label: "About HAR files", text: ExchangeActions.harWarning)
+                }
+                choice("Full (headers, cookies and bodies)", .full)
+                choice("Metadata only", .metadataOnly)
+                Button(role: .cancel) { dismiss() } label: { Text("Cancel").font(.body.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 50) }
+            }
+            .padding(20)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(260)])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func choice(_ title: String, _ detail: HARDetail) -> some View {
+        Button {
+            choose(detail)
+            dismiss()
+        } label: {
+            Text(title).frame(maxWidth: .infinity, minHeight: 50).padding(.horizontal, 12)
+                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+}
+
+/// An info circle that opens a bubble with a short text.
+struct InfoButton: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let label: String
+    let text: String
+    var isLiteral = false
+    @State private var isShown = false
+
+    var body: some View {
+        Button { isShown = true } label: { Image(systemName: "info.circle").foregroundStyle(AppColors.info).tapTarget() }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(label)
+            .popover(isPresented: $isShown) {
+                // A bubble cannot hold accessibility text sizes, so those get a sheet that scrolls.
+                if dynamicTypeSize.isAccessibilitySize {
+                    ScrollView { words.frame(maxWidth: .infinity, alignment: .leading).padding(20) }
+                        .presentationDragIndicator(.visible)
+                        .presentationCompactAdaptation(.sheet)
+                } else {
+                    words.frame(width: 240, alignment: .leading).padding(16).presentationCompactAdaptation(.popover)
+                }
+            }
+    }
+
+    private var words: some View {
+        Text(verbatim: text).font(isLiteral ? .footnote.monospaced() : .subheadline).textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

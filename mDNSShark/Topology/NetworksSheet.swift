@@ -27,7 +27,7 @@ struct NetworksSheet: View {
                                 NavigationLink(destination: DeviceDetailView(device: device)) {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(verbatim: device.ipAddress).font(.subheadline.weight(.semibold))
-                                        Text(verbatim: device.shownName).font(.caption).foregroundColor(.secondary)
+                                        Text(verbatim: device.listName).font(.caption).foregroundColor(.secondary)
                                         if device.saved?.name != nil, device.hostname != device.ipAddress {
                                             Text(verbatim: device.hostname).font(.caption2).foregroundColor(.secondary)
                                         }

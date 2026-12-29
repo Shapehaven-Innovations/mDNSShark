@@ -71,7 +71,7 @@ final class SecurityViewModel: ObservableObject {
         445:  (.warning,      "SMB Exposed",               "Exposed SMB file sharing service on the local network.",                                     "Keep SMB patched. Disable if unused."),
         139:  (.warning,      "NetBIOS Exposed",           "NetBIOS session service exposed.",                                                           "Disable NetBIOS over TCP/IP if unused."),
         22:   (.warning,      "SSH Exposed",               "SSH provides remote shell access. Ensure password auth is disabled.",                        "Use key-based SSH auth. Disable root login."),
-        554:  (.warning,      "RTSP Stream Exposed",       "RTSP may allow unauthorized access to camera or media streams.",                             "Restrict RTSP to trusted IPs."),
+        554: (.warning, "RTSP Stream Exposed", "Anyone on this network may be able to watch this camera or stream.", "Set a strong camera password. Turn off RTSP if you do not use it."),
         1900: (.informational,"UPnP Exposed",              "UPnP can be abused to open router ports without authorization.",                             "Disable UPnP on your router if unused."),
         80:   (.informational,"HTTP Service",              "Unencrypted HTTP service. Traffic is readable on the local network.",                        "Prefer HTTPS."),
         8080: (.informational,"HTTP Alternate Port",       "HTTP service on port 8080.",                                                                 "Confirm this is an intended service."),
@@ -244,9 +244,22 @@ final class SecurityViewModel: ObservableObject {
     /// What the Security tab lists: everything except this device's own iOS warning, which has its card instead.
     var onScreenFindings: [SecurityFinding] { findings.filter { $0.source != .thisPhone } }
 
-    var criticalFindings: [SecurityFinding] { onScreenFindings.filter { $0.severity == .critical } }
-    var warningFindings: [SecurityFinding] { onScreenFindings.filter { $0.severity == .warning } }
-    var informationalFindings: [SecurityFinding] { onScreenFindings.filter { $0.severity == .informational } }
+    /// Findings about devices themselves; `advisoryFindings` are about their makers.
+    func findings(_ severity: Severity) -> [SecurityFinding] { onScreenFindings.filter { $0.severity == severity && $0.source != .vendorAdvisory } }
+    var criticalFindings: [SecurityFinding] { findings(.critical) }
+    var warningFindings: [SecurityFinding] { findings(.warning) }
+    var informationalFindings: [SecurityFinding] { findings(.informational) }
+    var advisoryFindings: [SecurityFinding] { onScreenFindings.filter { $0.source == .vendorAdvisory } }
+
+    /// The same finding on several devices, in the order each title first appears.
+    nonisolated static func groupedByTitle(_ findings: [SecurityFinding]) -> [(title: String, findings: [SecurityFinding])] {
+        var order: [String] = [], groups: [String: [SecurityFinding]] = [:]
+        for finding in findings {
+            if groups[finding.title] == nil { order.append(finding.title) }
+            groups[finding.title, default: []].append(finding)
+        }
+        return order.map { ($0, groups[$0] ?? []) }
+    }
 
     /// Devices with a warning or critical finding about the device itself. Excludes `.vendorAdvisory` (a
     /// vendor-name match is not a confirmed vulnerability on this device) and informational findings.
@@ -272,8 +285,14 @@ final class SecurityViewModel: ObservableObject {
         devices.filter { $0.probeCoverage == .probed && !vulnerableDeviceIDs.contains($0.id) }.count
     }
 
+    /// Worst first, and maker advisories last.
+    private static func isWorse(_ a: SecurityFinding, _ b: SecurityFinding) -> Bool {
+        func rank(_ finding: SecurityFinding) -> Int { finding.source == .vendorAdvisory ? -1 : finding.severity.rawValue }
+        return rank(a) > rank(b)
+    }
+
     var allFindingsSorted: [SecurityFinding] {
-        onScreenFindings.sorted { $0.severity > $1.severity }
+        onScreenFindings.sorted(by: Self.isWorse)
     }
 
     var findingsByDevice: [(deviceName: String, deviceIcon: String, findings: [SecurityFinding])] {
@@ -286,7 +305,7 @@ final class SecurityViewModel: ObservableObject {
         return dict
             .map { name, group -> (String, String, [SecurityFinding]) in
                 let icon = group.first?.deviceIcon ?? "questionmark.circle"
-                let sorted = group.sorted { $0.severity > $1.severity }
+                let sorted = group.sorted(by: Self.isWorse)
                 return (name, icon, sorted)
             }
             .sorted { $0.0 < $1.0 }
@@ -348,7 +367,7 @@ final class SecurityViewModel: ObservableObject {
             return SecurityFinding(
                 deviceID: device.id, deviceName: name, deviceIcon: icon, rawName: Self.rawName(device),
                 severity: sev, title: title, description: desc,
-                recommendation: rec, source: .portRule
+                recommendation: rec, source: .portRule, port: port
             )
         }
     }

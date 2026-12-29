@@ -128,6 +128,13 @@ struct DiscoveredDevice: Identifiable, Equatable {
 
     /// The saved name (with "(by address)" for an address-only entry) or the raw name.
     var shownName: String { saved?.displayName ?? hostname }
+    /// "Espressif device" for a device known only by its address and its maker.
+    var makerName: String? {
+        guard shownName == ipAddress, shownType == .unknown else { return nil }
+        return manufacturer.flatMap(BLEDisplayName.shortCompany).map { "\($0) device" }
+    }
+    /// The name the map and the lists show.
+    var listName: String { makerName ?? shownName }
     /// The type the user chose, else the detected one. Probing, camera hints, the gateway rule and deep links keep using `deviceType`.
     var shownType: DeviceType { saved?.typeOverride.flatMap(DeviceType.init(rawValue:)) ?? deviceType }
     /// The saved icon, else the shown type's icon (the detected icon, with its Apple model glyph, when the type is not overridden).

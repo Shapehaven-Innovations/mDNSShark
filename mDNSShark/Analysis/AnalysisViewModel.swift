@@ -63,13 +63,13 @@ final class AnalysisViewModel: ObservableObject {
                 actionTitle: "View Issues", action: .navigateToSecurity
             ))
         }
-        // Same rule as the header's "vulnerable" count.
+        // Same rule as the "Devices with warnings" count in Security.
         let vulnerableCount = findings.vulnerableDeviceIDs.count
         if vulnerableCount > 0 {
             recs.append(SecurityRecommendation(
                 severity: .warning,
                 title: "Network Segmentation",
-                description: "Consider segmenting your network to isolate \(vulnerableCount) vulnerable \(vulnerableCount == 1 ? "device" : "devices").",
+                description: "Consider segmenting your network to isolate \(vulnerableCount) \(vulnerableCount == 1 ? "device" : "devices") with warnings.",
                 actionTitle: nil, action: nil
             ))
         }

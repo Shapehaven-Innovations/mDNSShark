@@ -6,6 +6,12 @@ enum LANIconChoices {
     static let symbols = ["tv", "lightbulb", "laptopcomputer", "desktopcomputer", "iphone", "ipad", "printer", "wifi.router",
                           "hifispeaker", "video", "externaldrive.connected.to.line.below", "gamecontroller", "server.rack",
                           "lock", "house", "car", "bed.double", "figure.child", "star"]
+
+    /// What VoiceOver says for each symbol.
+    static let names = ["tv": "TV", "lightbulb": "Light bulb", "laptopcomputer": "Laptop", "desktopcomputer": "Desktop computer", "iphone": "iPhone",
+                        "ipad": "iPad", "printer": "Printer", "wifi.router": "Router", "hifispeaker": "Speaker", "video": "Camera",
+                        "externaldrive.connected.to.line.below": "Network storage", "gamecontroller": "Game console", "server.rack": "Server",
+                        "lock": "Lock", "house": "House", "car": "Car", "bed.double": "Bed", "figure.child": "Child", "star": "Star"]
 }
 
 /// The one field set for describing a LAN device: name, type, optional icon, notes, status, and for this phone
@@ -142,7 +148,7 @@ struct LANRecordEditor: View {
                 .foregroundStyle(selected ? AppColors.info : .secondary)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(symbol)
+        .accessibilityLabel(LANIconChoices.names[symbol] ?? symbol)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityHint(selected ? "Tap again to use the detected icon" : "")
     }

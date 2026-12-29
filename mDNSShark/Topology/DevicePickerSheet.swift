@@ -46,12 +46,12 @@ struct DevicePickerSheet: View {
         return pinned + sorted
     }
 
-    /// Devices whose saved name, raw network name or address contains the query.
+    /// Devices whose shown name, saved name, raw network name or address contains the query.
     static func search(_ devices: [DiscoveredDevice], query: String) -> [DiscoveredDevice] {
         guard !query.isEmpty else { return devices }
         let q = query.lowercased()
-        return devices.filter {
-            $0.shownName.lowercased().contains(q) || $0.hostname.lowercased().contains(q) || $0.ipAddress.lowercased().contains(q)
+        return devices.filter { device in
+            [device.listName, device.shownName, device.hostname, device.ipAddress].contains { $0.lowercased().contains(q) }
         }
     }
 
@@ -96,10 +96,10 @@ struct DevicePickerSheet: View {
                                 .frame(width: 30)
                                 .foregroundColor(SecurityStatus.of(findings: findings.filter { $0.deviceID == device.id }, coverage: device.probeCoverage).color)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(device.shownName)
+                                Text(device.listName)
                                     .font(.subheadline.weight(.medium))
                                     .foregroundColor(.primary)
-                                Text(device.shownName == device.ipAddress ? device.shownType.label : "\(device.ipAddress) · \(device.shownType.label)")
+                                Text(device.listName == device.ipAddress ? device.shownType.label : "\(device.ipAddress) · \(device.shownType.label)")
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                             }
