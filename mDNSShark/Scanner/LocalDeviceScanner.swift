@@ -169,6 +169,7 @@ class LocalDeviceScanner {
             }
         }
         
+        ScanTrafficLedger.shared.record(ip: ip, port: Int(port.rawValue))
         connection.start(queue: DispatchQueue.global())
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
             connection.cancel()

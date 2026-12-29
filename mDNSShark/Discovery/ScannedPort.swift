@@ -360,6 +360,7 @@ class PortScanner {
                 default: break
                 }
             }
+            ScanTrafficLedger.shared.record(ip: ip, port: port)
             connection.start(queue: queue)
             queue.asyncAfter(deadline: .now() + timeout) {
                 if flag.setCompleted() {

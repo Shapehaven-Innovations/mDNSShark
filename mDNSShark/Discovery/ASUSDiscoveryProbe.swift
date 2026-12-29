@@ -47,6 +47,7 @@ final class ASUSDiscoveryProbe: Sendable {
 
         await pacer.waitTurn()
         guard !Task.isCancelled else { return nil }
+        ScanTrafficLedger.shared.record(ip: ip, port: Int(port))
 
         let payload = ASUSDiscoveryPacket.probe()
         let sent = payload.withUnsafeBytes { buf -> Int in

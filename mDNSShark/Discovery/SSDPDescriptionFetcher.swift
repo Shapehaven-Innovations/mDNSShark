@@ -25,7 +25,7 @@ final class SSDPDescriptionFetcher {
         var request = URLRequest(url: locationURL)
         request.timeoutInterval = timeout
         do {
-            let (data, response) = try await URLSession.shared.data(for: request, delegate: LANRedirectBlockingDelegate())
+            let (data, response) = try await LANFetch.data(for: request)
             if let httpResponse = response as? HTTPURLResponse, !(200...299).contains(httpResponse.statusCode) {
                 logger.debug("SSDPDescriptionFetcher: non-200 response (\(httpResponse.statusCode, privacy: .public)) for \(locationURL.absoluteString, privacy: .public)")
                 return nil

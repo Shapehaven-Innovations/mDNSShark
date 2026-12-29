@@ -30,7 +30,7 @@ final class GoogleWifiStatusProbe {
         request.httpMethod = "GET"
         request.timeoutInterval = timeout
         do {
-            let (data, response) = try await URLSession.shared.data(for: request, delegate: LANRedirectBlockingDelegate())
+            let (data, response) = try await LANFetch.data(for: request)
             guard let httpResponse = response as? HTTPURLResponse, (200...299).contains(httpResponse.statusCode) else {
                 return nil
             }

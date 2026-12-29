@@ -27,6 +27,7 @@ struct PacketCaptureScreen: View {
     @State private var showHARChoice = false
     @State private var searchText: String
     @StateObject private var search = TrafficSearch()
+    @AppStorage("hideOwnScanTraffic") private var hideOwnScan = false
     private let protocols = PacketCaptureChip.all
 
     init(captureManager: PacketCaptureManager, coordinator: AppCoordinator, chip: String = "All", decryptedOnly: Bool = false,
@@ -40,10 +41,22 @@ struct PacketCaptureScreen: View {
         _actions = StateObject(wrappedValue: ExchangeActions(store: captureManager.exchanges) { coordinator.noteSuccess(.share) })
     }
 
-    private var filtered: [PacketModel] {
-        if isSearching { return search.shown(for: searchScope)?.packets ?? [] }
-        return captureManager.packets.filtered(byChip: selectedProtocol, decryptedOnly: decryptedOnly)
+    private var listed: (packets: [PacketModel], hiddenScan: Int) {
+        // Empty at once after a delete, while the last result is still there.
+        if captureManager.packets.isEmpty { return ([], 0) }
+        if listsInBackground {
+            let found = search.shown(for: searchScope)
+            return (found?.packets ?? [], found?.hiddenScan ?? 0)
+        }
+        return captureManager.packets.listed(byChip: selectedProtocol, decryptedOnly: decryptedOnly, hiding: nil)
     }
+
+    /// Going through a large capture takes a moment, so a search or the scan filter runs off the main thread.
+    private var listsInBackground: Bool { isSearching || (hidesScan && !showsExchanges) }
+
+    /// Without known probes the switch cannot work, so nothing is hidden.
+    private var hidesScan: Bool { hideOwnScan && ScanTrafficLedger.shared.hasProbes }
+    private var scanFilter: ScanTrafficFilter? { hidesScan ? ScanTrafficLedger.shared.filter() : nil }
 
     private var isSearching: Bool { !SearchQuery(searchText).terms.isEmpty }
 
@@ -54,7 +67,8 @@ struct PacketCaptureScreen: View {
     private var shownExchanges: [ExchangeStore.Row]? { isSearching ? search.shown(for: searchScope)?.rows : exchanges.rows }
 
     private var searchScope: TrafficSearch.Scope {
-        .init(text: searchText, chip: selectedProtocol, decryptedOnly: decryptedOnly, exchanges: showsExchanges)
+        .init(text: searchText, chip: selectedProtocol, decryptedOnly: decryptedOnly, exchanges: showsExchanges,
+              hidesScan: hidesScan)
     }
 
     private struct SearchKey: Equatable {
@@ -67,7 +81,8 @@ struct PacketCaptureScreen: View {
     }
 
     private func startSearch() {
-        search.update(isSearching ? .init(scope: searchScope, packets: captureManager.packets, rows: exchanges.rows) : nil)
+        search.update(listsInBackground ? .init(scope: searchScope, packets: captureManager.packets, rows: exchanges.rows,
+                                          scanFilter: scanFilter) : nil)
     }
 
     var body: some View {
@@ -159,6 +174,7 @@ struct PacketCaptureScreen: View {
             .buttonBorderShape(.capsule)
             .tint(captureManager.isCapturing ? AppColors.Badge.critical : AppColors.Badge.info)
             Spacer(minLength: 0)
+            if !captureManager.packets.isEmpty && !showsExchanges { filterMenu }
             if captureManager.hasCapture && !captureManager.isCapturing {
                 exportButton
                 Button { showDeleteConfirm = true } label: { Image(systemName: "trash").font(.title3).tapTarget() }
@@ -171,6 +187,22 @@ struct PacketCaptureScreen: View {
         // The bar never scrolls, so it is capped to leave room for packets.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.horizontal, 16).padding(.top, 8)
+    }
+
+    private var filterMenu: some View {
+        let canHide = ScanTrafficLedger.shared.hasProbes
+        return Menu {
+            Toggle("Hide my scan traffic", isOn: $hideOwnScan).disabled(!canHide)
+            if canHide {
+                Text("Hides packets to and from what this app scanned, up to \(Int(ScanTrafficFilter.secondsAfterProbe)) seconds after each probe. Exports stay complete.")
+            }
+            // Always shown, because a scan at launch turns the switch on for an older capture too.
+            Text("Scan traffic from before this launch cannot be told apart.")
+        } label: {
+            Image(systemName: hidesScan ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle").font(.title3).tapTarget()
+        }
+        .accessibilityLabel("Filters")
+        .accessibilityValue(hidesScan ? "Hiding my scan traffic" : "")
     }
 
     private var chips: some View {
@@ -211,7 +243,7 @@ struct PacketCaptureScreen: View {
     }
 
     private var searchProgress: some View {
-        ProgressView().frame(maxWidth: .infinity).padding(.top, 40).accessibilityLabel("Searching")
+        ProgressView().frame(maxWidth: .infinity).padding(.top, 40).accessibilityLabel(isSearching ? "Searching" : "Filtering")
     }
 
     private func exchangeList(_ shown: [ExchangeStore.Row]) -> some View {
@@ -273,24 +305,40 @@ struct PacketCaptureScreen: View {
     // MARK: - Packets
 
     @ViewBuilder private var frames: some View {
+        // Made once per update, because a chip goes through the whole capture.
+        let listed = listed
         if captureManager.isRestoring, captureManager.packets.isEmpty {
             ProgressView("Loading the last capture…").frame(maxWidth: .infinity).padding(.top, 40)
-        } else if isSearching, search.shown(for: searchScope) == nil {
+        } else if listsInBackground, !captureManager.packets.isEmpty, search.shown(for: searchScope) == nil {
             searchProgress
-        } else if filtered.isEmpty {
-            if isSearching { ContentUnavailableView("No entries match.", systemImage: "waveform") } else { emptyState }
+        } else if !listed.packets.isEmpty {
+            packetList(listed.packets, hiddenScan: listed.hiddenScan)
+        } else if listed.hiddenScan > 0 {
+            onlyScanTraffic(listed.hiddenScan)
+        } else if isSearching {
+            ContentUnavailableView("No entries match.", systemImage: "waveform")
         } else {
-            packetList
+            emptyState
         }
     }
 
-    private var packetList: some View {
+    private func onlyScanTraffic(_ count: Int) -> some View {
+        ContentUnavailableView {
+            Label(isSearching ? "No entries match." : "Only scan traffic", systemImage: "waveform")
+        } description: {
+            Text("\(count) \(count == 1 ? "packet" : "packets") from this app's own scan \(count == 1 ? "is" : "are") hidden.")
+        } actions: {
+            Button("Show scan traffic") { hideOwnScan = false }.buttonStyle(.bordered)
+        }
+    }
+
+    private func packetList(_ shown: [PacketModel], hiddenScan: Int) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            caption(isSearching ? "\(filtered.count) of \(captureManager.packets.count) entries match"
-                    : "\(captureManager.isCapturing ? "Capturing" : "Capture stopped") · \(filtered.count) \(filtered.count == 1 ? "packet" : "packets")")
+            caption(PacketListHeader.text(isCapturing: captureManager.isCapturing, shown: shown.count, total: captureManager.packets.count,
+                                          hiddenScan: hiddenScan, isSearching: isSearching))
             // Lazy, because a capture can hold thousands of packets.
             LazyVStack(spacing: 0) {
-                ForEach(filtered) { packet in
+                ForEach(shown) { packet in
                     NavigationLink(destination: PacketDetailView(packet: packet)) { PacketRowView(packet: packet) }
                         .buttonStyle(.plain)
                     Divider().padding(.leading, 16)
@@ -419,5 +467,13 @@ extension Array where Element == PacketModel {
         default:      byChip = filter { $0.protocolName == chip }
         }
         return decryptedOnly ? byChip.filter { $0.isDecryptedRequest } : byChip
+    }
+
+    /// The same list without this app's own scan, and how many packets that left out.
+    func listed(byChip chip: String, decryptedOnly: Bool = false, hiding scan: ScanTrafficFilter?) -> (packets: [PacketModel], hiddenScan: Int) {
+        let all = filtered(byChip: chip, decryptedOnly: decryptedOnly)
+        guard let scan else { return (all, 0) }
+        let shown = all.filter { !scan.hides($0) }
+        return (shown, all.count - shown.count)
     }
 }

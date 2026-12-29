@@ -68,6 +68,17 @@ struct TrafficSearchTests {
         #expect(search.result == nil)
     }
 
+    @Test func aSearchAndTheUnsearchedListNeverStandInForEachOther() async {
+        func hiding(_ text: String) -> TrafficSearch.Scope { .init(text: text, chip: "All", decryptedOnly: false, exchanges: false, hidesScan: true) }
+        let search = TrafficSearch(pause: .zero)
+        search.update(.init(scope: hiding("even"), packets: packets(4), rows: []))
+        #expect(await waitUntil { search.result != nil })
+        #expect(search.shown(for: hiding("odd")) != nil && search.shown(for: hiding(" ")) == nil)
+        search.update(.init(scope: hiding(""), packets: packets(4), rows: []))
+        #expect(await waitUntil { search.shown(for: hiding(""))?.packets.count == 4 })
+        #expect(search.shown(for: hiding("even")) == nil)
+    }
+
     @Test func waitingIsOnlyClaimedWhenSomethingCanArrive() {
         func title(capturing: Bool = true, access: Bool = true, inspection: Bool = true, certificate: Bool = true, recording: Bool = true) -> String {
             DecryptedEmptyState.make(isCapturing: capturing, hasAccess: access, inspectionOn: inspection, hasCertificate: certificate, recordingOn: recording).title

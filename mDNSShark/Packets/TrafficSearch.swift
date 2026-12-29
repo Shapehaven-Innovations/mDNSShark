@@ -1,5 +1,6 @@
 // mDNSShark/Packets/TrafficSearch.swift
 import Foundation
+import HTTPExchange
 
 /// Runs the Packets search off the main thread, one filter at a time. Entries that arrive meanwhile queue one more run
 /// instead of cancelling the current one, so a busy capture still gets results.
@@ -11,18 +12,25 @@ final class TrafficSearch: ObservableObject {
         var chip: String
         var decryptedOnly: Bool
         var exchanges: Bool
+        var hidesScan = false
+
+        /// False when only the scan filter is on; such a list is never shown as a search result, or the other way round.
+        var isSearching: Bool { !SearchQuery(text).terms.isEmpty }
     }
 
     struct Input: Sendable {
         var scope: Scope
         var packets: [PacketModel]
         var rows: [ExchangeStore.Row]
+        var scanFilter: ScanTrafficFilter?
     }
 
     struct Result: Sendable {
         var scope: Scope
         var packets: [PacketModel] = []
         var rows: [ExchangeStore.Row] = []
+        /// Packets left out before the search because this app's scan caused them.
+        var hiddenScan = 0
     }
 
     @Published private(set) var result: Result?
@@ -51,7 +59,7 @@ final class TrafficSearch: ObservableObject {
 
     /// The last result for the same list. While the text is still changing it may belong to the text before.
     func shown(for scope: Scope) -> Result? {
-        guard var other = result?.scope else { return nil }
+        guard var other = result?.scope, other.isSearching == scope.isSearching else { return nil }
         other.text = scope.text
         return other == scope ? result : nil
     }
@@ -74,7 +82,7 @@ final class TrafficSearch: ObservableObject {
     nonisolated static func filter(_ input: Input) -> Result {
         let scope = input.scope
         if scope.exchanges { return Result(scope: scope, rows: PacketSearch.exchanges(input.rows, matching: scope.text)) }
-        let listed = input.packets.filtered(byChip: scope.chip, decryptedOnly: scope.decryptedOnly)
-        return Result(scope: scope, packets: PacketSearch.packets(listed, matching: scope.text))
+        let listed = input.packets.listed(byChip: scope.chip, decryptedOnly: scope.decryptedOnly, hiding: input.scanFilter)
+        return Result(scope: scope, packets: PacketSearch.packets(listed.packets, matching: scope.text), hiddenScan: listed.hiddenScan)
     }
 }

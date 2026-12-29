@@ -35,6 +35,7 @@ final class UbiquitiDiscoveryProbe: Sendable {
 
         await pacer.waitTurn()
         guard !Task.isCancelled else { return nil }
+        ScanTrafficLedger.shared.record(ip: ip, port: Int(port))
 
         let sent = payload.withUnsafeBytes { buf -> Int in
             withUnsafePointer(to: &addr) { ptr in
