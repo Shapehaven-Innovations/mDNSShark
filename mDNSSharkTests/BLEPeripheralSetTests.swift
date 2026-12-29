@@ -33,6 +33,131 @@ struct BLEPeripheralSetTests {
         #expect(BLEFingerprint(parsed: parser.parse(BLEAdvertisementFields(manufacturerData: Data([0x4C, 0x00, 0x01])))) == nil)
     }
 
+    // MARK: Broadcast values
+
+    /// SwitchBot Meter: company 0x0969 with the hardware address, climate bytes in the service data.
+    private func meter(_ id: UUID, address: UInt8, at: Date? = nil) -> BLESighting {
+        BLESighting(identifier: id, fields: BLEAdvertisementFields(localName: "Meter", manufacturerData: Data([0x69, 0x09, 1, 2, 3, 4, 5, address]),
+                                                                   serviceData: ["FD3D": Data([0x54, 0, 0x64, 5, 0x99, 0x32])]), rssi: -60, at: at ?? t0)
+    }
+
+    @Test func twoSensorsWithOneNameStayTwoRows() {
+        var set = BLEPeripheralSet()
+        let first = ingest(&set, meter(UUID(), address: 1))
+        ingest(&set, meter(UUID(), address: 2))
+        #expect(set.peripherals.count == 2)
+        // The same hardware address under a new identifier is the same sensor.
+        #expect(ingest(&set, meter(UUID(), address: 1, at: t0 + 30)) == first)
+        #expect(set.peripherals.count == 2)
+    }
+
+    @Test func readingsStayBetweenFramesAndExpire() throws {
+        var set = BLEPeripheralSet()
+        let id = UUID()
+        ingest(&set, meter(id, address: 1))
+        #expect(set.peripherals[0].parsed.sensor?.summary == ["25.5 °C", "50%"])
+        ingest(&set, sighting(id, name: "Meter", company: 0x0969, at: t0 + 60))
+        #expect(set.peripherals[0].parsed.sensor?.values.count == 3)
+        #expect(set.peripherals[0].kind == .smartHome)
+        ingest(&set, sighting(id, name: "Meter", company: 0x0969, at: t0 + 301))
+        #expect(set.peripherals[0].parsed.sensor == nil)
+    }
+
+    private func btHome(_ id: UUID, _ bytes: [UInt8], name: String? = nil, at: TimeInterval) -> BLESighting {
+        sighting(id, name: name, company: nil, at: t0 + at, serviceData: ["FCD2": Data([0x40] + bytes)])
+    }
+
+    private func ruuvi(_ id: UUID, at: TimeInterval) -> BLESighting {
+        let bytes: [UInt8] = [0x99, 4, 5, 0x12, 0xFC, 0x53, 0x94, 0xC3, 0x7C, 0, 4, 0xFF, 0xFC, 4, 0x0C, 0xAC, 0x36, 0x42, 0, 0xCD, 0xCB, 0xB8, 0x33, 0x4C, 0x88, 0x4F]
+        return BLESighting(identifier: id, fields: BLEAdvertisementFields(manufacturerData: Data(bytes)), rssi: -60, at: t0 + at)
+    }
+
+    @Test func eachValueExpiresOnItsOwn() {
+        var set = BLEPeripheralSet()
+        let id = UUID()
+        ingest(&set, btHome(id, [0x02, 0xC4, 0x09], at: 0))
+        ingest(&set, btHome(id, [0x01, 90], at: 60))
+        #expect(set.peripherals[0].parsed.sensor?.values.map(\.label) == ["Temperature", "Battery"])
+        for minute in 2...6 { ingest(&set, btHome(id, [0x01, 90], at: Double(minute) * 60)) }
+        #expect(set.peripherals[0].parsed.sensor?.values.map(\.label) == ["Battery"])
+        // A frame with no values keeps none alive.
+        for minute in 7...12 { ingest(&set, btHome(id, [0x00, UInt8(minute)], at: Double(minute) * 60)) }
+        #expect(set.peripherals[0].parsed.sensor?.values.isEmpty == true)
+    }
+
+    @Test func aFrameWithoutTheProductKeepsTheTitle() {
+        var set = BLEPeripheralSet()
+        let id = UUID(), maker = Data([0x69, 0x09, 1, 2, 3, 4, 5, 6])
+        let full = BLEAdvertisementFields(manufacturerData: maker, serviceData: ["FD3D": Data([0x54, 0, 0x64, 5, 0x99, 0x32])])
+        ingest(&set, BLESighting(identifier: id, fields: full, rssi: -60, at: t0))
+        #expect(set.peripherals[0].displayName == "SwitchBot Meter")
+        ingest(&set, BLESighting(identifier: id, fields: BLEAdvertisementFields(manufacturerData: maker), rssi: -60, at: t0 + 1))
+        #expect(set.peripherals[0].displayName == "SwitchBot Meter")
+    }
+
+    @Test func oneAddressUnderTwoIdentifiersIsOneRow() {
+        var set = BLEPeripheralSet()
+        let a = UUID(), b = UUID()
+        for (index, id) in [a, b, a, b, a].enumerated() { ingest(&set, ruuvi(id, at: Double(index) * 4)) }
+        #expect(set.peripherals.count == 1)
+        // The address can also arrive after another row already has it.
+        var late = BLEPeripheralSet()
+        ingest(&late, sighting(b, company: nil))
+        ingest(&late, ruuvi(a, at: 1))
+        #expect(late.peripherals.count == 2)
+        ingest(&late, ruuvi(b, at: 2))
+        #expect(late.peripherals.count == 1)
+        #expect(late.peripherals[0].identifiers == [a, b])
+    }
+
+    @Test func absorbingARowKeepsItsReadings() {
+        var set = BLEPeripheralSet()
+        let a = UUID(), b = UUID()
+        ingest(&set, btHome(a, [0x02, 0xC4, 0x09], name: "Buds", at: 0))
+        ingest(&set, sighting(b, company: nil, at: t0 + 1))
+        ingest(&set, sighting(b, name: "Buds", company: nil, at: t0 + 2))
+        #expect(set.peripherals.count == 1)
+        #expect(set.peripherals[0].parsed.sensor?.values.map(\.text) == ["25.00 °C"])
+        #expect(set.peripherals[0].kind == .smartHome)
+    }
+
+    /// Xiaomi frame with the device's address and, when given, a temperature in tenths.
+    private func xiaomi(_ id: UUID, name: String? = nil, tenths: UInt8? = nil, at: TimeInterval) -> BLESighting {
+        let head: [UInt8] = [tenths == nil ? 0x10 : 0x50, 0x50, 0xAA, 0x01, 0x07, 6, 5, 4, 3, 2, 1]
+        let data = Data(head + (tenths.map { [0x04, 0x10, 2, $0, 0] } ?? []))
+        return sighting(id, name: name, company: nil, at: t0 + at, serviceData: ["FE95": data])
+    }
+
+    @Test func joiningByAddressKeepsTheName() {
+        var set = BLEPeripheralSet()
+        let a = UUID(), b = UUID()
+        ingest(&set, xiaomi(a, name: "Bedroom", tenths: 100, at: 0))
+        ingest(&set, sighting(b, company: nil, at: t0 + 1))
+        #expect(set.peripherals.count == 2)
+        ingest(&set, xiaomi(b, at: 2))
+        #expect(set.peripherals.count == 1)
+        #expect(set.peripherals[0].displayName == "Bedroom")
+        #expect(set.peripherals[0].fingerprint != nil)
+        #expect(set.peripherals[0].parsed.sensor?.values.map(\.text) == ["10.0 °C"])
+    }
+
+    @Test func joiningKeepsTheNewerValue() {
+        var set = BLEPeripheralSet()
+        let a = UUID(), b = UUID()
+        // The second row reads a temperature without sending an address.
+        ingest(&set, xiaomi(a, tenths: 100, at: 0))
+        ingest(&set, sighting(b, company: nil, at: t0 + 1, serviceData: ["FE95": Data([0x40, 0x50, 0xAA, 0x01, 0x07, 0x04, 0x10, 2, 50, 0])]))
+        ingest(&set, xiaomi(a, tenths: 240, at: 100))
+        ingest(&set, xiaomi(b, at: 101))
+        #expect(set.peripherals.count == 1)
+        #expect(set.peripherals[0].parsed.sensor?.values.map(\.text) == ["24.0 °C"])
+    }
+
+    @Test func theRowLineShowsReadings() {
+        #expect(BLEPeripheralRowView.detailLine(company: nil, typeLabel: "Smart Home", readings: ["25.00 °C", "50.55%"], rssi: -61, distance: "Mid", lastSeenSeconds: nil)
+            == "Smart Home · 25.00 °C · 50.55% · -61 dBm · Mid")
+    }
+
     @Test func sameIdentifierUpdatesRow() {
         var set = BLEPeripheralSet()
         let id = UUID()

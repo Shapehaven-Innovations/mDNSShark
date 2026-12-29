@@ -17,6 +17,11 @@ public struct BLEParsedAdvertisement: Equatable, Sendable {
     public var kindReason: String?
     public var cdp: CDPBeacon? = nil
     public var hint: BLEFrameHint? = nil
+    public var sensor: BLESensorReading?
+    public var earbudBattery: EarbudBattery?
+
+    /// An identifier the device itself sends and keeps when its Bluetooth address rotates. In memory only, never written to disk.
+    public var stableAddress: String?
 }
 
 /// Turns one advertisement into decoded frames and an inferred kind. Pure apart from the bundled tables.
@@ -55,10 +60,24 @@ public struct BLEAdvertisementParser: Sendable {
         let homeKit = continuity.first { $0.type == .homeKit }.flatMap { HomeKitBLEAdvertisement.parse(continuityPayload: $0.payload) }
         let hint = continuity.first { $0.type == .proximityPairing }.flatMap { AppleContinuity.proximityPairingModelHint($0.payload) }
 
+        let sensor = BLESensorDecoder.reading(serviceData: data, companyID: companyID, manufacturerPayload: fields.manufacturerPayload,
+                                              localName: fields.localName ?? fields.cachedName)
+        let battery = data[FastPairAdvertisement.serviceUUID].flatMap { EarbudBattery.fastPair(serviceData: $0) }
+            ?? continuity.first { $0.type == .proximityPairing }.flatMap { EarbudBattery.appleProximity($0.payload) }
+
         // Service data keys count as advertised services for classification; the shown list stays literal.
-        let frameHint = BLEFrameHint.hint(keys: Set(uuids + data.keys), serviceData: data, solicited: Set(fields.solicitedServiceUUIDs.map(BLEServiceNameTable.shortForm)),
+        var frameHint = BLEFrameHint.hint(keys: Set(uuids + data.keys), serviceData: data, solicited: Set(fields.solicitedServiceUUIDs.map(BLEServiceNameTable.shortForm)),
                                        companyID: companyID, manufacturerPayload: Array(fields.manufacturerPayload ?? Data()),
                                        memberOwner: { self.members.name(forUUID: $0) })
+        if let product = sensor?.product {
+            frameHint = BLEFrameHint(label: product, kind: .smartHome, reason: "Sends a \(sensor?.format ?? "") frame for this product")
+        } else if frameHint == nil, let sensor {
+            frameHint = BLEFrameHint(label: "\(sensor.format) device", kind: .smartHome, reason: "Sends a \(sensor.format) frame")
+        } else if frameHint?.label ?? "Google device" == "Google device", fastPair != nil, fastPair?.modelID == nil {
+            // Google owns the service ID, not the device, so a known maker names it better.
+            let isMakerKnown = companyID.map { companies.name(for: $0) != nil && !BLEFrameHint.chipVendorCompanyIDs.contains($0) } ?? false
+            frameHint = isMakerKnown ? nil : BLEFrameHint(label: "Fast Pair device", kind: .unknown, reason: "Sends a Google Fast Pair frame while not in pairing mode")
+        }
         var (kind, reason) = Self.classify(serviceUUIDs: uuids + data.keys.sorted(), matter: matter, eddystone: eddystone,
                                            continuity: continuity, homeKit: homeKit)
         if kind == .findMy, let status = continuity.first(where: { $0.type == .findMy })?.payload.first {
@@ -72,7 +91,8 @@ public struct BLEAdvertisementParser: Sendable {
             companyID: companyID, companyName: companyID.flatMap { companies.name(for: $0) },
             serviceUUIDs: uuids, serviceNames: names, matter: matter, eddystone: eddystone, fastPair: fastPair,
             swiftPair: swiftPair, continuity: continuity, continuityModelHint: hint, homeKit: homeKit,
-            kind: kind, kindReason: reason, cdp: cdp, hint: frameHint)
+            kind: kind, kindReason: reason, cdp: cdp, hint: frameHint, sensor: sensor, earbudBattery: battery,
+            stableAddress: sensor?.hardwareAddress ?? homeKit?.deviceID)
     }
 
     /// First hit wins; `.unknown` carries no reason. Only evidence that names one product category sets a kind.

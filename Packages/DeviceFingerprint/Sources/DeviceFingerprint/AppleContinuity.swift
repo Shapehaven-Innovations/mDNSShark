@@ -47,7 +47,8 @@ public enum AppleContinuity {
         var i = 0
         while i + 2 <= b.count {
             let type = b[i]
-            let length = Int(b[i + 1])
+            // HomeKit packs a subtype into the top three bits; its record has at least 13 bytes and comes last.
+            let length = type == AppleContinuityType.homeKit.rawValue ? min(max(Int(b[i + 1] & 0x1F), 13), b.count - i - 2) : Int(b[i + 1])
             guard i + 2 + length <= b.count else { break }
             result.append(AppleContinuityMessage(rawType: type, type: AppleContinuityType(rawValue: type), payload: Data(b[(i + 2)..<(i + 2 + length)])))
             i += 2 + length
