@@ -30,7 +30,9 @@ final class DeviceStream {
 
     enum Outcome {
         case handled
-        /// The device ended an open connection; the caller closes the session.
+        /// The device sends nothing more. Its last bytes may still wait for `takeInbound`, so the caller closes the session after those.
+        case deviceFinished
+        /// The device dropped an open connection; the caller closes the session.
         case deviceClosed
         /// A SYN for another connection on the same ports; this stream is over.
         case replaced
@@ -56,6 +58,7 @@ final class DeviceStream {
     private var upstream = UpstreamSendGate()
     private var teardownAcks = TeardownAckGate()
     private var inbound = Data()
+    private var deviceFinished = false
     private var roomHandler: (() -> Void)?
     private var lost = false
     private var timer: DispatchSourceTimer?
@@ -87,6 +90,12 @@ final class DeviceStream {
     func receive(_ segment: Segment) -> Outcome {
         locked {
             if segment.isRST {
+                if state == .open, deviceFinished {
+                    // An app that closes with a reply unread resets after its FIN. It takes nothing more, but what it sent still counts.
+                    window = nil
+                    lock.broadcast()
+                    return .handled
+                }
                 defer { end() }
                 return state == .open ? .deviceClosed : .handled
             }
@@ -127,6 +136,9 @@ final class DeviceStream {
             return inbound
         }
     }
+
+    /// True once the device's FIN came and every byte before it was taken.
+    var isInboundFinished: Bool { locked { deviceFinished && inbound.isEmpty } }
 
     func finishedInbound(_ count: Int) {
         locked {
@@ -201,7 +213,7 @@ final class DeviceStream {
 
     private func waitForInbound(_ count: Int, timeout: TimeInterval) {
         let limit = Date().addingTimeInterval(timeout)
-        while state == .open, inbound.count < count, lock.wait(until: limit) {}
+        while state == .open, !deviceFinished, inbound.count < count, lock.wait(until: limit) {}
     }
 
     private func takeAck(_ segment: Segment) {
@@ -217,7 +229,7 @@ final class DeviceStream {
         if count > 0 {
             // Anything but the next byte is a retransmit or follows a gap, and bytes beyond the limit are refused.
             // Neither is taken; the ACK tells the device where to continue.
-            if segment.seq == clientSeq, upstream.accepts(count) {
+            if segment.seq == clientSeq, !deviceFinished, upstream.accepts(count) {
                 clientSeq &+= UInt32(count)
                 upstream.began(count)
                 inbound.append(segment.payload)
@@ -227,13 +239,15 @@ final class DeviceStream {
         }
         guard segment.isFIN else { return .handled }
         // A FIN after a gap waits: acknowledging it would drop the missing bytes for good.
-        guard segment.seq &+ UInt32(count) == clientSeq else {
+        guard segment.seq &+ UInt32(count) == clientSeq, !deviceFinished else {
             if count == 0 { write(flags: 0x10) }
             return .handled
         }
         clientSeq &+= 1
+        deviceFinished = true
         write(flags: 0x10)
-        return .deviceClosed
+        lock.broadcast()
+        return .deviceFinished
     }
 
     /// The device's last data and its FIN are acknowledged so it stops resending them, but nobody reads them.
