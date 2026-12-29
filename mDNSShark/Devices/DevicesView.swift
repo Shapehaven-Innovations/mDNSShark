@@ -20,7 +20,7 @@ struct DevicesView: View {
     @State private var path = NavigationPath()
     @State private var editingDevice: DiscoveredDevice?
     @State private var export = ExportState()
-    @State private var isEditingRequest = false
+    @State private var openRequest: RequestOpening?
     /// Read here so changing the Settings choice re-sorts the list at once.
     @AppStorage(LANViewOrder.storageKey) private var lanOrderRaw = LANViewOrder.default.rawValue
 
@@ -55,7 +55,7 @@ struct DevicesView: View {
         .exports(kind: DeviceListExport.fileKind, state: $export)
         .onLinkArrival {
             editingDevice = nil
-            isEditingRequest = false
+            openRequest = nil
             // Two screens deep (history, then a device), the screens' own dismissals close only one.
             path = NavigationPath()
         }
@@ -121,7 +121,7 @@ struct DevicesView: View {
                     .disabled(scanVM.devices.isEmpty)
                     .accessibilityHint(scanVM.devices.isEmpty ? "Scan first" : "")
             } else if filter == .requests {
-                Button { isEditingRequest = true } label: { Image(systemName: "plus.circle.fill").font(.title3).tapTarget() }
+                Button { openRequest = .new } label: { Image(systemName: "plus.circle.fill").font(.title3).tapTarget() }
                     .buttonStyle(.borderless)
                     .accessibilityLabel("New request")
             }
@@ -208,13 +208,13 @@ struct DevicesView: View {
         List {
             Section { filterPicker }
             TabBanners(tab: .devices)
-            RequestsHomeSections { isEditingRequest = true }
+            RequestsHomeSections { openRequest = $0 }
         }
         .listStyle(.insetGrouped)
         .contentMargins(.top, 8, for: .scrollContent)
         .listSectionSpacing(.compact)
-        .sheet(isPresented: $isEditingRequest) {
-            RequestEditorView(model: RequestEditorModel(store: requestStore, capture: captureManager,
+        .sheet(item: $openRequest) { opening in
+            RequestEditorView(model: RequestEditorModel(store: requestStore, opening: opening, capture: captureManager,
                                                         blockedAddresses: { [scanVM] in scanVM.paymentTerminalHosts }))
         }
     }

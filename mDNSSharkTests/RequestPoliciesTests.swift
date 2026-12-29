@@ -146,7 +146,7 @@ struct RequestPoliciesTests {
     @Test func modelsSurviveJSON() throws {
         let request = draft("POST", headers: [header("A")], body: "b")
         let response = ResponseRecord(status: 200, headers: [], body: Data([0xFF, 0]), bodyLength: 2, bodyTruncated: false, asSentHeaders: [], timing: ResponseTiming(total: 1), finishedAt: Date())
-        let entry = HistoryEntry(id: UUID(), sentAt: Date(), request: request, response: response, error: nil, captureStopped: true)
+        let entry = HistoryEntry(id: UUID(), sentAt: Date(), request: request, withheld: ["Cookie"], response: response, error: nil, captureStopped: true)
         #expect(try JSONDecoder().decode(HistoryEntry.self, from: JSONEncoder().encode(entry)) == entry)
         for origin in [RequestOrigin.manual, .device(ip: "192.168.1.1", port: 80), .capture(exchangeID: UUID()), .curl, .redirect(from: UUID())] {
             #expect(try JSONDecoder().decode(RequestOrigin.self, from: JSONEncoder().encode(origin)) == origin)

@@ -15,6 +15,9 @@ struct ResponseSections: View {
 
     var body: some View {
         Section {
+            if let sentAt = result.sentAt {
+                DetailRow(label: "Sent", value: sentAt.formatted(date: .abbreviated, time: .standard))
+            }
             // Only when the reply is not to the request as written above, for example after a redirect.
             if !result.withheld.isEmpty || result.request.url != model.url || result.request.method != model.method { answered }
             if let response { status(response) }
@@ -26,7 +29,10 @@ struct ResponseSections: View {
                 if let hash = response.serverCertificateSHA256 {
                     DisclosureGroup("Certificate") {
                         DetailRow(label: "SHA-256", value: hash, literal: true)
-                        if model.isTrustedByUser { DetailRow(label: "Trust", value: "Approved by you") }
+                        if model.isTrustedByUser {
+                            DetailRow(label: "Trust", value: "Approved by you")
+                            Button("Remove approval", role: .destructive) { model.removeApproval() }
+                        }
                     }
                 }
             }
