@@ -12,6 +12,7 @@ struct DeviceDetailView: View {
     private let snapshot: DiscoveredDevice
     @State private var editing = false
     @State private var confirmingForget = false
+    @State private var openRequest: RequestOpening?
 
     /// Set for a saved device that is not in the scan: the screen then shows only its saved record.
     private let savedRecordID: UUID?
@@ -348,7 +349,20 @@ struct DeviceDetailView: View {
                 if summary.isEmpty {
                     Text("No open or advertised ports.").font(.caption).foregroundColor(.secondary)
                 }
-                ForEach(summary.rows) { portLine($0) }
+                ForEach(summary.rows) { row in
+                    if let draft = DevicePortRequest.draft(for: row, device: device) {
+                        AdaptiveRow(spacing: 8) {
+                            // The button takes the place of "Open Port", which it implies; stacked there is room for both.
+                            portLine(row, showsState: dynamicTypeSize.isAccessibilitySize)
+                            Button("Send request") { openRequest = .prepared(draft, note: nil) }
+                                .font(.subheadline.weight(.semibold)).buttonStyle(.borderless).fixedSize(horizontal: false, vertical: true)
+                                .frame(minHeight: 44)
+                                .accessibilityLabel("Send request to open port \(String(row.port ?? 0))")
+                        }
+                    } else {
+                        portLine(row)
+                    }
+                }
                 ForEach(summary.notes, id: \.self) { Text($0).font(.subheadline) }
                 if !device.bonjourServices.isEmpty {
                     DisclosureGroup {
@@ -359,10 +373,11 @@ struct DeviceDetailView: View {
                 }
             }
         }
+        .requestEditor($openRequest)
     }
 
     /// One port line: three columns, stacked at accessibility text sizes where columns would break words apart.
-    private func portLine(_ row: PortsAndServices.Row) -> some View {
+    private func portLine(_ row: PortsAndServices.Row, showsState: Bool = true) -> some View {
         let stacked = dynamicTypeSize.isAccessibilitySize
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
                              : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
@@ -376,7 +391,7 @@ struct DeviceDetailView: View {
                 Text(verbatim: row.serviceTypes.joined(separator: ", ")).font(.subheadline)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if !stacked || !row.stateText.isEmpty {
+            if showsState, !stacked || !row.stateText.isEmpty {
                 Text(row.stateText).font(.caption).foregroundColor(.secondary)
                     .multilineTextAlignment(stacked ? .leading : .trailing)
             }

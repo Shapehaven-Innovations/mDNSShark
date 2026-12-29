@@ -9,13 +9,36 @@ enum RequestOpening: Identifiable {
     case saved(RequestDraft)
     /// Also shows the stored reply.
     case history(HistoryEntry)
+    /// Filled in by the app, from a device or a capture; `note` says what could not be taken over.
+    case prepared(RequestDraft, note: String?)
 
     var id: UUID {
         switch self {
         case .new: return RequestEditorModel.blank.id
-        case .draft(let request), .saved(let request): return request.id
+        case .draft(let request), .saved(let request), .prepared(let request, _): return request.id
         case .history(let entry): return entry.id
         }
+    }
+}
+
+extension View {
+    /// Opens the request editor above this view.
+    func requestEditor(_ opening: Binding<RequestOpening?>) -> some View { modifier(RequestEditorPresenter(opening: opening)) }
+}
+
+private struct RequestEditorPresenter: ViewModifier {
+    @EnvironmentObject private var store: RequestStore
+    @EnvironmentObject private var capture: PacketCaptureManager
+    @EnvironmentObject private var scanVM: NetworkScanViewModel
+    @Binding var opening: RequestOpening?
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $opening) { opening in
+                RequestEditorView(model: RequestEditorModel(store: store, opening: opening, capture: capture,
+                                                            blockedAddresses: { [scanVM] in scanVM.paymentTerminalHosts }))
+            }
+            .onLinkArrival { opening = nil }
     }
 }
 
