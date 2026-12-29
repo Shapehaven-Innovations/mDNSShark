@@ -218,7 +218,7 @@ enum CurlCommand {
             var url = addresses[place]
             ignored += addresses.indices.filter { $0 != place }.map { addresses[$0] }
             if !Self.hasScheme(url) { url = "http://" + url }
-            if !isGlobOff, url.range(of: #"\{[^}]*,[^}]*\}|\[[^\]:]+-[^\]:]+\]"#, options: .regularExpression) != nil {
+            if !isGlobOff, CurlCommand.hasPattern(url) {
                 ignored.append("the pattern in the address (curl sends one request for each match)")
             }
             var body: String? = data.isEmpty ? nil : data.joined(separator: separator)
@@ -243,6 +243,16 @@ enum CurlCommand {
         }
     }
 
+    /// Whether curl would read "{a,b}" or "[1-3]" in it. Finds closed groups first, because one expression for all of it can take minutes.
+    private static func hasPattern(_ url: String) -> Bool {
+        var rest = url[...]
+        while let group = rest.range(of: #"\{[^{}]*\}|\[[^\[\]:]+\]"#, options: .regularExpression) {
+            if rest[group].contains(rest[group].first == "{" ? "," : "-") { return true }
+            rest = rest[group.upperBound...]
+        }
+        return false
+    }
+
     private static func encoded(_ text: String) -> String {
         text.utf8.map { byte in
             let isPlain = (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte) || "-._~".utf8.contains(byte)
@@ -258,7 +268,7 @@ enum CurlCommand {
         let units = Array(text.replacingOccurrences(of: "\r\n", with: "\n").utf16)
         guard units.count <= maxLength else { return nil }
         var words: [String] = [], variables: [String] = [], word: [UInt16]?
-        var index = 0, isFileName = false
+        var index = 0, isFileName = false, isQuoted = false
         func at(_ position: Int) -> Character? {
             position < units.count ? Unicode.Scalar(units[position]).map(Character.init) ?? "\u{FFFD}" : nil
         }
@@ -271,6 +281,7 @@ enum CurlCommand {
                 if isFileName { isFileName = false } else { words.append(String(decoding: done, as: UTF16.self)) }
             }
             word = nil
+            isQuoted = false
         }
         func noteVariable(at start: Int) {
             guard let next = at(start + 1) else { return }
@@ -288,6 +299,7 @@ enum CurlCommand {
         }
         scan: while let character = at(index) {
             index += 1
+            if "'\"\\".contains(character) { isQuoted = true }
             switch character {
             case "'":
                 guard let end = units[index...].firstIndex(of: 39) else { return nil }
@@ -309,6 +321,7 @@ enum CurlCommand {
                 }
             case "$" where at(index) == "'":
                 guard let (value, end) = ansiQuoted(units, from: index + 1) else { return nil }
+                isQuoted = true
                 add(value)
                 index = end
             case "\\":
@@ -322,7 +335,7 @@ enum CurlCommand {
                 if !words.isEmpty, at(index) != "-" { break scan }
             case ">", "<":
                 // "2>file" and "&>file": the number or sign before it is not a word, and the file name after it is not one either.
-                if word?.allSatisfy({ (48...57).contains($0) }) == true { word = nil }
+                if !isQuoted, word?.allSatisfy({ (48...57).contains($0) }) == true { word = nil }
                 endWord()
                 while let next = at(index), "<>&".contains(next) { index += 1 }
                 isFileName = true

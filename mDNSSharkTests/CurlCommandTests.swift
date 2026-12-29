@@ -120,7 +120,24 @@ struct CurlCommandTests {
         }
     }
 
+    @Test func aQuotedWordBeforeARedirectionStays() throws {
+        let draft = try parse("curl https://h/ -d ''>out.txt -H 'A: 1' -H 'Content-Type: a/b'").draft
+        #expect(rows(draft) == ["A: 1", "Content-Type: a/b"])
+        #expect(try parse(#"curl https://h/ -d "5">x"#).draft.body == "5")
+        #expect(try parse(#"curl https://h/ -d \2>x"#).draft.body == "2")
+        #expect(try parse("curl https://h/ -d $'5'>x").draft.body == "5")
+    }
+
+    @Test(.timeLimit(.minutes(1))) func openPatternsDoNotHang() throws {
+        for (open, inside) in [("{", ","), ("[", "-")] {
+            let url = "https://h/" + String(repeating: open, count: 20_000) + String(repeating: inside, count: 20_000)
+            #expect(try parse("curl '\(url)'").draft.url == url)
+        }
+    }
+
     @Test func addressPatternsAreNamed() throws {
+        #expect(try parse("curl 'https://h/f[name]=x{a}/[a-z]'").note != nil)
+        #expect(try parse("curl 'https://h/f[name]=x{a}'").note == nil)
         #expect(try parse("curl 'https://h/[1-2]'").note != nil)
         #expect(try parse("curl 'https://h/{a,b}'").note != nil)
         #expect(try parse("curl -g 'https://h/{a,b}'").note == nil)
