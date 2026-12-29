@@ -276,7 +276,7 @@ final class NetworkScanViewModel: ObservableObject {
     /// Among the last two, an address already probed this scan stays the choice. An on-subnet address found later is probed as well,
     /// because only that one gives a MAC. Loopback and self-assigned addresses lead nowhere, so a device with nothing else gets none.
     private func probeAddress(ordered: [String], onSubnetIP: String?) -> String? {
-        // A Wi-Fi network can hand out public addresses, which are never probed.
+        // A Wi-Fi network can hand out public addresses, which get no probe set.
         if let onSubnetIP, SSDPDescriptionFetcher.isLANLocalAddress(onSubnetIP) { return onSubnetIP }
         let local = ordered.filter { SSDPDescriptionFetcher.isLANLocalAddress($0) }
         let routed = local.filter { LocalInterfaces.ipv4Value($0) != nil && !$0.hasPrefix("169.254.") && !$0.hasPrefix("127.") }
