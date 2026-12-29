@@ -78,7 +78,7 @@ struct FindingDetailView: View {
                     NavigationLink { DeviceDetailView(device: device) } label: { Label("Open device", systemImage: device.shownIcon) }
                 }
             } footer: {
-                if key != nil { Text(acceptNote) }
+                if key != nil, live != nil { Text(acceptNote) }
             }
         }
     }
@@ -97,7 +97,7 @@ struct FindingDetailView: View {
         let port = finding.port
         Section("What was seen") {
             if let device { SeenRow(label: "Address", value: device.ipAddress) }
-            if let port { SeenRow(label: "Open port", value: "\(port)/tcp") }
+            if let port { SeenRow(label: live == nil ? "Port open earlier" : "Open port", value: "\(port)/tcp") }
             if let device, let port {
                 let facts = device.facts.filter { $0.port == port }
                 ForEach(facts, id: \.self) { SeenRow(label: $0.label, value: $0.value) }
@@ -143,7 +143,7 @@ struct RecheckButton: View {
         }
         .disabled(!scanVM.canRecheck(device))
         if scanVM.silentRechecks.contains(device.id) {
-            Text("It did not answer. What is shown is from the earlier check.").foregroundStyle(.secondary)
+            Text("No port answered. What is shown is from the earlier check.").foregroundStyle(.secondary)
         }
     }
 }
