@@ -54,7 +54,8 @@ private struct LiteralTextView: UIViewRepresentable {
         view.accessibilityLabel = label
         let size = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: view.traitCollection).pointSize
         if view.font?.pointSize != size { view.font = .monospacedSystemFont(ofSize: size, weight: .regular) }
-        view.textColor = color
+        // Setting it restyles the whole text, so not on every key press.
+        if view.textColor != color { view.textColor = color }
         // Unfinished input of a keyboard that composes characters must not be replaced.
         if view.text != text, view.markedTextRange == nil { view.text = text }
     }

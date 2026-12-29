@@ -86,12 +86,16 @@ struct RequestEditorModelTests {
         #expect(model.headers.count == 2)
     }
 
-    @Test func theFirstPostToAHostAsks() async {
+    @Test func theFirstPostToAHostAsks() async throws {
         let model = model(RequestDraft(method: "POST", url: "https://h/"))
         await send(model)
-        #expect(model.confirming == .init(method: "POST", host: "h"))
+        #expect(model.confirming?.method == "POST")
+        #expect(model.confirming?.host == "h")
         #expect(sender.requests.isEmpty)
-        model.confirmSend()
+        let shown = try #require(model.confirming)
+        // The alert can clear this before its button runs.
+        model.confirming = nil
+        model.confirmSend(shown)
         await model.task?.value
         await send(model)
         #expect(model.confirming == nil)
@@ -150,6 +154,8 @@ struct RequestEditorModelTests {
         await model.task?.value
         #expect(sender.requests.map { $0.url?.path } == ["/a", "/a"])
         #expect(sender.trusted == [nil, first])
+        // What the user typed in the meantime stays.
+        #expect(model.url == "https://192.168.1.20/b")
         // The device then shows another certificate.
         #expect(model.untrustedCertificate?.approvedBefore == first)
     }
@@ -173,9 +179,43 @@ struct RequestEditorModelTests {
         await model.task?.value
         #expect(sender.requests.last?.url?.absoluteString == "https://other/b?y=2")
         #expect(sender.requests.last?.allHTTPHeaderFields == ["Accept": "*/*"])
-        #expect(model.withheldHeaders == ["Authorization"])
-        #expect(model.queryRows.map(\.name) == ["y"])
+        #expect(model.result?.withheld == ["Authorization"])
         #expect(model.redirect == nil)
+        #expect(model.url == "https://h/a?x=1")
+        #expect(model.headers == headers)
+    }
+
+    @Test func aRefusedRedirectKeepsTheRequestAndTheReply() async {
+        let model = model(RequestDraft(method: "GET", url: "https://h/"))
+        sender.outcomes = [RequestSender.Outcome(response: Self.response(302, headers: [HeaderField(name: "Location", value: "http://example.com/")]))]
+        await send(model)
+        model.followRedirect()
+        await model.task?.value
+        #expect(model.problem?.text.hasPrefix("Redirect not followed. Plain HTTP") == true)
+        #expect(sender.requests.count == 1)
+        #expect(model.url == "https://h/")
+        #expect(model.redirect != nil)
+    }
+
+    @Test func aReplyThatArrivesAfterClearIsDropped() async {
+        let model = model(RequestDraft(method: "GET", url: "https://h/"))
+        sender.outcomes = [RequestSender.Outcome(response: Self.response(200), error: .cancelled)]
+        sender.onSend = { model.clear() }
+        await send(model)
+        #expect(model.result == nil)
+        #expect(model.isBlank)
+        #expect(model.phase == .idle)
+    }
+
+    @Test func turnedOffParametersSurviveClosing() {
+        let first = model(RequestDraft(method: "GET", url: "https://h/?token=abc&b=2"))
+        first.queryRows[0].enabled = false
+        first.keepDraft()
+        let second = model()
+        #expect(second.url == "https://h/?b=2")
+        #expect(second.queryRows.map(\.name) == ["b", "token"])
+        second.queryRows[1].enabled = true
+        #expect(second.url == "https://h/?b=2&token=abc")
     }
 
     @Test func stoppingShowsNothing() async {
@@ -248,6 +288,8 @@ struct RequestEditorModelTests {
         }
         """)
         #expect(JSONLayout.indented(Data("{oops".utf8)) == nil)
+        let deep = String(repeating: "[", count: 400) + Array(repeating: "1", count: 20_000).joined(separator: ",") + String(repeating: "]", count: 400)
+        #expect(JSONLayout.indented(Data(deep.utf8)) == nil)
     }
 
     @Test func bodyNotesSayWhatIsMissing() {

@@ -15,6 +15,8 @@ struct ResponseSections: View {
 
     var body: some View {
         Section {
+            // Only when the reply is not to the request above, for example after a redirect.
+            if result.request.url != model.url || result.request.method != model.method { answered }
             if let response { status(response) }
             if let error = result.outcome.error { failure(error) }
             if let redirect = model.redirect { follow(redirect) }
@@ -35,6 +37,17 @@ struct ResponseSections: View {
         }
         .id(id)
         if let body = result.body { bodySection(body) }
+    }
+
+    private var answered: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(verbatim: "\(result.request.method) " + result.request.url.wrappingAsAddress(longerThan: dynamicTypeSize.isAccessibilitySize ? 8 : 24))
+                .font(.system(.footnote, design: .monospaced))
+                .accessibilityLabel(Text(verbatim: "Reply to \(result.request.method) \(result.request.url)"))
+            if !result.withheld.isEmpty {
+                Text(verbatim: "Not sent to the new host: " + result.withheld.joined(separator: ", ")).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
     }
 
     // MARK: Status

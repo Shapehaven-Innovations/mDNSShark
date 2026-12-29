@@ -28,10 +28,10 @@ struct RequestEditorView: View {
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: model.phase) { _, phase in
-                    if phase == .idle { announceResult() }
                     guard phase != .idle || model.result != nil, model.problem == nil else { return }
                     withAnimation { proxy.scrollTo(Self.responseID, anchor: .top) }
                 }
+                .onChange(of: model.result?.id) { announceResult() }
                 .onChange(of: model.problem) { _, problem in
                     guard let problem else { return }
                     AccessibilityNotification.Announcement(problem.text).post()
@@ -43,8 +43,8 @@ struct RequestEditorView: View {
             .toolbar { toolbar }
         }
         .alert("Send request?", isPresented: Binding(get: { model.confirming != nil }, set: { if !$0 { model.confirming = nil } }),
-               presenting: model.confirming) { _ in
-            Button("Send") { model.confirmSend() }
+               presenting: model.confirming) { confirmation in
+            Button("Send") { model.confirmSend(confirmation) }
             Button("Cancel", role: .cancel) {}
         } message: { Text(verbatim: $0.text) }
         .alert("Method", isPresented: $isNamingMethod) {
@@ -114,20 +114,28 @@ struct RequestEditorView: View {
             }
             if let problem = model.problem, problem.headerID == nil { ProblemText(text: problem.text) }
         } footer: {
-            VStack(alignment: .leading, spacing: 6) {
-                if model.isCaptureRunning { Text("A capture is running. It stops before the request is sent, so the request does not go through it.") }
-                if !model.withheldHeaders.isEmpty { Text(verbatim: "Not sent to the new host: " + model.withheldHeaders.joined(separator: ", ")) }
-            }
+            if model.isCaptureRunning { Text("A capture is running. It stops before the request is sent, so the request does not go through it.") }
         }
         .id("request")
     }
 
+    /// Finds the row by id, because a text field can still report a change after its row is deleted.
+    private func field<Row: Identifiable, Value>(_ rows: ReferenceWritableKeyPath<RequestEditorModel, [Row]>, _ row: Row,
+                                                 _ part: WritableKeyPath<Row, Value>) -> Binding<Value> {
+        Binding {
+            (model[keyPath: rows].first { $0.id == row.id } ?? row)[keyPath: part]
+        } set: { value in
+            guard let index = model[keyPath: rows].firstIndex(where: { $0.id == row.id }) else { return }
+            model[keyPath: rows][index][keyPath: part] = value
+        }
+    }
+
     private var querySection: some View {
         Section("Query") {
-            ForEach($model.queryRows) { $row in
-                FieldRow(kind: "Parameter", name: $row.name, value: $row.value, enabled: $row.enabled) {
-                    let id = row.id
-                    model.queryRows.removeAll { $0.id == id }
+            ForEach(model.queryRows) { row in
+                FieldRow(kind: "Parameter", name: field(\.queryRows, row, \.name), value: field(\.queryRows, row, \.value),
+                         enabled: field(\.queryRows, row, \.enabled)) {
+                    model.queryRows.removeAll { $0.id == row.id }
                 }
             }
             AddRowButton(title: "Add parameter") { model.queryRows.append(QueryRow(name: "", value: "")) }
@@ -137,11 +145,11 @@ struct RequestEditorView: View {
     private var headerSection: some View {
         let tags = HeaderPolicy.tags(for: model.headers)
         return Section("Headers") {
-            ForEach($model.headers) { $header in
-                FieldRow(kind: "Header", name: $header.name, value: $header.value, enabled: $header.enabled, note: Self.note(tags[header.id]),
+            ForEach(model.headers) { header in
+                FieldRow(kind: "Header", name: field(\.headers, header, \.name), value: field(\.headers, header, \.value),
+                         enabled: field(\.headers, header, \.enabled), note: Self.note(tags[header.id]),
                          problem: model.problem?.headerID == header.id ? model.problem?.text : nil) {
-                    let id = header.id
-                    model.headers.removeAll { $0.id == id }
+                    model.headers.removeAll { $0.id == header.id }
                 }
                 .id(header.id)
             }

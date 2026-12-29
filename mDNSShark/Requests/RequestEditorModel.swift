@@ -21,6 +21,8 @@ final class RequestEditorModel: ObservableObject {
 
     /// Why the request was not sent, and the header row to blame if there is one.
     struct Problem: Equatable {
+        /// New for each attempt, so the same problem is shown and announced again.
+        let id = UUID()
         var text: String
         var headerID: UUID?
     }
@@ -28,12 +30,17 @@ final class RequestEditorModel: ObservableObject {
     struct Confirmation: Equatable {
         let method: String
         let host: String
+        fileprivate let draft: RequestDraft
+        fileprivate let withheld: [String]
         var text: String { "\(method) to \(host) can change data on that device. Send?" }
     }
 
-    struct Result {
-        /// As sent, because the user can edit the draft while the reply is on screen.
+    struct Result: Identifiable {
+        let id = UUID()
+        /// As sent. The draft can differ: the user edits it, and a followed redirect goes elsewhere.
         let request: RequestDraft
+        /// Header names a followed redirect left behind.
+        let withheld: [String]
         let outcome: RequestSender.Outcome
         let captureStopped: Bool
         let body: ResponseBody?
@@ -51,14 +58,14 @@ final class RequestEditorModel: ObservableObject {
     @Published private(set) var problem: Problem?
     @Published var confirming: Confirmation?
     @Published private(set) var isCaptureRunning = false
-    /// Header names that a followed redirect left behind.
-    @Published private(set) var withheldHeaders: [String] = []
 
     private let store: RequestStore
     private let capture: CaptureControl
     private let blockedAddresses: () -> Set<String>
     private let sender: Send
     private(set) var task: Task<Void, Never>?
+    /// Changes when the request is cleared, so a reply that still arrives is dropped.
+    private var generation = 0
 
     static let blank = RequestDraft(method: "GET", url: "https://")
 
@@ -67,6 +74,7 @@ final class RequestEditorModel: ObservableObject {
         let draft = store.draft ?? Self.blank
         self.draft = draft
         queryRows = QueryEditor.items(from: draft.url)
+            + (draft.turnedOffQuery ?? []).map { QueryRow(name: $0.name, value: $0.value, enabled: false) }
         self.store = store
         self.capture = capture
         self.blockedAddresses = blockedAddresses
@@ -116,24 +124,26 @@ final class RequestEditorModel: ObservableObject {
 
     var isBlank: Bool {
         draft.method == Self.blank.method && draft.url == Self.blank.url && draft.headers.isEmpty && draft.body == nil
+            && queryRows.allSatisfy { $0.name.isEmpty && $0.value.isEmpty }
     }
 
     func clear() {
         cancel()
-        replaceDraft(RequestDraft(method: Self.blank.method, url: Self.blank.url))
+        generation += 1
+        draft = RequestDraft(method: Self.blank.method, url: Self.blank.url)
+        queryRows = []
         result = nil
-    }
-
-    private func replaceDraft(_ new: RequestDraft) {
-        draft = new
-        withheldHeaders = []
-        queryRows = QueryEditor.items(from: new.url)
     }
 
     /// Keeps the request for the next time the screen opens.
     func keepDraft() {
         if isBlank { return store.setDraft(nil) }
         var kept = draft
+        let turnedOff = queryRows.filter { !$0.enabled }.map { HeaderField(name: $0.name, value: $0.value, enabled: false) }
+        // The ids are new each time, so an unchanged list keeps the stored one.
+        let stored = store.draft?.turnedOffQuery ?? []
+        let isSame = turnedOff.map { [$0.name, $0.value] } == stored.map { [$0.name, $0.value] }
+        kept.turnedOffQuery = turnedOff.isEmpty ? nil : isSame ? stored : turnedOff
         if let stored = store.draft {
             kept.updatedAt = stored.updatedAt
             if kept == stored { return }
@@ -146,7 +156,10 @@ final class RequestEditorModel: ObservableObject {
 
     func refreshCapture() async { isCaptureRunning = await capture.isTunnelActive() }
 
-    func send() {
+    func send() { send(draft) }
+
+    /// Also sends a followed redirect and a request repeated after an approval; neither changes what the user wrote.
+    private func send(_ draft: RequestDraft, withheld: [String] = [], isRedirect: Bool = false) {
         guard phase == .idle else { return }
         problem = nil
         // An added row that was never filled in is not a mistake.
@@ -156,29 +169,30 @@ final class RequestEditorModel: ObservableObject {
             let request = try QueryEditor.buildRequest(sent, blockedAddresses: blockedAddresses())
             guard let method = request.httpMethod, let host = request.url.flatMap(RequestTargetPolicy.target(url:))?.host else { return }
             if store.confirmation.needsConfirmation(method: method, host: host) {
-                confirming = Confirmation(method: method, host: host)
+                confirming = Confirmation(method: method, host: host, draft: sent, withheld: withheld)
                 return
             }
             phase = .sending
-            task = Task { await run(request, draft: sent) }
+            task = Task { await run(request, draft: sent, withheld: withheld) }
         } catch let error as QueryEditor.BuildError {
-            problem = Self.problem(for: error)
+            problem = isRedirect ? Problem(text: "Redirect not followed. " + error.message) : Self.problem(for: error)
         } catch {
             problem = Problem(text: error.localizedDescription)
         }
     }
 
-    func confirmSend() {
-        guard let confirming else { return }
-        store.confirmation.confirmed(host: confirming.host)
-        self.confirming = nil
-        send()
+    /// Takes the confirmation shown, because the alert may already have cleared `confirming`.
+    func confirmSend(_ confirmation: Confirmation) {
+        store.confirmation.confirmed(host: confirmation.host)
+        confirming = nil
+        send(confirmation.draft, withheld: confirmation.withheld)
     }
 
     func cancel() { task?.cancel() }
 
-    private func run(_ request: URLRequest, draft: RequestDraft) async {
+    private func run(_ request: URLRequest, draft: RequestDraft, withheld: [String]) async {
         defer { phase = .idle }
+        let started = generation
         let wasAnnounced = isCaptureRunning
         await refreshCapture()
         let mustStop = isCaptureRunning
@@ -205,7 +219,8 @@ final class RequestEditorModel: ObservableObject {
         if outcome.error == .cancelled, outcome.response == nil { return }
         let response = outcome.response
         let body = await Task.detached(priority: .userInitiated) { response.map { ResponseBody($0) } }.value
-        result = Result(request: draft, outcome: outcome, captureStopped: mustStop, body: body)
+        guard started == generation else { return }
+        result = Result(request: draft, withheld: withheld, outcome: outcome, captureStopped: mustStop, body: body)
     }
 
     private static func problem(for error: QueryEditor.BuildError) -> Problem {
@@ -252,8 +267,7 @@ final class RequestEditorModel: ObservableObject {
     func approveAndResend() {
         guard phase == .idle, let result, let certificate = untrustedCertificate, certificate.canApprove, let hash = certificate.sha256,
               store.trust.approve(host: certificate.host, port: certificate.port, sha256: hash) else { return }
-        if draft != result.request { replaceDraft(result.request) }
-        send()
+        send(result.request, withheld: result.withheld)
     }
 
     var redirect: (draft: RequestDraft, dropped: [String])? {
@@ -264,9 +278,8 @@ final class RequestEditorModel: ObservableObject {
 
     func followRedirect() {
         guard phase == .idle, let redirect else { return }
-        replaceDraft(redirect.draft)
-        withheldHeaders = redirect.dropped
-        send()
+        // Headers an earlier redirect withheld are still missing after this one.
+        send(redirect.draft, withheld: (result?.withheld ?? []) + redirect.dropped, isRedirect: true)
     }
 }
 

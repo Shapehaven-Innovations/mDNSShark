@@ -49,7 +49,10 @@ struct ResponseBody: Equatable, Sendable {
 
 /// Adds line breaks and indents to JSON. Keys keep their order and numbers their digits, which decoding and encoding would change.
 enum JSONLayout {
-    /// Nil when the data is not a JSON object or array.
+    /// Deep nesting can make the indents many times larger than the data.
+    static let outputLimit = 2 << 20
+
+    /// Nil when the data is not JSON, or its layout would pass `outputLimit`.
     static func indented(_ data: Data) -> String? {
         guard (try? JSONSerialization.jsonObject(with: data)) != nil else { return nil }
         let bytes = [UInt8](data)
@@ -61,6 +64,7 @@ enum JSONLayout {
             out.append(contentsOf: repeatElement(0x20, count: depth * 2))
         }
         for (index, byte) in bytes.enumerated() {
+            if out.count > outputLimit { return nil }
             if inString {
                 out.append(byte)
                 if isEscaped { isEscaped = false } else if byte == UInt8(ascii: "\\") { isEscaped = true } else if byte == UInt8(ascii: "\"") { inString = false }
