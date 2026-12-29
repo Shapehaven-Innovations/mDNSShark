@@ -20,16 +20,19 @@ struct QueryRow: Equatable, Identifiable, Sendable {
         (self.name, self.value, self.enabled, typed) = (name, value, enabled, nil)
     }
 
-    fileprivate init(typed pair: Substring) {
+    /// `pair` is one "name=value" as it stands in a URL.
+    init(typed pair: Substring, enabled: Bool = true) {
+        self.enabled = enabled
         let parts = pair.unicodeScalars.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).map { QueryText(raw: String($0)) }
         typed = Typed(name: parts[0], value: parts.count > 1 ? parts[1] : nil)
         name = parts[0].shown
         value = parts.count > 1 ? parts[1].shown : ""
     }
 
-    /// Nil for a row that adds nothing: disabled, or left or made blank by the user.
-    fileprivate var queryText: String? {
-        guard enabled else { return nil }
+    fileprivate var queryText: String? { enabled ? typedText : nil }
+
+    /// The row as it would stand in the URL, also when it is off. Nil when the user left it or made it blank.
+    var typedText: String? {
         guard let typed else { return name.isEmpty && value.isEmpty ? nil : QueryText.encode(name) + "=" + QueryText.encode(value) }
         let isUntouched = name == typed.name.shown && value == (typed.value?.shown ?? "")
         if name.isEmpty, value.isEmpty, !isUntouched { return nil }

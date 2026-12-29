@@ -197,6 +197,20 @@ struct RequestEditorModelTests {
         #expect(model.redirect != nil)
     }
 
+    /// "Send" would repeat the first request, so the text names the button that was used.
+    @Test func anUnannouncedCaptureNamesTheRedirectButton() async {
+        let model = model(RequestDraft(method: "GET", url: "https://h/"))
+        sender.outcomes = [RequestSender.Outcome(response: Self.response(302, headers: [HeaderField(name: "Location", value: "/done")]))]
+        await send(model)
+        capture.isActive = true
+        model.followRedirect()
+        await model.task?.value
+        #expect(model.problem?.text.contains("\"Follow redirect\"") == true)
+        model.followRedirect()
+        await model.task?.value
+        #expect(sender.requests.map { $0.url?.path } == ["/", "/done"])
+    }
+
     @Test func aReplyThatArrivesAfterClearIsDropped() async {
         let model = model(RequestDraft(method: "GET", url: "https://h/"))
         sender.outcomes = [RequestSender.Outcome(response: Self.response(200), error: .cancelled)]
@@ -208,14 +222,14 @@ struct RequestEditorModelTests {
     }
 
     @Test func turnedOffParametersSurviveClosing() {
-        let first = model(RequestDraft(method: "GET", url: "https://h/?token=abc&b=2"))
+        let first = model(RequestDraft(method: "GET", url: "https://h/?token=a+b%2f/&b=2"))
         first.queryRows[0].enabled = false
         first.keepDraft()
         let second = model()
         #expect(second.url == "https://h/?b=2")
         #expect(second.queryRows.map(\.name) == ["b", "token"])
         second.queryRows[1].enabled = true
-        #expect(second.url == "https://h/?b=2&token=abc")
+        #expect(second.url == "https://h/?b=2&token=a+b%2f/")
     }
 
     @Test func stoppingShowsNothing() async {

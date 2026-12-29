@@ -15,8 +15,8 @@ struct ResponseSections: View {
 
     var body: some View {
         Section {
-            // Only when the reply is not to the request above, for example after a redirect.
-            if result.request.url != model.url || result.request.method != model.method { answered }
+            // Only when the reply is not to the request as written above, for example after a redirect.
+            if !result.withheld.isEmpty || result.request.url != model.url || result.request.method != model.method { answered }
             if let response { status(response) }
             if let error = result.outcome.error { failure(error) }
             if let redirect = model.redirect { follow(redirect) }
@@ -116,7 +116,7 @@ struct ResponseSections: View {
         if let summary = certificate.summary { DetailRow(label: "Issued to", value: summary, literal: true) }
         if let hash = certificate.sha256 { DetailRow(label: "SHA-256", value: hash, literal: true) }
         if let before = certificate.approvedBefore { DetailRow(label: "Approved before", value: before, literal: true) }
-        if certificate.canApprove { Button("Trust this certificate and send") { model.approveAndResend() } }
+        if certificate.canApprove { Button(RequestEditorModel.Action.trust.rawValue) { model.approveAndResend() } }
     }
 
     static func explanation(_ certificate: RequestEditorModel.UntrustedCertificate) -> String {
@@ -138,7 +138,7 @@ struct ResponseSections: View {
             if !redirect.dropped.isEmpty {
                 Text(verbatim: "Will not be sent to the new host: " + redirect.dropped.joined(separator: ", ")).font(.footnote).foregroundStyle(.secondary)
             }
-            Button("Follow redirect") { model.followRedirect() }.buttonStyle(.borderless).frame(minHeight: 44)
+            Button(RequestEditorModel.Action.followRedirect.rawValue) { model.followRedirect() }.buttonStyle(.borderless).frame(minHeight: 44)
         }
     }
 

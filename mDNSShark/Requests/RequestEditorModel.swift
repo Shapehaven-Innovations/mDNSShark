@@ -27,11 +27,17 @@ final class RequestEditorModel: ObservableObject {
         var headerID: UUID?
     }
 
+    /// The buttons that send, by their labels.
+    enum Action: String {
+        case send = "Send", followRedirect = "Follow redirect", trust = "Trust this certificate and send"
+    }
+
     struct Confirmation: Equatable {
         let method: String
         let host: String
         fileprivate let draft: RequestDraft
         fileprivate let withheld: [String]
+        fileprivate let action: Action
         var text: String { "\(method) to \(host) can change data on that device. Send?" }
     }
 
@@ -74,7 +80,7 @@ final class RequestEditorModel: ObservableObject {
         let draft = store.draft ?? Self.blank
         self.draft = draft
         queryRows = QueryEditor.items(from: draft.url)
-            + (draft.turnedOffQuery ?? []).map { QueryRow(name: $0.name, value: $0.value, enabled: false) }
+            + (draft.turnedOffQuery ?? []).map { QueryRow(typed: Substring($0), enabled: false) }
         self.store = store
         self.capture = capture
         self.blockedAddresses = blockedAddresses
@@ -139,11 +145,8 @@ final class RequestEditorModel: ObservableObject {
     func keepDraft() {
         if isBlank { return store.setDraft(nil) }
         var kept = draft
-        let turnedOff = queryRows.filter { !$0.enabled }.map { HeaderField(name: $0.name, value: $0.value, enabled: false) }
-        // The ids are new each time, so an unchanged list keeps the stored one.
-        let stored = store.draft?.turnedOffQuery ?? []
-        let isSame = turnedOff.map { [$0.name, $0.value] } == stored.map { [$0.name, $0.value] }
-        kept.turnedOffQuery = turnedOff.isEmpty ? nil : isSame ? stored : turnedOff
+        let turnedOff = queryRows.filter { !$0.enabled }.compactMap(\.typedText)
+        kept.turnedOffQuery = turnedOff.isEmpty ? nil : turnedOff
         if let stored = store.draft {
             kept.updatedAt = stored.updatedAt
             if kept == stored { return }
@@ -159,7 +162,7 @@ final class RequestEditorModel: ObservableObject {
     func send() { send(draft) }
 
     /// Also sends a followed redirect and a request repeated after an approval; neither changes what the user wrote.
-    private func send(_ draft: RequestDraft, withheld: [String] = [], isRedirect: Bool = false) {
+    private func send(_ draft: RequestDraft, withheld: [String] = [], action: Action = .send) {
         guard phase == .idle else { return }
         problem = nil
         // An added row that was never filled in is not a mistake.
@@ -169,13 +172,13 @@ final class RequestEditorModel: ObservableObject {
             let request = try QueryEditor.buildRequest(sent, blockedAddresses: blockedAddresses())
             guard let method = request.httpMethod, let host = request.url.flatMap(RequestTargetPolicy.target(url:))?.host else { return }
             if store.confirmation.needsConfirmation(method: method, host: host) {
-                confirming = Confirmation(method: method, host: host, draft: sent, withheld: withheld)
+                confirming = Confirmation(method: method, host: host, draft: sent, withheld: withheld, action: action)
                 return
             }
             phase = .sending
-            task = Task { await run(request, draft: sent, withheld: withheld) }
+            task = Task { await run(request, draft: sent, withheld: withheld, action: action) }
         } catch let error as QueryEditor.BuildError {
-            problem = isRedirect ? Problem(text: "Redirect not followed. " + error.message) : Self.problem(for: error)
+            problem = action == .followRedirect ? Problem(text: "Redirect not followed. " + error.message) : Self.problem(for: error)
         } catch {
             problem = Problem(text: error.localizedDescription)
         }
@@ -185,12 +188,12 @@ final class RequestEditorModel: ObservableObject {
     func confirmSend(_ confirmation: Confirmation) {
         store.confirmation.confirmed(host: confirmation.host)
         confirming = nil
-        send(confirmation.draft, withheld: confirmation.withheld)
+        send(confirmation.draft, withheld: confirmation.withheld, action: confirmation.action)
     }
 
     func cancel() { task?.cancel() }
 
-    private func run(_ request: URLRequest, draft: RequestDraft, withheld: [String]) async {
+    private func run(_ request: URLRequest, draft: RequestDraft, withheld: [String], action: Action) async {
         defer { phase = .idle }
         let started = generation
         let wasAnnounced = isCaptureRunning
@@ -199,7 +202,7 @@ final class RequestEditorModel: ObservableObject {
         if mustStop {
             // The capture started after the note about it could be shown, so the user has not agreed to stop it.
             guard wasAnnounced else {
-                problem = Problem(text: "A capture is running. Tap Send again to stop it and send the request.")
+                problem = Problem(text: "A capture is running. Tap \"\(action.rawValue)\" again to stop it first.")
                 return
             }
             phase = .stoppingCapture
@@ -267,7 +270,7 @@ final class RequestEditorModel: ObservableObject {
     func approveAndResend() {
         guard phase == .idle, let result, let certificate = untrustedCertificate, certificate.canApprove, let hash = certificate.sha256,
               store.trust.approve(host: certificate.host, port: certificate.port, sha256: hash) else { return }
-        send(result.request, withheld: result.withheld)
+        send(result.request, withheld: result.withheld, action: .trust)
     }
 
     var redirect: (draft: RequestDraft, dropped: [String])? {
@@ -279,7 +282,7 @@ final class RequestEditorModel: ObservableObject {
     func followRedirect() {
         guard phase == .idle, let redirect else { return }
         // Headers an earlier redirect withheld are still missing after this one.
-        send(redirect.draft, withheld: (result?.withheld ?? []) + redirect.dropped, isRedirect: true)
+        send(redirect.draft, withheld: (result?.withheld ?? []) + redirect.dropped, action: .followRedirect)
     }
 }
 
