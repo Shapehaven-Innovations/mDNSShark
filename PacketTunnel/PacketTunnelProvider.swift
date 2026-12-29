@@ -24,6 +24,9 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     /// Bytes waiting for logQueue above which the tunnel reads no more packets until those are logged.
     private static let logBacklogLimit = 2 << 20
     private let unloggedPackets = OSAllocatedUnfairLock(initialState: 0)
+    /// Nil before the capture starts and after stopTunnel (logQueue only).
+    private var siteTracker: SiteTracker?
+    private var sitesTimer: DispatchSourceTimer?   // lifecycleQueue only
     /// "small" or "standard" while recording, for capture-meta.json (lifecycleQueue only).
     private var exchangeLimitsName: String?
     #if DEBUG
@@ -67,6 +70,11 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private let exchangesLogURL: URL = {
         CaptureFileProtection.exchangesLogURL(in: FileManager.default
+            .containerURL(forSecurityApplicationGroupIdentifier: "group.beta.mDNSShark")!)
+    }()
+
+    private let sitesFileURL: URL = {
+        SiteSnapshot.fileURL(in: FileManager.default
             .containerURL(forSecurityApplicationGroupIdentifier: "group.beta.mDNSShark")!)
     }()
 
@@ -124,7 +132,9 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             pcapReady = false
         }
         // Written even when the pcap failed, so the previous session's metadata never survives a new start.
-        writeMeta(CaptureFileProtection.provisionalMeta(start: Date(), availableMemory: availableMemoryAtStart))
+        let start = Date()
+        writeMeta(CaptureFileProtection.provisionalMeta(start: start, availableMemory: availableMemoryAtStart))
+        startSiteTracker(captureStart: start)
         let isRecordingExchanges = openExchangeRecorder()
 
         let fwd = PacketForwarder(
@@ -171,6 +181,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         logQueue.async { [weak self] in
             guard let self else { return }
             defer { self.packetBudget.withLock { $0.release(cost: cost) } }
+            // Before the protocol filter: the list shows what the phone contacted, not what was logged.
+            if captureSource == .tunnel { self.siteTracker?.observe(rawIP: rawIP, direction: direction, at: timestamp) }
             let packet = PacketParser.parse(rawIP, frameNumber: self.sequence.nextFrameNumber, timestamp: timestamp,
                                             direction: direction, isReconstructed: isReconstructed, captureSource: captureSource)
             guard self.isRecorded(packet.protocolName) else { return }
@@ -188,6 +200,25 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         let names = SharedSettings.captureFilterProtocols
         recordedProtocols = (names, now)
         return names.contains(protocolName)
+    }
+
+    // MARK: - Sites contacted
+
+    /// Always empties sites.json, so the list never belongs to an older capture.
+    private func startSiteTracker(captureStart: Date) {
+        if !CaptureFileProtection.create(at: sitesFileURL) { try? FileManager.default.removeItem(at: sitesFileURL) }
+        logQueue.sync { siteTracker = SiteTracker(captureStart: captureStart) }
+        let timer = DispatchSource.makeTimerSource(queue: logQueue)
+        timer.schedule(deadline: .now() + 2, repeating: 2, leeway: .milliseconds(500))
+        timer.setEventHandler { [weak self] in self?.writeSites() }
+        timer.resume()
+        sitesTimer = timer
+    }
+
+    // Called on logQueue.
+    private func writeSites() {
+        guard let siteTracker, siteTracker.isDirty, let data = try? JSONEncoder().encode(siteTracker.snapshot(now: Date())) else { return }
+        CaptureFileProtection.writeProtected(data, to: sitesFileURL)
     }
 
     // MARK: - Exchange recording
@@ -300,6 +331,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             #if DEBUG
             self.memoryLogTimer?.cancel()
             #endif
+            self.sitesTimer?.cancel()
             self.forwarder?.stop()
             // The listener stops first so no datagram can reach handle() after the drain below.
             self.mdnsListener?.stop()
@@ -308,6 +340,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             // The forwarder closed its sessions above, so their close events are already queued ahead of this block.
             var decryptedRequests = 0
             var exchangeCounts: [String: Any] = [:]
+            var siteCounts: [String: Any] = [:]
             self.logQueue.sync {
                 if let recorder = self.exchangeRecorder {
                     recorder.finishAll(reason: .tunnelStopped)
@@ -315,6 +348,12 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
                     exchangeCounts = ["exchanges": recorder.exchangesWritten, "lowMemoryEvents": recorder.lowMemoryEvents,
                                       "droppedChunks": recorder.droppedChunks, "exchangeWriteFailures": recorder.writeFailures]
                     self.exchangeRecorder = nil
+                }
+                if let tracker = self.siteTracker {
+                    self.writeSites()
+                    let last = tracker.snapshot(now: Date())
+                    siteCounts = ["sites": last.sites.count, "sitesTruncated": last.sitesTruncated, "droppedFlows": last.droppedFlows]
+                    self.siteTracker = nil
                 }
                 self.packetLog.close()
                 decryptedRequests = self.sequence.decryptedRequests
@@ -337,6 +376,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             meta["availableMemoryAtStart"] = self.availableMemoryAtStart
             meta["availableMemoryAtStop"] = os_proc_available_memory()
             meta.merge(exchangeCounts) { _, new in new }
+            meta.merge(siteCounts) { _, new in new }
             meta["exchangeLimits"] = self.exchangeLimitsName
             self.writeMeta(meta)
             completionHandler()
@@ -348,6 +388,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         logQueue.async {
             self.packetLog.synchronize()
             self.exchangeRecorder?.flush()
+            self.writeSites()
             self.pcapWriter.flush()
             completionHandler()
         }

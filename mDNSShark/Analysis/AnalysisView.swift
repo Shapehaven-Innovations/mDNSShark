@@ -3,10 +3,12 @@ import SwiftUI
 
 struct AnalysisView: View {
     @EnvironmentObject var analysisVM: AnalysisViewModel
+    @EnvironmentObject private var captureManager: PacketCaptureManager
 
     var body: some View {
         NavigationStack {
             List {
+                SitesSectionView(store: captureManager.sites, isCapturing: captureManager.isCapturing)
                 Section("Network traffic") {
                     trafficRow("Inbound", analysisVM.inboundBytes)
                     trafficRow("Outbound", analysisVM.outboundBytes)
@@ -29,6 +31,7 @@ struct AnalysisView: View {
             .listStyle(.insetGrouped)
             .contentMargins(.top, 8, for: .scrollContent)
             .titleRow(.analysis)
+            .navigationDestination(for: SiteLink.self) { SiteDetailView(store: captureManager.sites, key: $0.key) }
         }
     }
 
