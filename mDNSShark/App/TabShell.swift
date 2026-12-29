@@ -114,7 +114,7 @@ struct TabBanners: View {
                                  tlsError: coordinator.tlsError, onboarding: coordinator.showsOnboarding), id: \.self) { banner in
             switch banner {
             case .localNetworkDenied: localNetwork
-            case .tlsError(let message): tlsError(message)
+            case .tlsError(let reason): tlsError(reason)
             case .onboarding: OnboardingBannerView { coordinator.showsOnboarding = false }
             }
         }
@@ -128,10 +128,25 @@ struct TabBanners: View {
         }
     }
 
-    private func tlsError(_ message: String) -> some View {
-        BannerRow(symbol: "exclamationmark.shield.fill", text: message, buttonTitle: "Dismiss") {
-            SharedSettings.tlsInterceptorLastError = ""
-            coordinator.tlsError = ""
+    /// One line; the recorded reason, word for word, is behind the info button.
+    private func tlsError(_ reason: String) -> some View {
+        HStack(spacing: 8) {
+            Label {
+                Text(verbatim: SharedSettings.userFacingTLSDropMessage(reason) ?? reason).font(.subheadline)
+            } icon: {
+                Image(systemName: "exclamationmark.shield.fill").foregroundStyle(AppColors.warning)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            InfoButton(label: "Technical reason", text: reason, isLiteral: true)
+            Button {
+                SharedSettings.tlsInterceptorLastError = ""
+                coordinator.tlsError = ""
+            } label: {
+                Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).tapTarget()
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Dismiss")
         }
     }
 }

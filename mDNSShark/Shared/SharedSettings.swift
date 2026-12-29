@@ -165,13 +165,14 @@ enum SharedSettings {
             let host = tlsDropHost(reason) ?? "This server"
             return "\(host) rejects inspection (certificate pinned)."
         }
-        return reason
+        return tlsDropHost(reason).map { "Could not read \($0)" } ?? reason
     }
 
     /// Host after "TLS for " or "TLS to " in a drop reason, with any port stripped.
     private static func tlsDropHost(_ reason: String) -> String? {
-        guard let range = reason.range(of: "TLS for ") ?? reason.range(of: "TLS to ") else { return nil }
-        let host = reason[range.upperBound...].prefix { !$0.isWhitespace && $0 != ":" }
+        let marks = ["(sni ", "TLS for ", "TLS to ", "Leaf certificate for "]
+        guard let range = marks.lazy.compactMap({ reason.range(of: $0) }).first else { return nil }
+        let host = reason[range.upperBound...].prefix { !$0.isWhitespace && $0 != ":" && $0 != ")" }
         return host.isEmpty ? nil : String(host)
     }
 

@@ -58,8 +58,7 @@ struct ContentView: View {
                 coordinator.requestStore.retryPendingWrites()
                 Task { await PurchaseManager.shared.refreshEntitlements() }
                 Task { await coordinator.packetCaptureManager.purgeExpiredExchangesIfIdle() }
-                let reason = SharedSettings.tlsInterceptorLastError
-                coordinator.tlsError = SharedSettings.userFacingTLSDropMessage(reason) ?? ""
+                coordinator.readTLSError()
             }
         }
         .onAppear {
@@ -70,8 +69,7 @@ struct ContentView: View {
                 await coordinator.packetCaptureManager.purgeExpiredExchangesIfIdle()
                 await coordinator.packetCaptureManager.restoreLastCapture()
             }
-            let reason = SharedSettings.tlsInterceptorLastError
-            coordinator.tlsError = SharedSettings.userFacingTLSDropMessage(reason) ?? ""
+            coordinator.readTLSError()
         }
     }
 
