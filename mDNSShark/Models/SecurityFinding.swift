@@ -67,7 +67,7 @@ struct SecurityFinding: Identifiable, Equatable {
     let port: Int?
     /// What an acceptance is stored under; nil for a finding that cannot be accepted.
     let acceptKey: String?
-    /// When the user accepted it, nil while it counts as something to fix.
+    /// When the user accepted it, nil while it counts as critical or a warning.
     var acceptedAt: Date?
 
     init(
@@ -122,7 +122,7 @@ extension SecurityFinding {
     var exportLabel: String { source == .vendorAdvisory ? "VENDOR ADVISORY" : (acceptedAt == nil ? "" : "ACCEPTED, ") + severity.exportLabel }
 
     /// A device's own critical or warning finding that the user has not accepted.
-    var needsFixing: Bool { severity >= .warning && source != .vendorAdvisory && source != .thisPhone && acceptedAt == nil }
+    var countsAsWarning: Bool { severity >= .warning && source != .vendorAdvisory && source != .thisPhone && acceptedAt == nil }
 
     struct Step: Equatable {
         let symbol: String

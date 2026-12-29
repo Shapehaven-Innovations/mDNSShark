@@ -4,7 +4,7 @@ import SwiftUI
 struct SecurityView: View {
     @EnvironmentObject var securityVM: SecurityViewModel
     @EnvironmentObject var captureManager: PacketCaptureManager
-    @State private var tab: SecurityTab = .fix
+    @State private var tab: SecurityTab = .warnings
     @State private var opened: OpenFindings?
     @State private var showAdvisory = false
     @State private var export = ExportState()
@@ -49,11 +49,11 @@ struct SecurityView: View {
 
     // MARK: - Subviews
 
-    /// The answer first: how much there is to fix, and what that rests on.
+    /// The answer first: how many critical findings and warnings, and what that rests on.
     private var headline: some View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(SecurityHeadline.text(toFix: vm.toFix.count, coverage: vm.coverage)).fontWeight(.bold).accessibilityAddTraits(.isHeader)
+                Text(SecurityHeadline.text(critical: vm.criticalFindings.count, warnings: vm.warningFindings.count, coverage: vm.coverage)).fontWeight(.bold).accessibilityAddTraits(.isHeader)
                 if let coverage = vm.coverage { Text(coverage.text).foregroundStyle(.secondary) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -82,7 +82,7 @@ struct SecurityView: View {
 
     private func findings(in tab: SecurityTab) -> [SecurityFinding] {
         switch tab {
-        case .fix: return vm.toFix
+        case .warnings: return vm.vulnerableFindings
         case .info: return vm.informationalFindings
         case .accepted: return vm.acceptedFindings
         }
@@ -95,7 +95,7 @@ struct SecurityView: View {
             if groups.isEmpty { Text(tab.emptyText).foregroundStyle(.secondary) }
             ForEach(groups, id: \.title) { group in
                 Button { opened = OpenFindings(findings: group.findings) } label: {
-                    FindingRowView(finding: group.findings[0], deviceCount: group.findings.count, showStep: tab == .fix)
+                    FindingRowView(finding: group.findings[0], deviceCount: group.findings.count, showStep: tab == .warnings)
                 }
                 .buttonStyle(.plain)
             }
@@ -189,12 +189,12 @@ struct SecurityView: View {
 }
 
 enum SecurityTab: String, CaseIterable, Identifiable {
-    case fix = "To fix", info = "Info", accepted = "Accepted"
+    case warnings = "Warnings", info = "Info", accepted = "Accepted"
     var id: String { rawValue }
 
     var emptyText: String {
         switch self {
-        case .fix: return "Nothing to fix on the checked ports."
+        case .warnings: return "No warnings on the checked ports."
         case .info: return "No notes."
         case .accepted: return "Findings you accept are listed here."
         }
@@ -203,8 +203,9 @@ enum SecurityTab: String, CaseIterable, Identifiable {
 
 enum SecurityHeadline {
     /// Never says all is fine when nothing was checked.
-    static func text(toFix count: Int, coverage: ScanCoverage?) -> String {
-        if count > 0 { return count == 1 ? "1 thing to fix" : "\(count) things to fix" }
-        return coverage.map { $0.checked == 0 ? $0.emptyTitle : "Nothing to fix" } ?? "No findings"
+    static func text(critical: Int, warnings: Int, coverage: ScanCoverage?) -> String {
+        let parts = [critical > 0 ? "\(critical) critical" : nil, warnings > 0 ? "\(warnings) \(warnings == 1 ? "warning" : "warnings")" : nil].compactMap { $0 }
+        if !parts.isEmpty { return parts.joined(separator: ", ") }
+        return coverage.map { $0.checked == 0 ? $0.emptyTitle : "No warnings" } ?? "No findings"
     }
 }
