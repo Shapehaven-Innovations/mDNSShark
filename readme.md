@@ -44,7 +44,7 @@ Every scan runs on your phone, with **no external servers**. The one exception i
 
 ## Security Assessment
 
-The Security tab turns scan results into findings, grouped by severity, by device, or as one list, and exportable as a plain-text report or, with Pro Tools, as a PDF. The report says how many devices were checked and how many were not probed. Everything is computed on-device from what the scan found.
+The Security tab turns scan results into findings, grouped by severity, by device, or as one list. The same finding on several devices is one row that opens to them, and each finding says what to do. Findings are exportable as a plain-text report or, with Pro Tools, as a PDF. The report says how many devices were checked and how many were not probed. Everything is computed on-device from what the scan found.
 
 ### What it checks
 
@@ -57,7 +57,7 @@ Each device is assessed in four layers (code: `mDNSShark/Security/SecurityViewMo
   - **CISA KEV** for 19 vendors (ASUS, NETGEAR, D-Link, TP-Link, Zyxel, QNAP, MikroTik, Ubiquiti, Hikvision, Dahua, DrayTek, Tenda, Reolink, TerraMaster, Netis, Edimax, Arcadyan, DZS, Apple).
   - **NVD** for 10 vendors that KEV barely covers, mostly ISP gateway makers (Arris/CommScope, Technicolor/Vantiva, Sagemcom, Humax, Sercomm, Askey, Hitron, Calix, GL.iNet, DZS). Rejected and Low-rated CVEs are dropped.
 
-A manufacturer match means the vendor has known vulnerabilities somewhere in its product line, **not** that this device does. The app doesn't know the model or firmware version. So each device gets at most one grouped vendor finding, rated **Warning** (any KEV entry, or any NVD Critical/High) or **Informational** (NVD Medium only), and these are left out of the "vulnerable devices" count. CVEs appear as tappable capsules by tier, and each expands into a list linking to nvd.nist.gov.
+A manufacturer match means the vendor has known vulnerabilities somewhere in its product line, **not** that this device does. The app doesn't know the model or firmware version. So each device gets at most one grouped vendor finding, rated **Warning** (any KEV entry, or any NVD Critical/High) or **Informational** (NVD Medium only), and these are listed apart as "Vendor advisories" and left out of the "Devices with warnings" count. CVEs appear as tappable capsules by tier, and each expands into a list linking to nvd.nist.gov.
 
 <details>
 <summary>Where the data comes from, and limitations</summary>

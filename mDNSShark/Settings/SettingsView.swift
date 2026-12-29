@@ -72,6 +72,7 @@ struct SettingsView: View {
                     // The rows exist only after the first layout.
                     try? await Task.sleep(for: .milliseconds(300))
                     withAnimation { proxy.scrollTo(row, anchor: .center) }
+                    coordinator.navigation.settingsRowShown()
                 }
             }
             .listStyle(.insetGrouped)

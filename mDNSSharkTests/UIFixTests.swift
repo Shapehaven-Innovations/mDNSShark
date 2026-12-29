@@ -18,13 +18,17 @@ struct UIFixTests {
         let row = DeviceRowModel(device: device("192.0.2.77", manufacturer: "Espressif Inc."), findings: [], isOwnPhone: false)
         #expect(row.title == "Espressif device")
         #expect(row.detail == "192.0.2.77")
+        #expect(DevicePickerSheet.search([device("192.0.2.77", manufacturer: "Espressif Inc.")], query: "espressif").count == 1)
     }
 
     @Test func mapLabelsKeepTheirEndings() {
         #expect(TopologyNode.mapLabel("router.local") == "router.local")
-        #expect(TopologyNode.mapLabel("front-camera-08.local") == "front-…era-08")
-        #expect(TopologyNode.mapLabel("front-camera-08.local.") == "front-…era-08")
+        #expect(TopologyNode.mapLabel("warehouse-camera-08.local") == "wareho…era-08")
+        #expect(TopologyNode.mapLabel("warehouse-camera-08.local.") == "wareho…era-08")
         #expect(TopologyNode.mapLabel("living-room.local") == "living-room")
+        #expect(TopologyNode.mapLabel("Espressif device") == "Espressif device")
+        #expect(TopologyNode.mapLabel("Hewlett Packard device") == "Hewlett … device")
+        #expect(TopologyNode.mapLabel("Kitchen lamp 2 (by address)") == "Kitchen lamp 2")
         #expect(TopologyView.nodeScale(count: 0) == 1)
         #expect(TopologyView.nodeScale(count: 11) == 1)
         #expect(TopologyView.nodeScale(count: 40) == 0.5)
@@ -33,6 +37,8 @@ struct UIFixTests {
     @Test func aDroppedSessionReadsAsOneLine() {
         #expect(SharedSettings.userFacingTLSDropMessage("TLS to api.example.com:443 failed: NWError -9806 state=waiting") == "Could not read api.example.com")
         #expect(SharedSettings.userFacingTLSDropMessage("Upstream to 192.0.2.1:443 (sni api.example.com) not ready (waiting)") == "Could not read api.example.com")
+        #expect(SharedSettings.userFacingTLSDropMessage("sec_identity_create returned nil for api.example.com") == "Could not read api.example.com")
+        #expect(SharedSettings.userFacingTLSDropMessage("NWListener never became ready within 5s") == "Could not read a secure connection")
         #expect(SharedSettings.userFacingTLSDropMessage("TLS inspection is off - subscribe in Settings") == "TLS inspection is off - subscribe in Settings")
         #expect(SharedSettings.userFacingTLSDropMessage("TLS for a.example ended: -9825") == "a.example rejects inspection (certificate pinned).")
     }
@@ -42,6 +48,9 @@ struct UIFixTests {
         navigation.openSettings(at: .responseBodies)
         #expect(navigation.showSettings)
         #expect(navigation.settingsRow == .responseBodies)
+        navigation.settingsRowShown()
+        #expect(navigation.showSettings && navigation.settingsRow == nil)
+        navigation.openSettings(at: .responseBodies)
         navigation.showSettings = false
         #expect(navigation.settingsRow == nil)
     }

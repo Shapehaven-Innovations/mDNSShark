@@ -30,7 +30,7 @@ struct AnalysisViewModelTests {
         #expect(findings.vulnerableDeviceIDs.count == 1)
         let vm = AnalysisViewModel()
         vm.update(findings: findings)
-        #expect(segmentation(vm)?.contains("isolate 1 vulnerable device.") == true)
+        #expect(segmentation(vm)?.contains("isolate 1 device with warnings.") == true)
     }
 
     @Test func informationalIsExcluded() {

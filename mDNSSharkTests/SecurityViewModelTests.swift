@@ -230,7 +230,7 @@ struct SecurityViewModelTests {
         vm.assess(devices: [DiscoveredDevice(hostname: "cam", ipAddress: "192.168.1.62", openPorts: [554])])
         let rtsp = vm.findings.first { $0.source == .portRule && $0.title == "RTSP Stream Exposed" }
         #expect(rtsp?.severity == .warning)
-        #expect(rtsp?.description == "RTSP may allow unauthorized access to camera or media streams.")
+        #expect(rtsp?.description == "Anyone on this network may be able to watch this camera or stream.")
         #expect(rtsp?.port == 554)
         #expect(rtsp?.steps == [.init(symbol: "key.fill", text: "Set a strong camera password"), .init(symbol: "video.slash.fill", text: "Turn off RTSP if you do not use it")])
     }

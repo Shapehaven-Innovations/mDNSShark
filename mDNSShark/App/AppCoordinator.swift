@@ -48,6 +48,9 @@ struct TabNavigation: Equatable {
         showSettings = true
     }
 
+    /// Once shown, so coming back from a pushed screen does not scroll again.
+    mutating func settingsRowShown() { settingsRow = nil }
+
     /// A new value tells the tab to close its open sheets and pushed screens.
     func linkCount(_ tab: AppTab) -> Int { linkCounts[tab, default: 0] }
 

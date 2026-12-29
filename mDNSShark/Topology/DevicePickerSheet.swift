@@ -46,12 +46,12 @@ struct DevicePickerSheet: View {
         return pinned + sorted
     }
 
-    /// Devices whose saved name, raw network name or address contains the query.
+    /// Devices whose shown name, saved name, raw network name or address contains the query.
     static func search(_ devices: [DiscoveredDevice], query: String) -> [DiscoveredDevice] {
         guard !query.isEmpty else { return devices }
         let q = query.lowercased()
-        return devices.filter {
-            $0.shownName.lowercased().contains(q) || $0.hostname.lowercased().contains(q) || $0.ipAddress.lowercased().contains(q)
+        return devices.filter { device in
+            [device.listName, device.shownName, device.hostname, device.ipAddress].contains { $0.lowercased().contains(q) }
         }
     }
 
