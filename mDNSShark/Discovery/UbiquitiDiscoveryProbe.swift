@@ -34,6 +34,7 @@ final class UbiquitiDiscoveryProbe: Sendable {
         guard inet_pton(AF_INET, ip, &addr.sin_addr) == 1 else { return nil }
 
         await pacer.waitTurn()
+        ScanTrafficLedger.shared.record(ip: ip, port: Int(port))
         guard !Task.isCancelled else { return nil }
 
         let sent = payload.withUnsafeBytes { buf -> Int in

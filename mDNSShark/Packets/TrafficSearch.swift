@@ -11,18 +11,22 @@ final class TrafficSearch: ObservableObject {
         var chip: String
         var decryptedOnly: Bool
         var exchanges: Bool
+        var hidesScan = false
     }
 
     struct Input: Sendable {
         var scope: Scope
         var packets: [PacketModel]
         var rows: [ExchangeStore.Row]
+        var scanFilter: ScanTrafficFilter?
     }
 
     struct Result: Sendable {
         var scope: Scope
         var packets: [PacketModel] = []
         var rows: [ExchangeStore.Row] = []
+        /// Packets left out before the search because this app's scan caused them.
+        var hiddenScan = 0
     }
 
     @Published private(set) var result: Result?
@@ -74,7 +78,7 @@ final class TrafficSearch: ObservableObject {
     nonisolated static func filter(_ input: Input) -> Result {
         let scope = input.scope
         if scope.exchanges { return Result(scope: scope, rows: PacketSearch.exchanges(input.rows, matching: scope.text)) }
-        let listed = input.packets.filtered(byChip: scope.chip, decryptedOnly: scope.decryptedOnly)
-        return Result(scope: scope, packets: PacketSearch.packets(listed, matching: scope.text))
+        let listed = input.packets.listed(byChip: scope.chip, decryptedOnly: scope.decryptedOnly, hiding: input.scanFilter)
+        return Result(scope: scope, packets: PacketSearch.packets(listed.packets, matching: scope.text), hiddenScan: listed.hiddenScan)
     }
 }

@@ -48,6 +48,7 @@ final class JNAPHNAPProbe {
         request.setValue("application/json; charset=UTF-8", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data("{}".utf8)
         do {
+            ScanTrafficLedger.shared.record(url)
             let (data, response) = try await URLSession.shared.data(for: request, delegate: LANRedirectBlockingDelegate())
             guard let httpResponse = response as? HTTPURLResponse, (200...299).contains(httpResponse.statusCode) else {
                 return nil
@@ -75,6 +76,7 @@ final class JNAPHNAPProbe {
         </soap:Envelope>
         """.utf8)
         do {
+            ScanTrafficLedger.shared.record(url)
             let (data, response) = try await URLSession.shared.data(for: request, delegate: LANRedirectBlockingDelegate())
             guard let httpResponse = response as? HTTPURLResponse, (200...299).contains(httpResponse.statusCode) else {
                 return nil
