@@ -58,7 +58,7 @@ final class SecurityViewModel: ObservableObject {
     private let portRules: [Int: (Severity, String, String, String)] = [
         // Only cleartext-credential ports are critical; nothing here checks versions, so every other rule caps at .warning.
         23:   (.critical,     "Telnet Exposed",            "Exposed Telnet service. Telnet sends logins and passwords in cleartext.",                    "Disable Telnet. Use SSH instead."),
-        21:   (.critical,     "FTP Exposed",               "Exposed FTP service. FTP sends logins and passwords in cleartext unless it is set up to use TLS.",                          "Disable FTP. Use SFTP/SCP instead."),
+        21: (.critical, "FTP Exposed", "Exposed FTP service. FTP sends logins and passwords in cleartext unless it is set up to use TLS.", "Disable FTP. Use SFTP/SCP instead."),
         5900: (.warning,      "VNC Exposed",               "Exposed VNC remote desktop service on the local network.",                                   "Disable VNC or restrict to trusted IPs."),
         5800: (.warning,      "VNC Web Interface Exposed", "Exposed VNC web console on the local network.",                                              "Disable VNC web interface."),
         3389: (.warning,      "RDP Exposed",               "Exposed Remote Desktop service. RDP is a common brute-force target.",                        "Disable RDP or restrict to VPN only."),
