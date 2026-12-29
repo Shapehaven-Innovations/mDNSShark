@@ -43,7 +43,7 @@ struct TrustStoreTests {
 
     @Test func publicHostIsNeverApprovedEvenFromTheFile() throws {
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-        try RequestFiles.write(["example.com:443": hash, "8.8.8.8:443": hash], to: file)
+        try RequestFiles.update(file, initial: [:]) { $0 = ["example.com:443": hash, "8.8.8.8:443": hash] }
         let store = TrustStore(fileURL: file)
         #expect(store.approval(host: "example.com", port: 443) == nil)
         #expect(store.snapshot()("8.8.8.8", 443) == nil)
@@ -54,8 +54,55 @@ struct TrustStoreTests {
 
     @Test func corruptFileLoadsEmpty() throws {
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-        try RequestFiles.write("not a dictionary", to: file)
-        #expect(TrustStore(fileURL: file).approvals.isEmpty)
+        try RequestFiles.update(file, initial: "") { $0 = "not a dictionary" }
+        let store = TrustStore(fileURL: file)
+        #expect(store.approvals.isEmpty)
+        // The damaged file is kept beside the new one.
+        store.approve(host: "nas.local", port: 443, sha256: hash)
+        #expect(TrustStore(fileURL: file).approvals.count == 1)
+        #expect(try String(contentsOf: RequestFiles.damagedCopy(of: file), encoding: .utf8) == "\"not a dictionary\"")
+    }
+
+    /// Without read permission the file behaves as it does while the phone is locked.
+    private func setReadable(_ readable: Bool) throws {
+        try FileManager.default.setAttributes([.posixPermissions: readable ? 0o600 : 0], ofItemAtPath: file.path)
+    }
+
+    @Test func unreadableFileIsNeverOverwrittenAndChangesMergeLater() throws {
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let first = TrustStore(fileURL: file)
+        for host in ["a.local", "b.local"] { first.approve(host: host, port: 443, sha256: hash) }
+        try setReadable(false)
+        guard case .unreadable = RequestFiles.read([String: String].self, from: file) else {
+            Issue.record("The file should be unreadable")
+            return
+        }
+        let store = TrustStore(fileURL: file)
+        store.approve(host: "c.local", port: 443, sha256: hash)
+        store.revoke(host: "a.local", port: 443)
+        store.load()
+        store.retryPendingWrite()
+        #expect(store.hasUnsavedChanges)
+        #expect(store.approval(host: "c.local", port: 443) == hash)
+        try setReadable(true)
+        #expect(TrustStore(fileURL: file).approvals.keys.sorted() == ["a.local:443", "b.local:443"])
+        store.load()
+        #expect(store.approvals.keys.sorted() == ["b.local:443", "c.local:443"])
+        #expect(store.hasUnsavedChanges)
+        store.retryPendingWrite()
+        #expect(!store.hasUnsavedChanges)
+        #expect(TrustStore(fileURL: file).approvals.keys.sorted() == ["b.local:443", "c.local:443"])
+    }
+
+    @Test func retryLoadsAFileThatWasUnreadableAtFirst() throws {
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        TrustStore(fileURL: file).approve(host: "a.local", port: 443, sha256: hash)
+        try setReadable(false)
+        let store = TrustStore(fileURL: file)
+        #expect(store.approvals.isEmpty)
+        try setReadable(true)
+        store.retryPendingWrite()
+        #expect(store.approval(host: "a.local", port: 443) == hash)
     }
 
     @Test func failedWriteIsRetried() throws {
