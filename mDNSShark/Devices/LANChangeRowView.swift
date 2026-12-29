@@ -1,5 +1,6 @@
 // mDNSShark/Devices/LANChangeRowView.swift
 import SwiftUI
+import DeviceFingerprint
 
 /// What one change says. Ports, addresses and hashes are shown as recorded.
 struct LANChangeRowModel: Equatable {
@@ -11,9 +12,11 @@ struct LANChangeRowModel: Equatable {
     let hashes: [String]
 
     /// `now` decides whether a last-seen time also needs its day.
-    init(event: LANChangeEvent, now: Date = Date()) {
+    init(event: LANChangeEvent, maker: String? = nil, now: Date = Date()) {
         title = Self.title(event.kind)
-        name = event.name
+        // A new device is often only an address, so its maker goes first unless the name already says it.
+        let maker = event.kind == .firstSeen ? maker.flatMap(BLEDisplayName.shortCompany) : nil
+        name = maker.map { event.name.localizedCaseInsensitiveContains($0) ? event.name : "\($0) · \(event.name)" } ?? event.name
         var hashes: [String] = []
         switch event.kind {
         case .firstSeen:
@@ -57,6 +60,7 @@ struct LANChangeRowModel: Equatable {
 struct LANChangeRowView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let event: LANChangeEvent
+    var maker: String?
     var showsHashes = false
 
     private var tint: Color {
@@ -70,7 +74,7 @@ struct LANChangeRowView: View {
     }
 
     var body: some View {
-        let model = LANChangeRowModel(event: event)
+        let model = LANChangeRowModel(event: event, maker: maker)
         let stacked = dynamicTypeSize.isAccessibilitySize
         AdaptiveRow(spacing: 12) {
             Image(systemName: model.symbol).font(.title3).foregroundStyle(tint)
@@ -131,10 +135,11 @@ struct LANChangeLink: View {
     var showsHashes = false
 
     var body: some View {
-        let live = scanVM.devices.first { lanInventory.bindings[$0.id] == .record(event.recordID) }?.id
+        let device = scanVM.devices.first { lanInventory.bindings[$0.id] == .record(event.recordID) }
+        let live = device?.id, record = lanInventory.records.first { $0.id == event.recordID }
         ZStack {
-            LANChangeRowView(event: event, showsHashes: showsHashes)
-            if live != nil || lanInventory.records.contains(where: { $0.id == event.recordID }) {
+            LANChangeRowView(event: event, maker: device?.manufacturer ?? record?.lastObserved.manufacturer, showsHashes: showsHashes)
+            if live != nil || record != nil {
                 NavigationLink(value: ChangedDeviceLink(recordID: event.recordID, liveRowID: live)) { EmptyView() }.opacity(0)
             }
         }

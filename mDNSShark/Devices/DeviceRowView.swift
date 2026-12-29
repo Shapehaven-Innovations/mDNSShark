@@ -23,9 +23,10 @@ struct DeviceRowModel: Equatable {
 
     init(device: DiscoveredDevice, findings: [SecurityFinding], isOwnPhone: Bool) {
         icon = device.shownIcon
-        title = device.shownName
-        let maker = [device.manufacturer, Self.typeName(device.shownType)].compactMap { $0 }.joined(separator: " ")
-        let parts = [device.shownName == device.ipAddress ? "" : device.ipAddress, maker].filter { !$0.isEmpty }
+        title = device.listName
+        // The title already names the maker.
+        let maker = device.makerName != nil ? "" : [device.manufacturer, Self.typeName(device.shownType)].compactMap { $0 }.joined(separator: " ")
+        let parts = [title == device.ipAddress ? "" : device.ipAddress, maker].filter { !$0.isEmpty }
         detail = parts.isEmpty ? nil : parts.joined(separator: " · ")
         let shownMAC = device.macDisplay(isOwnPhone: isOwnPhone)
         switch shownMAC {

@@ -96,10 +96,10 @@ struct DevicePickerSheet: View {
                                 .frame(width: 30)
                                 .foregroundColor(SecurityStatus.of(findings: findings.filter { $0.deviceID == device.id }, coverage: device.probeCoverage).color)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(device.shownName)
+                                Text(device.listName)
                                     .font(.subheadline.weight(.medium))
                                     .foregroundColor(.primary)
-                                Text(device.shownName == device.ipAddress ? device.shownType.label : "\(device.ipAddress) · \(device.shownType.label)")
+                                Text(device.listName == device.ipAddress ? device.shownType.label : "\(device.ipAddress) · \(device.shownType.label)")
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                             }

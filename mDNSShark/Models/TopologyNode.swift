@@ -43,8 +43,14 @@ struct TopologyNode: Identifiable {
         self.securityStatus = .of(findings: device.securityFindings, coverage: device.probeCoverage)
     }
 
-    /// The saved name when there is one, else the raw network name.
-    var displayName: String { device.shownName }
+    var displayName: String { device.listName }
+
+    /// The name for the small label under a node: a long one is cut in the middle, because endings such as "-08" tell devices apart.
+    static func mapLabel(_ name: String) -> String {
+        guard name.count > 14 else { return name }
+        let base = name.hasSuffix(".local") ? String(name.dropLast(6)) : name
+        return base.count <= 14 ? base : "\(base.prefix(6))…\(base.suffix(6))"
+    }
 
     /// Chip semantics: no chip shows every device, each chip shows its own status.
     static func matchesFilters(_ status: SecurityStatus, _ filters: Set<SecurityStatus>) -> Bool {
