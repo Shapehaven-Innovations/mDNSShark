@@ -15,10 +15,8 @@ struct OffNetworkProbeTests {
         var triggers: [String] = []
     }
 
-    private let phone = "10.10.30.5"
-
-    private func viewModel(_ rec: Rec) -> NetworkScanViewModel {
-        let subnet = LocalInterfaces.IPv4Subnet(network: LocalInterfaces.ipv4Value("10.10.30.0")!, prefixLength: 24)
+    private func viewModel(_ rec: Rec, phone: String = "10.10.30.5", network: String = "10.10.30.0") -> NetworkScanViewModel {
+        let subnet = LocalInterfaces.IPv4Subnet(network: LocalInterfaces.ipv4Value(network)!, prefixLength: 24)
         let own = LocalInterfaces.OwnAddresses(primary: [phone], all: [phone], ipv4Subnets: [subnet])
         return NetworkScanViewModel(ownAddresses: { own }, probe: { ip, _ in rec.probes.append(ip) },
                                     descriptionFetch: { ip, _ in rec.fetches.append(ip) }, googleWifi: { rec.wifi.append($0) },
@@ -66,6 +64,24 @@ struct OffNetworkProbeTests {
         #expect(rec.probes == ["fe80::1%en0"])
         let coverage = Dictionary(uniqueKeysWithValues: vm.devices.map { ($0.hostname, $0.probeCoverage) })
         #expect(coverage == ["far.local.": .refused, "t.local.": .pending])
+    }
+
+    @Test("on a Wi-Fi network in the shared range 100.64.0.0/10, a device is probed like any other")
+    func sharedRangeIsProbed() {
+        let rec = Rec()
+        let vm = viewModel(rec, phone: "100.64.250.5", network: "100.64.250.0")
+        vm.apply(raw: [row(name: "Cam", ip: "100.64.250.9", host: "cam.local.")])
+        #expect(rec.probes == ["100.64.250.9"])
+        #expect(vm.devices.first?.probeCoverage == .pending)
+    }
+
+    @Test("on a Wi-Fi network with public addresses, a device is not checked instead of pending for good")
+    func publicSubnetIsRefused() {
+        let rec = Rec()
+        let vm = viewModel(rec, phone: "8.8.8.5", network: "8.8.8.0")
+        vm.apply(raw: [row(name: "Far", ip: "8.8.8.8", host: "far.local.")])
+        #expect(rec.probes.isEmpty)
+        #expect(vm.devices.first?.probeCoverage == .refused)
     }
 
     @Test("a device that only advertises loopback or self-assigned addresses is never probed, so the phone does not probe itself")

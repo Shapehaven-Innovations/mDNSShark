@@ -32,6 +32,21 @@ struct RequestTargetPolicyTests {
                       "http://[::ffff:8.8.8.8]/", "http://172.32.0.1/"])
     func httpToPublicIPIsRefused(url: String) { #expect(verdict(url) == .plainHTTPToPublicHost) }
 
+    @Test(arguments: [("100.63.255.255", false), ("100.64.0.0", true), ("100.127.255.255", true), ("100.128.0.0", false)])
+    func sharedAddressRangeIsLocal(host: String, local: Bool) {
+        #expect(RequestTargetPolicy.isLocal(host) == local)
+        #expect(verdict("http://\(host)/") == (local ? .allowed(.lanAddress) : .plainHTTPToPublicHost))
+    }
+
+    /// App Transport Security has its own idea of a local address, so ask it. Any other error means it let the request through.
+    @Test func iOSAllowsPlainHTTPToTheSharedRange() async throws {
+        var request = URLRequest(url: try #require(URL(string: "http://100.64.250.1:9/")))
+        request.timeoutInterval = 2
+        do { _ = try await URLSession(configuration: .ephemeral).data(for: request) } catch let error as URLError {
+            #expect(error.code != .appTransportSecurityRequiresSecureConnection)
+        }
+    }
+
     @Test func blockedAddressIsRefusedForAnyScheme() {
         for scheme in ["http", "https", "ftp"] { #expect(verdict("\(scheme)://192.168.1.1/", blocked: ["192.168.1.1"]) == .paymentOrRoadside) }
         #expect(verdict("http://192.168.1.2/", blocked: ["192.168.1.1"]) == .allowed(.lanAddress))
