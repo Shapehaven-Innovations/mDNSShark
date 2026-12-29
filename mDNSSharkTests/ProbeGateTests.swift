@@ -73,6 +73,14 @@ struct ProbeGateTests {
         #expect(vm.devices.first?.openPorts == [22, 80] && vm.devices.first?.probesSettled == true)
         answer([80])
         #expect(vm.devices.first?.openPorts == [80] && !vm.isRechecking(device) && vm.recheckedAt[device.id] != nil)
+
+        vm.recheck(device)
+        vm.ingestEnrichment(ip: "10.10.30.40", enrichments: [], unopened: .init(refused: [], timedOut: [22, 80]))
+        #expect(vm.devices.first?.openPorts == [80] && vm.silentRechecks == [device.id], "a sleeping device keeps what was known")
+        #expect(vm.canRecheck(device) && vm.unopenedPortsByIP["10.10.30.40"] == nil)
+        vm.recheck(device)
+        vm.ingestEnrichment(ip: "10.10.30.40", enrichments: [], unopened: .init(refused: [80], timedOut: [22]))
+        #expect(vm.devices.first?.openPorts == [] && vm.silentRechecks.isEmpty, "a refusal is an answer")
     }
 
     @Test("the phone's own row is probed as before")

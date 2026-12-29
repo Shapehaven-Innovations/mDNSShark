@@ -5,6 +5,7 @@ struct SecurityView: View {
     @EnvironmentObject var securityVM: SecurityViewModel
     @EnvironmentObject var captureManager: PacketCaptureManager
     @State private var tab: SecurityTab = .fix
+    @State private var opened: OpenFindings?
     @State private var showAdvisory = false
     @State private var export = ExportState()
     @State private var showRefreshSuccess = false
@@ -35,6 +36,7 @@ struct SecurityView: View {
             .contentMargins(.top, 8, for: .scrollContent)
             .listSectionSpacing(16)
             .titleRow(.security)
+            .opensFindings($opened)
             .onLinkArrival { showAdvisory = false }
             .sheet(isPresented: $showAdvisory) {
                 if let advisory = vm.osAdvisory { OSAdvisoryDetailsView(advisory: advisory) }
@@ -92,11 +94,10 @@ struct SecurityView: View {
         return Section {
             if groups.isEmpty { Text(tab.emptyText).foregroundStyle(.secondary) }
             ForEach(groups, id: \.title) { group in
-                NavigationLink {
-                    if group.findings.count == 1 { FindingDetailView(group.findings[0]) } else { FindingDevicesView(findings: group.findings) }
-                } label: {
+                Button { opened = OpenFindings(findings: group.findings) } label: {
                     FindingRowView(finding: group.findings[0], deviceCount: group.findings.count, showStep: tab == .fix)
                 }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -108,11 +109,10 @@ struct SecurityView: View {
                 LabeledContent("Ports checked", value: "\(PortScanner.ports(cameraHint: false).count)")
             }
             ForEach(SecurityViewModel.groupedByTitle(vm.advisoryFindings), id: \.title) { group in
-                NavigationLink {
-                    if group.findings.count == 1 { FindingDetailView(group.findings[0]) } else { FindingDevicesView(findings: group.findings) }
-                } label: {
+                Button { opened = OpenFindings(findings: group.findings) } label: {
                     FindingRowView(finding: group.findings[0], deviceCount: group.findings.count, showStep: false)
                 }
+                .buttonStyle(.plain)
             }
         } footer: {
             if !vm.advisoryFindings.isEmpty { Text(SecurityFinding.advisoryNote) }

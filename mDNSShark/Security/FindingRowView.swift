@@ -3,6 +3,7 @@ import SwiftUI
 
 /// One finding in a list: what it is, where, and the first thing to do. One text size, with weight and colour for order.
 struct FindingRowView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let finding: SecurityFinding
     /// How many devices share it, when the row stands for all of them.
     var deviceCount = 1
@@ -18,10 +19,14 @@ struct FindingRowView: View {
                 if showStep, let step = finding.steps.first { Text(verbatim: step.text).foregroundStyle(.primary) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if !dynamicTypeSize.isAccessibilitySize {
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+            }
         }
         .font(.body)
         .multilineTextAlignment(.leading)
         .padding(.vertical, 4)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(verbatim: ([finding.statusLabel, finding.title, place] + [showStep ? finding.steps.first?.text : nil]).compactMap { $0 }.joined(separator: ", ")))
     }

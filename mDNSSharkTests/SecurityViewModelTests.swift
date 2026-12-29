@@ -240,6 +240,9 @@ struct SecurityViewModelTests {
         device.saved = LANSaved(record: LANRecord(firstSeen: Date(), lastSeen: Date()))
         next.assess(devices: [device])
         #expect(next.acceptedFindings.isEmpty, "another saved device is not accepted")
+        let other = try #require(device.saved?.recordID), first = try #require(ssh.acceptKey.flatMap { UUID(uuidString: String($0.prefix(36))) })
+        next.followAccepted([first: other])
+        #expect(next.acceptedFindings.map(\.title) == ["SSH Exposed"], "a folded record hands its acceptance on")
         next.removeAllAccepted()
         #expect(model().acceptedFindings.isEmpty && defaults.dictionary(forKey: AcceptedFindings.storageKey) == nil)
     }

@@ -19,6 +19,17 @@ struct AcceptedFindings: Equatable {
         defaults.set(dates, forKey: Self.storageKey)
     }
 
+    /// Moves what was accepted on records that were folded into another one to that record.
+    mutating func follow(_ absorbed: [UUID: UUID], in defaults: UserDefaults) {
+        let moved = Dictionary(dates.map { key, date -> (String, Date) in
+            let record = String(key.prefix(36))
+            return (UUID(uuidString: record).flatMap { absorbed[$0] }.map { $0.uuidString + key.dropFirst(36) } ?? key, date)
+        }, uniquingKeysWith: min)
+        guard moved != dates else { return }
+        dates = moved
+        defaults.set(dates, forKey: Self.storageKey)
+    }
+
     mutating func removeAll(in defaults: UserDefaults) {
         dates = [:]
         defaults.removeObject(forKey: Self.storageKey)

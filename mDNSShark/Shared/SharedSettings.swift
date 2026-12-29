@@ -49,13 +49,23 @@ enum SharedSettings {
     /// Private Relay egress rejects inspecting proxies (-9830), and gateway.icloud.com pins its certificate (-9825).
     static let defaultTLSBypassDomains: [String] = ["mask.icloud.com", "mask-h2.icloud.com", "gateway.icloud.com"]
 
+    private static let bypassLock = NSLock()
+    private static var bypassCache: (data: Data, hosts: [String])?
+
     static var tlsBypassList: [String] {
         get {
-            guard let data = suite.data(forKey: "tlsBypassList"),
-                  let list = try? JSONDecoder().decode([String].self, from: data)
+            guard let data = suite.data(forKey: "tlsBypassList") else { return Self.defaultTLSBypassDomains }
+            // The tunnel asks for every QUIC packet, so the list is only read again when it changed.
+            bypassLock.lock()
+            defer { bypassLock.unlock() }
+            if let bypassCache, bypassCache.data == data { return bypassCache.hosts }
+            guard let list = try? JSONDecoder().decode([String].self, from: data)
             else { return Self.defaultTLSBypassDomains }
             // Entries saved before addresses were cleaned on Add may hold a whole URL, which never matches a host.
-            return list.map { bypassHost(from: $0) ?? $0 }
+            var seen = Set<String>()
+            let hosts = list.map { bypassHost(from: $0) ?? $0 }.filter { seen.insert($0).inserted }
+            bypassCache = (data, hosts)
+            return hosts
         }
         set {
             suite.set(try? JSONEncoder().encode(newValue), forKey: "tlsBypassList")

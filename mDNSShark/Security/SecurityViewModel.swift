@@ -147,6 +147,11 @@ final class SecurityViewModel: ObservableObject {
         assess(devices: lastAssessedDevices)
     }
 
+    func followAccepted(_ absorbed: [UUID: UUID]) {
+        accepted.follow(absorbed, in: defaults)
+        assess(devices: lastAssessedDevices)
+    }
+
     /// With the saved devices gone, nothing is left that an acceptance could belong to.
     func removeAllAccepted() {
         accepted.removeAll(in: defaults)

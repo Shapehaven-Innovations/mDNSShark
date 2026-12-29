@@ -254,6 +254,14 @@ struct ExchangeViewerTests {
         for text in ["", "bank", "https://", "a..b", "my bank.com", ".com", "*."] { #expect(SharedSettings.bypassHost(from: text) == nil, "\(text)") }
     }
 
+    @Test func savedBypassEntriesAreCleanedOnce() {
+        let key = "tlsBypassList", saved = SharedSettings.suite.object(forKey: key); defer { SharedSettings.suite.set(saved, forKey: key) }
+        SharedSettings.tlsBypassList = ["https://bank.com/login", "bank.com", "nas"]
+        #expect(SharedSettings.tlsBypassList == ["bank.com", "nas"] && SharedSettings.tlsBypassList == ["bank.com", "nas"])
+        SharedSettings.tlsBypassList = []
+        #expect(SharedSettings.tlsBypassList.isEmpty)
+    }
+
     @Test func dnsServerCheck() {
         #expect(SharedSettings.isUsableDNSServer(" 1.1.1.1 "))
         for text in ["", "abc", "1.1.1", "300.1.1.1", "2606:4700::1111"] { #expect(!SharedSettings.isUsableDNSServer(text), "\(text)") }

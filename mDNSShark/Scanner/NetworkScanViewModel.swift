@@ -15,6 +15,8 @@ final class NetworkScanViewModel: ObservableObject {
     @Published private var rechecking: [String: UUID] = [:]
     /// When a device was last asked again since the scan.
     @Published private(set) var recheckedAt: [UUID: Date] = [:]
+    /// Devices that gave no answer when asked again, so what is shown is still from before.
+    @Published private(set) var silentRechecks = Set<UUID>()
     /// Sent after the final rows are applied when a scan really ends, so listeners read the finished list.
     let scanFinished = PassthroughSubject<Void, Never>()
     /// Sent when a pass lands after the scan with no change to `devices`, so evidence only the inventory reads still gets saved.
@@ -240,6 +242,7 @@ final class NetworkScanViewModel: ObservableObject {
         enrichmentCoordinator.cancelAll()
         rechecking.removeAll()
         recheckedAt.removeAll()
+        silentRechecks.removeAll()
         enrichedIPsThisScan.removeAll()
         cameraHintIPs.removeAll()
         refusedProbeIPs.removeAll()
@@ -448,6 +451,14 @@ final class NetworkScanViewModel: ObservableObject {
     /// its carried result. While the scan start still holds the previous list, the result is stored without rebuilding last scan's rows.
     func ingestEnrichment(ip: String, enrichments: [DeviceEnrichment], completesProbeSet: Bool = true, upnpName: String? = nil,
                           unopened: DeviceEnrichmentCoordinator.UnopenedPorts? = nil) {
+        if completesProbeSet, let id = rechecking[ip], unopened?.refused.isEmpty ?? true, enrichments.allSatisfy({ $0.openPorts.isEmpty }) {
+            // Nothing answered, as when the device sleeps or left. That says nothing about its ports, so the earlier results stand.
+            rechecking[ip] = nil
+            silentRechecks.insert(id)
+            rawEnrichmentsByIP[ip] = carriedEnrichmentsByIP.removeValue(forKey: ip)?.value ?? []
+            settledIPsThisScan.insert(ip)
+            return apply(raw: lastRaw)
+        }
         if let unopened { unopenedPortsByIP[ip] = unopened }
         if let upnpName { upnpNameByIP[ip] = Stamped(value: upnpName, generation: scanGeneration) }
         store(ip: ip, enrichments: enrichments, completesProbeSet: completesProbeSet)
@@ -468,6 +479,7 @@ final class NetworkScanViewModel: ObservableObject {
     func recheck(_ device: DiscoveredDevice) {
         guard canRecheck(device), let ip = probeTargetByIP[device.ipAddress] else { return }
         rechecking[ip] = device.id
+        silentRechecks.remove(device.id)
         carriedEnrichmentsByIP[ip] = Stamped(value: rawEnrichmentsByIP[ip] ?? [], generation: scanGeneration)
         rawEnrichmentsByIP[ip] = nil
         settledIPsThisScan.remove(ip)

@@ -111,6 +111,22 @@ struct FindingDetailView: View {
     }
 }
 
+/// What a tapped row opens, fixed at the tap: accepting a finding or checking again can remove its row while the page is open.
+struct OpenFindings: Hashable {
+    let findings: [SecurityFinding]
+
+    static func == (a: Self, b: Self) -> Bool { a.findings.map(\.id) == b.findings.map(\.id) }
+    func hash(into hasher: inout Hasher) { hasher.combine(findings.map(\.id)) }
+}
+
+extension View {
+    func opensFindings(_ open: Binding<OpenFindings?>, linksToDevice: Bool = true) -> some View {
+        navigationDestination(item: open) { open in
+            if open.findings.count == 1 { FindingDetailView(open.findings[0], linksToDevice: linksToDevice) } else { FindingDevicesView(findings: open.findings) }
+        }
+    }
+}
+
 /// Asks one device again without a scan of the whole network.
 struct RecheckButton: View {
     @EnvironmentObject private var scanVM: NetworkScanViewModel
@@ -126,6 +142,9 @@ struct RecheckButton: View {
             }
         }
         .disabled(!scanVM.canRecheck(device))
+        if scanVM.silentRechecks.contains(device.id) {
+            Text("It did not answer. What is shown is from the earlier check.").foregroundStyle(.secondary)
+        }
     }
 }
 

@@ -38,6 +38,8 @@ final class LANInventory: ObservableObject {
 
     /// Fires after records or bindings change, so the scan view model can refresh the saved fields on its rows.
     let changes = PassthroughSubject<Void, Never>()
+    /// Records folded into another one, old id to new, for what is kept by record elsewhere.
+    let recordsAbsorbed = PassthroughSubject<[UUID: UUID], Never>()
     let store: LANInventoryStore
     let history: LANChangeStore
     var isWritable: Bool { store.isWritable }
@@ -130,6 +132,7 @@ final class LANInventory: ObservableObject {
         guard !absorbed.isEmpty else { return }
         updateHistory { try $0.remap(absorbed) }
         updatePins { $0.follow(absorbed) }
+        recordsAbsorbed.send(absorbed)
     }
 
     /// Drops pins of records that no longer exist. An empty list only counts when the user emptied it, since a file that failed to
