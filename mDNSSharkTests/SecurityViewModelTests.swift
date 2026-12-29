@@ -215,6 +215,55 @@ struct SecurityViewModelTests {
         #expect(vm.criticalFindings.isEmpty)
     }
 
+    @Test("an accepted finding stops counting, stays in the report and survives a restart") func acceptedFinding() throws {
+        let suite = "SecurityViewModelTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite)); defer { defaults.removePersistentDomain(forName: suite) }
+        let database = ThreatDatabase(bundledKEVData: Fixture.bundledKEVJSON, nistMapData: Fixture.nistMapJSON, cacheStore: MockThreatCacheStore(), fetchFeed: { throw StubError() })
+        func model() -> SecurityViewModel {
+            SecurityViewModel(threatDatabase: database, isTunnelActive: { false }, osVersion: OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 1), isPad: false, machine: "iPhone12,1", defaults: defaults)
+        }
+        var device = DiscoveredDevice(hostname: "server", ipAddress: "192.168.1.70", openPorts: [22, 23], probesSettled: true)
+        let vm = model()
+        vm.assess(devices: [device])
+        #expect(vm.toFix.map(\.title) == ["Telnet Exposed", "SSH Exposed"] && vm.toFix.allSatisfy { $0.acceptKey == nil })
+        device.saved = LANSaved(record: LANRecord(firstSeen: Date(), lastSeen: Date()))
+        vm.assess(devices: [device])
+        let ssh = try #require(vm.toFix.last)
+        vm.setAccepted(Date(), for: ssh)
+        #expect(vm.toFix.map(\.title) == ["Telnet Exposed"] && vm.acceptedFindings.map(\.title) == ["SSH Exposed"])
+        #expect(vm.current(ssh)?.id == ssh.id && vm.vulnerableDeviceCount == 1)
+        #expect(vm.exportText.contains("[ACCEPTED, WARNING] SSH Exposed") && vm.exportText.contains("Warning: 0"))
+
+        let next = model()
+        next.assess(devices: [device])
+        #expect(next.acceptedFindings.map(\.title) == ["SSH Exposed"])
+        device.saved = LANSaved(record: LANRecord(firstSeen: Date(), lastSeen: Date()))
+        next.assess(devices: [device])
+        #expect(next.acceptedFindings.isEmpty, "another saved device is not accepted")
+        let other = try #require(device.saved?.recordID), first = try #require(ssh.acceptKey.flatMap { UUID(uuidString: String($0.prefix(36))) })
+        next.followAccepted([first: other])
+        #expect(next.acceptedFindings.map(\.title) == ["SSH Exposed"], "a folded record hands its acceptance on")
+        next.removeAllAccepted()
+        #expect(model().acceptedFindings.isEmpty && defaults.dictionary(forKey: AcceptedFindings.storageKey) == nil)
+    }
+
+    @Test("the headline never says all is fine when nothing was checked") func headline() {
+        #expect(SecurityHeadline.text(toFix: 2, coverage: nil) == "2 things to fix" && SecurityHeadline.text(toFix: 1, coverage: nil) == "1 thing to fix")
+        #expect(SecurityHeadline.text(toFix: 0, coverage: ScanCoverage(checked: 0, notProbed: 3)) == "Nothing checked")
+        #expect(SecurityHeadline.text(toFix: 0, coverage: ScanCoverage(checked: 3, notProbed: 0)) == "Nothing to fix")
+    }
+
+    @Test("every checked port has a name") func portNames() {
+        #expect(Set(PortScanner.serviceNames.keys) == Set(PortScanner.ports(cameraHint: false)))
+    }
+
+    @Test("every probed service port has a rule") func exposedServicePortsHaveRules() {
+        let vm = makeViewModel()
+        vm.assess(devices: [DiscoveredDevice(hostname: "box", ipAddress: "192.168.1.63", openPorts: PortScanner.exposedServicePorts)])
+        #expect(Set(vm.findings.filter { $0.source == .portRule }.map(\.title)) == ["FTP Exposed", "NetBIOS Exposed", "SMB Exposed", "RDP Exposed", "VNC Web Interface Exposed", "VNC Exposed"])
+        #expect(vm.criticalFindings.map(\.title) == ["FTP Exposed"])
+    }
+
     @Test("an open Telnet port is critical")
     func telnetOpenPortIsCritical() {
         let vm = makeViewModel()
@@ -364,7 +413,7 @@ struct SecurityViewModelTests {
         #expect(vm.findings.contains { $0.source == .thisPhone })
         #expect(vm.onScreenFindings.isEmpty)
         #expect(vm.warningFindings.isEmpty)
-        #expect(vm.allFindingsSorted.isEmpty)
+        #expect(vm.toFix.isEmpty)
         #expect(vm.findingsByDevice.isEmpty)
     }
 

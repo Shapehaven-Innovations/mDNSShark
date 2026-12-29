@@ -41,7 +41,7 @@ struct DevicePickerSheet: View {
         let nonPinned = allDevices.filter { !pinnedIDs.contains($0.id) }
         let sorted    = nonPinned.sorted { a, b in
             let ra = rank(a), rb = rank(b)
-            return ra != rb ? ra < rb : a.ipAddress < b.ipAddress
+            return ra != rb ? ra < rb : NetworkScanner.isAddressOrdered(a.ipAddress, before: b.ipAddress)
         }
         return pinned + sorted
     }

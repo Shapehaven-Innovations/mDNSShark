@@ -19,11 +19,11 @@ enum PacketSearch {
 
     /// Addresses, ports, protocol, info and payload text; never the hex dump or the time.
     static func matches(query: SearchQuery, packet: PacketModel) -> Bool {
-        let ports = [packet.sourcePort, packet.destinationPort].compactMap { $0.map(String.init) }
+        let numbers = [packet.sourcePort, packet.destinationPort].compactMap { $0.map { Int($0) } }, ports = numbers.map(String.init)
         return query.terms.allSatisfy { term in
             switch term.field {
-            case .port: return ports.contains { $0.contains(term.text) }
-            case .host: return [packet.sourceIP, packet.destinationIP].contains { holds($0, term.text) }
+            case .port: return numbers.contains(where: term.matchesPort)
+            case .host: return [packet.sourceIP, packet.destinationIP].contains(where: term.matchesHost)
             // These describe a request, which a packet is not.
             case .method, .status, .header: return false
             case nil:

@@ -36,6 +36,13 @@ import Testing
         #expect(matches("header:users", record) == false)
     }
 
+    @Test func portsAndWholeAddressesMatchExactly() {
+        #expect(matches("port:44", record) == false)
+        func host(_ term: String, _ host: String) -> Bool { SearchQuery("host:" + term).terms[0].matchesHost(host) }
+        #expect(host("10.0.0.1", "10.0.0.1") && !host("10.0.0.1", "10.0.0.12") && host("10.0.0", "10.0.0.12"))
+        #expect(host("fe80::1", "FE80::1%en0") && !host("fe80::1", "fe80::12") && host("bank", "www.bank.com"))
+    }
+
     @Test func headerNamesAndValuesMatch() {
         #expect(matches("authorization", record))
         #expect(matches("bearer abc", record))

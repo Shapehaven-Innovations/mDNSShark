@@ -44,13 +44,13 @@ Every scan runs on your phone, with **no external servers**. The one exception i
 
 ## Security Assessment
 
-The Security tab turns scan results into findings, grouped by severity, by device, or as one list. The same finding on several devices is one row that opens to them, and each finding says what to do. Findings are exportable as a plain-text report or, with Pro Tools, as a PDF. The report says how many devices were checked and how many were not probed. Everything is computed on-device from what the scan found.
+The Security tab opens with how much there is to fix, in three lists: To fix, Info and Accepted. The same finding on several devices is one row that opens to them. Each finding has its own page with what to do and what was seen. Check again asks only that device, and a device that does not answer keeps its earlier results. Accept marks something you run on purpose: it stops counting, and reports still list it as accepted. Acceptances are kept on the phone and deleted with the saved devices. Findings are exportable as a plain-text report or, with Pro Tools, as a PDF. The report says how many devices were checked and how many were not probed. Everything is computed on-device from what the scan found.
 
 ### What it checks
 
 Each device is assessed in four layers (code: `mDNSShark/Security/SecurityViewModel.swift`):
 
-- **Exposed ports.** Telnet and FTP (cleartext logins) are Critical. VNC, RDP, SMB, NetBIOS, SSH, and RTSP are Warnings. UPnP and plain or admin HTTP/HTTPS are Informational. Only ports confirmed by a successful TCP connection count as open; a port a device merely advertises over Bonjour or SSDP does not.
+- **Exposed ports.** Every device is tried on 18 TCP ports, listed under Ports checked. NetBIOS, SMB, RDP and the VNC web page are only connected to and sent nothing. Telnet and FTP (cleartext logins) are Critical. VNC, RDP, SMB, NetBIOS, SSH, and RTSP are Warnings. UPnP and plain or admin HTTP/HTTPS are Informational. Only ports confirmed by a successful TCP connection count as open; a port a device merely advertises over Bonjour or SSDP does not.
 - **Changed certificate.** An HTTPS port whose certificate has a different name or issuer than in the last scan is a Warning. A new certificate with the same name and issuer is Informational, since many devices renew their own.
 - **Bonjour services.** Services a device announces over mDNS (`_telnet._tcp`, `_ssh._tcp`, `_smb._tcp`, and so on) are Informational, since an advertisement does not confirm an open port.
 - **Manufacturer advisories.** The device's manufacturer, as identified by the scan, is matched by whole word against 28 vendors in `mDNSShark/Resources/nist_cpe_map.json` (`vendorAdvisories`). A matched vendor is then checked against:

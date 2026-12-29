@@ -40,7 +40,7 @@ struct LANRecordEditor: View {
                     .autocorrectionDisabled()
                     .accessibilityLabel("Name")
             }
-            LabeledContent("Type") { typeMenu }
+            typeMenu
         } header: {
             if let header { Text(verbatim: header).textCase(nil) }
         } footer: {
@@ -124,6 +124,8 @@ struct LANRecordEditor: View {
             .pickerStyle(.inline)
         } label: {
             HStack(spacing: 6) {
+                Text("Type").foregroundStyle(.primary)
+                Spacer(minLength: 8)
                 if followsScan { AppBadge(text: "Detected", color: AppColors.Badge.neutral) }
                 Image(systemName: chosenType.symbol).foregroundStyle(.secondary)
                 Text(chosenType.label).foregroundStyle(.primary)
@@ -131,6 +133,8 @@ struct LANRecordEditor: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
+            // The whole row opens the menu, not only the value.
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Type")
@@ -314,7 +318,10 @@ struct LANRecordEditSheet: View {
                     Button("Save") {
                         switch save() {
                         case .success: dismiss()
-                        case .failure(let error): errorMessage = error.message
+                        case .failure(let error):
+                            errorMessage = error.message
+                            // The message sits at the bottom, where the keyboard would cover it.
+                            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                         }
                     }
                     .bold()

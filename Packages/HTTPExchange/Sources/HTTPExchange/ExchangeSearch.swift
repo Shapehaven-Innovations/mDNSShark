@@ -12,6 +12,21 @@ public struct SearchQuery: Equatable, Sendable {
             self.field = field
             self.text = text
         }
+
+        /// A complete IP address matches only itself, so 10.0.0.1 does not find 10.0.0.12; anything shorter matches as a part.
+        public func matchesHost(_ host: String) -> Bool {
+            let host = host.lowercased()
+            guard Self.isAddress(text) else { return host.contains(text) }
+            return host == text || (!text.contains("%") && host.prefix { $0 != "%" } == text)
+        }
+
+        public func matchesPort(_ port: Int) -> Bool { String(port) == text }
+
+        private static func isAddress(_ text: String) -> Bool {
+            let bare = String(text.prefix { $0 != "%" })
+            var v4 = in_addr(), v6 = in6_addr()
+            return inet_pton(AF_INET, bare, &v4) == 1 || inet_pton(AF_INET6, bare, &v6) == 1
+        }
     }
 
     public var terms: [Term]
@@ -41,14 +56,14 @@ public enum ExchangeSearch {
         return lines.joined(separator: "\n").lowercased()
     }
 
-    /// Every term must match, as a substring without case; a status matches from its first digit, so "status:4" finds every 4xx.
+    /// Every term must match, as a substring without case. A port and a complete address match whole, and a status matches from its first digit, so "status:4" finds every 4xx.
     public static func matches(_ query: SearchQuery, record: HTTPExchangeRecord, indexText: String) -> Bool {
         query.terms.allSatisfy { term in
             switch term.field {
             case nil: return indexText.contains(term.text)
-            case .host: return record.host.lowercased().contains(term.text)
+            case .host: return term.matchesHost(record.host)
             case .method: return record.request?.method?.lowercased().contains(term.text) ?? false
-            case .port: return String(record.destinationPort).contains(term.text)
+            case .port: return term.matchesPort(Int(record.destinationPort))
             case .header: return headerLines(of: record).contains { $0.lowercased().contains(term.text) }
             case .status: return matchesStatus(term.text, record: record)
             }

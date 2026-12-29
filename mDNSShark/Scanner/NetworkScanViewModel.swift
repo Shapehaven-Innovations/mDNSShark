@@ -11,6 +11,12 @@ final class NetworkScanViewModel: ObservableObject {
     /// Advertisements with no resolved device (no IP, or a host name no device carries); shown as services, never counted as devices.
     @Published var unattachedServices: [DiscoveredService] = []
     @Published var isScanning: Bool = false
+    /// Devices being asked again on the user's tap, by probed address.
+    @Published private var rechecking: [String: UUID] = [:]
+    /// When a device was last asked again since the scan.
+    @Published private(set) var recheckedAt: [UUID: Date] = [:]
+    /// Devices that gave no answer when asked again, so what is shown is still from before.
+    @Published private(set) var silentRechecks = Set<UUID>()
     /// Sent after the final rows are applied when a scan really ends, so listeners read the finished list.
     let scanFinished = PassthroughSubject<Void, Never>()
     /// Sent when a pass lands after the scan with no change to `devices`, so evidence only the inventory reads still gets saved.
@@ -234,6 +240,9 @@ final class NetworkScanViewModel: ObservableObject {
     /// their address goes unseen for three whole scans, so a recycled DHCP address does not inherit a long-gone host.
     func resetForNewScan() {
         enrichmentCoordinator.cancelAll()
+        rechecking.removeAll()
+        recheckedAt.removeAll()
+        silentRechecks.removeAll()
         enrichedIPsThisScan.removeAll()
         cameraHintIPs.removeAll()
         refusedProbeIPs.removeAll()
@@ -442,9 +451,18 @@ final class NetworkScanViewModel: ObservableObject {
     /// its carried result. While the scan start still holds the previous list, the result is stored without rebuilding last scan's rows.
     func ingestEnrichment(ip: String, enrichments: [DeviceEnrichment], completesProbeSet: Bool = true, upnpName: String? = nil,
                           unopened: DeviceEnrichmentCoordinator.UnopenedPorts? = nil) {
+        if completesProbeSet, let id = rechecking[ip], unopened?.refused.isEmpty ?? true, enrichments.allSatisfy({ $0.openPorts.isEmpty }) {
+            // Nothing answered, as when the device sleeps or left. That says nothing about its ports, so the earlier results stand.
+            rechecking[ip] = nil
+            silentRechecks.insert(id)
+            rawEnrichmentsByIP[ip] = carriedEnrichmentsByIP.removeValue(forKey: ip)?.value ?? []
+            settledIPsThisScan.insert(ip)
+            return apply(raw: lastRaw)
+        }
         if let unopened { unopenedPortsByIP[ip] = unopened }
         if let upnpName { upnpNameByIP[ip] = Stamped(value: upnpName, generation: scanGeneration) }
         store(ip: ip, enrichments: enrichments, completesProbeSet: completesProbeSet)
+        if completesProbeSet, let id = rechecking.removeValue(forKey: ip) { recheckedAt[id] = Date() }
         guard !holdingUntilFirstResult else { return }
         apply(raw: lastRaw)
     }
@@ -456,6 +474,27 @@ final class NetworkScanViewModel: ObservableObject {
             carriedEnrichmentsByIP.removeValue(forKey: ip)
         }
     }
+
+    /// Asks one device again: the same probe set as the scan, once. Its last results stay on screen until the new ones land.
+    func recheck(_ device: DiscoveredDevice) {
+        guard canRecheck(device), let ip = probeTargetByIP[device.ipAddress] else { return }
+        rechecking[ip] = device.id
+        silentRechecks.remove(device.id)
+        carriedEnrichmentsByIP[ip] = Stamped(value: rawEnrichmentsByIP[ip] ?? [], generation: scanGeneration)
+        rawEnrichmentsByIP[ip] = nil
+        settledIPsThisScan.remove(ip)
+        if fetchedGoogleWifiIPs.contains(ip) { heldGoogleWifiIPs.insert(ip) }
+        let location = lastRaw.first { $0.resolvedIPAddress == ip && $0.locationURL != nil }?.locationURL
+        if device.isOnLocalSubnet == false { passARPGate(ip: ip, locationURL: location, arpMAC: nil) } else { startARPGate(ip: ip, locationURL: location) }
+    }
+
+    /// Only a device the finished scan has checked; during a scan it is being checked anyway.
+    func canRecheck(_ device: DiscoveredDevice) -> Bool {
+        !isScanning && !scanner.isScanning && !isRechecking(device) && device.probeCoverage == .probed
+            && probeTargetByIP[device.ipAddress].map(settledIPsThisScan.contains) == true
+    }
+
+    func isRechecking(_ device: DiscoveredDevice) -> Bool { rechecking.values.contains(device.id) }
 
     /// Merges and publishes, assigning only when the result changed so SwiftUI and the assess pipeline see real changes only.
     func apply(raw: [NetworkScanner.Device]) {
@@ -496,7 +535,7 @@ final class NetworkScanViewModel: ObservableObject {
         guard !heldDevicesByID.isEmpty || !heldServices.isEmpty else { return merged }
         let settledKeys = Set(raw.filter { $0.resolveSettled && $0.serviceType.hasPrefix("_") }.map { "\($0.serviceType)|\($0.serviceName)" })
         var devices = merged.devices
-        for held in heldDevicesByID.values.sorted(by: { $0.ipAddress < $1.ipAddress }) {
+        for held in heldDevicesByID.values.sorted(by: { NetworkScanner.isAddressOrdered($0.ipAddress, before: $1.ipAddress) }) {
             if let i = devices.firstIndex(where: { $0.id == held.id }) ?? devices.firstIndex(where: { $0.ipAddress == held.ipAddress }) {
                 for service in held.bonjourServices where !settledKeys.contains(service.id) && !devices[i].bonjourServices.contains(where: { $0.id == service.id }) {
                     devices[i].bonjourServices.append(service)
@@ -506,7 +545,7 @@ final class NetworkScanViewModel: ObservableObject {
                 devices.append(held)
             }
         }
-        devices.sort { $0.ipAddress < $1.ipAddress }
+        devices.sort { NetworkScanner.isAddressOrdered($0.ipAddress, before: $1.ipAddress) }
         var services = merged.services
         let attachedKeys = Set(devices.flatMap(\.bonjourServices).map(\.id))
         let liveServiceIDs = Set(services.map(\.id))
@@ -781,7 +820,7 @@ final class NetworkScanViewModel: ObservableObject {
         for ip in Array(byIP.keys) where byIP[ip]?.isOwnPhone(ownKeys: ownKeys) == true {
             byIP[ip]?.applyOwnPhoneFacts(model: phone.model, os: "\(phone.systemName) \(phone.systemVersion)")
         }
-        let rows = Array(byIP.values).sorted { $0.ipAddress < $1.ipAddress }
+        let rows = Array(byIP.values).sorted { NetworkScanner.isAddressOrdered($0.ipAddress, before: $1.ipAddress) }
         logger.debug("mergeScan: raw=\(raw.count) devices=\(rows.count) services=\(services.count)")
         for row in rows {
             let names = row.bonjourServices.map(\.serviceName).joined(separator: ", ")

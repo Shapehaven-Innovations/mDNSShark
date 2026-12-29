@@ -13,6 +13,7 @@ struct DeviceDetailView: View {
     @State private var editing = false
     @State private var confirmingForget = false
     @State private var openRequest: RequestOpening?
+    @State private var openFinding: OpenFindings?
 
     /// Set for a saved device that is not in the scan: the screen then shows only its saved record.
     private let savedRecordID: UUID?
@@ -194,7 +195,10 @@ struct DeviceDetailView: View {
                     TitledCard(title: "Findings") {
                         VStack(alignment: .leading, spacing: 10) {
                             ForEach(device.securityFindings) { finding in
-                                FindingRowView(finding: finding, showDeviceName: false)
+                                Button { openFinding = OpenFindings(findings: [finding]) } label: {
+                                    FindingRowView(finding: finding, showDeviceName: false, showStep: false).tapTarget()
+                                }
+                                .buttonStyle(.plain)
                                 if finding.id != device.securityFindings.last?.id { Divider() }
                             }
                         }
@@ -255,6 +259,7 @@ struct DeviceDetailView: View {
             .padding(.horizontal).padding(.vertical, 8)
         }
         .detailScreen("Device details")
+        .opensFindings($openFinding, linksToDevice: false)
     }
 
     /// The Saved badge with Edit and Reset, laid out like the Bluetooth saved controls. Edit opens the sheet,
@@ -346,6 +351,7 @@ struct DeviceDetailView: View {
         let summary = PortsAndServices(device: device)
         return TitledCard(title: "Ports and Services") {
             VStack(alignment: .leading, spacing: 10) {
+                if device.probeCoverage == .probed { RecheckButton(device: device).font(.subheadline).buttonStyle(.borderless).frame(minHeight: 44) }
                 if summary.isEmpty {
                     Text("No open or advertised ports.").font(.caption).foregroundColor(.secondary)
                 }

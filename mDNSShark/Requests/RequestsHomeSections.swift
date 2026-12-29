@@ -50,6 +50,7 @@ struct RequestsHomeSections: View {
     let showProTools: () -> Void
     @State private var isClearing = false
     @State private var isPasteEmpty = false
+    @State private var deleting: UUID?
 
     private var isEmpty: Bool { store.drafts.isEmpty && store.saved.isEmpty && store.history.isEmpty }
 
@@ -79,7 +80,13 @@ struct RequestsHomeSections: View {
         if !store.saved.isEmpty {
             Section {
                 ForEach(store.saved) { request in
-                    row(RequestRowModel(request: request), .saved(request)) { store.remove(saved: request.id) }
+                    row(RequestRowModel(request: request), .saved(request), asksFirst: true) { deleting = request.id }
+                        .alert("Delete saved request?", isPresented: Binding(get: { deleting == request.id }, set: { if !$0 { deleting = nil } })) {
+                            Button("Delete", role: .destructive) { store.remove(saved: request.id) }
+                            Button("Cancel", role: .cancel) {}
+                        } message: {
+                            Text("This cannot be undone.")
+                        }
                 }
             } header: {
                 header(purchase.hasProTools ? "Saved" : "Saved  \(store.saved.count) of \(RequestStore.freeSavedCap)")
@@ -127,10 +134,10 @@ struct RequestsHomeSections: View {
 
     private func header(_ title: String) -> some View { Text(title).accessibilityAddTraits(.isHeader) }
 
-    private func row(_ model: RequestRowModel, _ opening: RequestOpening, delete: @escaping () -> Void) -> some View {
+    private func row(_ model: RequestRowModel, _ opening: RequestOpening, asksFirst: Bool = false, delete: @escaping () -> Void) -> some View {
         Button { open(opening) } label: { RequestRowView(model: model) }
             .buttonStyle(.plain)
-            .swipeActions(edge: .trailing) { Button("Delete", systemImage: "trash", role: .destructive, action: delete) }
+            .swipeActions(edge: .trailing) { Button("Delete", systemImage: "trash", role: asksFirst ? nil : .destructive, action: delete).tint(.red) }
     }
 }
 

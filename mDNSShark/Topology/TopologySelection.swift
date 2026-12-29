@@ -21,7 +21,7 @@ struct TopologySelection {
         let hubCount = matches(hub) ? 1 : 0
         let total = matching.count + hubCount
         if total == 0 {
-            note = "No devices match the current filter."
+            note = devices.count > 1 ? "No other devices match the current filter." : "No devices match the current filter."
         } else {
             note = drawn.count < matching.count ? "Showing \(drawn.count + hubCount) of \(total) devices" : nil
         }

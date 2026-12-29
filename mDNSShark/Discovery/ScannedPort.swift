@@ -99,10 +99,20 @@ class PortScanner {
     /// Camera ports scanned on every on-subnet host: 554 RTSP gets one OPTIONS request, and 8000 is only listened on.
     static let cameraProbePorts = [554, 8000]
 
+    /// File sharing and remote control services: 21 FTP and 5900 VNC greet on their own, so their greeting is read.
+    static let exposedServicePorts = [21, 139, 445, 3389, 5800, 5900]
+    /// NetBIOS, SMB, RDP and the VNC web page wait for the client, so the scanner only connects, sends nothing and closes at once.
+    static let silentServicePorts = [139, 445, 3389, 5800]
+
+    /// What usually answers on each port, for the list of checked ports.
+    static let serviceNames = [21: "FTP", 22: "SSH", 23: "Telnet", 53: "DNS", 80: "HTTP", 139: "NetBIOS", 443: "HTTPS", 445: "SMB", 554: "RTSP",
+                               3389: "RDP", 5800: "VNC web page", 5900: "VNC", 6789: "UniFi speed test", 7442: "UniFi Protect", 7447: "UniFi Protect",
+                               8000: "Hikvision control", 8080: "HTTP alternate", 8443: "HTTPS alternate"]
+
     /// The ports for one host: the always set, plus the connect-only camera ports (no bytes written) only when the host already
     /// looks like a camera. Every other host is never scanned on those ports.
     static func ports(cameraHint: Bool) -> [Int] {
-        uniFiRelevantPorts + cameraProbePorts + (cameraHint ? CameraPortBanner.connectOnlyPorts : [])
+        uniFiRelevantPorts + cameraProbePorts + exposedServicePorts + (cameraHint ? CameraPortBanner.connectOnlyPorts : [])
     }
 
     private let rtspPort: Int
@@ -112,7 +122,7 @@ class PortScanner {
     private let tlsPorts: Set<Int>
 
     /// The defaults are the production ports; tests pass loopback ports so no fixed port is ever bound.
-    init(rtspPort: Int = 554, hikvisionControlPort: Int = 8000, connectOnlyPorts: Set<Int> = Set(CameraPortBanner.connectOnlyPorts),
+    init(rtspPort: Int = 554, hikvisionControlPort: Int = 8000, connectOnlyPorts: Set<Int> = Set(CameraPortBanner.connectOnlyPorts + PortScanner.silentServicePorts),
          httpPorts: Set<Int> = PortScanner.httpPlainPorts, tlsPorts: Set<Int> = PortScanner.httpTLSPorts) {
         self.rtspPort = rtspPort
         self.hikvisionControlPort = hikvisionControlPort

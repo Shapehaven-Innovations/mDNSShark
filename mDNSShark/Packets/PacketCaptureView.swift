@@ -364,7 +364,8 @@ struct PacketCaptureScreen: View {
                                        listenerStatus: SharedSettings.mdnsListenerStatus)
         }
         if let decrypted { return decrypted.text }
-        return captureManager.isCapturing ? nil : "Start a capture to see this iPhone's traffic."
+        if captureManager.isCapturing { return nil }
+        return captureManager.packets.isEmpty ? "Start a capture to see this iPhone's traffic." : "No packets of this kind in this capture."
     }
 
     /// The TLS Inspection offer above the packets. Hidden for good once closed, including after relaunches.

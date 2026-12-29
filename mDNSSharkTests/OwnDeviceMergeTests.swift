@@ -221,9 +221,9 @@ struct OwnDeviceMergeTests {
 
         let devices = viewModel(own: fieldPhone).merge(raw: rows)
 
-        #expect(devices.map(\.ipAddress) == ["192.168.8.1", "192.168.8.123", "192.168.8.50"])
-        #expect(devices[1].hostname == "iPhone.local.")
-        #expect(devices[1].bonjourServices.map(\.serviceType) == ["_rdlink._tcp"])
+        #expect(devices.map(\.ipAddress) == ["192.168.8.1", "192.168.8.50", "192.168.8.123"])
+        #expect(devices[2].hostname == "iPhone.local.")
+        #expect(devices[2].bonjourServices.map(\.serviceType) == ["_rdlink._tcp"])
     }
 
     @Test("a zone or case difference between the resolved address and getifaddrs does not break the match; the resolved spelling is kept once")

@@ -1,6 +1,7 @@
 // mDNSSharkTests/ProbeGateTests.swift
 import Testing
 import Foundation
+import DeviceFingerprint
 @testable import mDNSShark
 
 @MainActor
@@ -52,6 +53,34 @@ struct ProbeGateTests {
         #expect(log.ips == ["10.10.30.40"])
         #expect(devices.map(\.probesSettled) == [false])
         #expect(devices.map(\.isOnLocalSubnet) == [true])
+    }
+
+    @Test("Check again asks one device once more, keeps its ports until the answer and then drops a closed one")
+    func recheck() throws {
+        let log = Log()
+        let vm = viewModel(log: log)
+        vm.apply(raw: [bonjourRow(name: "Printer", ip: "10.10.30.40", host: "printer.local."), bonjourRow(name: "Nas", ip: "10.10.30.41", host: "nas.local.")])
+        let pending = try #require(vm.devices.first)
+        vm.recheck(pending)
+        #expect(log.ips.count == 2, "a device still being checked is not asked again")
+        func answer(_ ports: [Int]) { vm.ingestEnrichment(ip: "10.10.30.40", enrichments: [DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: ports, source: .portBanner)]) }
+        answer([22, 80])
+        let device = try #require(vm.devices.first)
+        #expect(device.openPorts == [22, 80] && vm.canRecheck(device))
+        vm.recheck(device)
+        vm.recheck(device)
+        #expect(log.ips == ["10.10.30.40", "10.10.30.41", "10.10.30.40"] && vm.isRechecking(device))
+        #expect(vm.devices.first?.openPorts == [22, 80] && vm.devices.first?.probesSettled == true)
+        answer([80])
+        #expect(vm.devices.first?.openPorts == [80] && !vm.isRechecking(device) && vm.recheckedAt[device.id] != nil)
+
+        vm.recheck(device)
+        vm.ingestEnrichment(ip: "10.10.30.40", enrichments: [], unopened: .init(refused: [], timedOut: [22, 80]))
+        #expect(vm.devices.first?.openPorts == [80] && vm.silentRechecks == [device.id], "a sleeping device keeps what was known")
+        #expect(vm.canRecheck(device) && vm.unopenedPortsByIP["10.10.30.40"] == nil)
+        vm.recheck(device)
+        vm.ingestEnrichment(ip: "10.10.30.40", enrichments: [], unopened: .init(refused: [80], timedOut: [22]))
+        #expect(vm.devices.first?.openPorts == [] && vm.silentRechecks.isEmpty, "a refusal is an answer")
     }
 
     @Test("the phone's own row is probed as before")

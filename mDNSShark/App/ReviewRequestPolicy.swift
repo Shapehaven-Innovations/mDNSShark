@@ -122,5 +122,5 @@ final class ReviewAskGuard {
 
 /// Where the About "Send feedback" row sends people, so unhappy users have a direct path that is not a review.
 enum ReviewPrompt {
-    static let feedbackURL = URL(string: "https://github.com/Shapehaven-Innovations/mDNSShark/issues/new")!
+    static let feedbackURL = SettingsView.supportURL
 }

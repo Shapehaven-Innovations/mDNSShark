@@ -60,7 +60,7 @@ struct TopologySelectionTests {
     @Test("no match keeps the hub and says so") func noMatch() {
         let map = select(network(3), matching: [])
         #expect(map.hub?.hostname == "gate" && map.others.isEmpty)
-        #expect(map.note == "No devices match the current filter.")
+        #expect(map.note == "No other devices match the current filter.")
         #expect(select([]).hub == nil && select([]).note == nil)
     }
 }

@@ -49,7 +49,7 @@ struct CVETier: Identifiable, Equatable {
 }
 
 struct SecurityFinding: Identifiable, Equatable {
-    let id: UUID
+    private(set) var id: UUID
     let deviceID: UUID
     let deviceName: String
     let deviceIcon: String
@@ -65,6 +65,10 @@ struct SecurityFinding: Identifiable, Equatable {
     let cveTiers: [CVETier]
     /// The open port the finding is about.
     let port: Int?
+    /// What an acceptance is stored under; nil for a finding that cannot be accepted.
+    let acceptKey: String?
+    /// When the user accepted it, nil while it counts as something to fix.
+    var acceptedAt: Date?
 
     init(
         id: UUID = UUID(),
@@ -80,7 +84,9 @@ struct SecurityFinding: Identifiable, Equatable {
         cveID: String? = nil,
         referenceURL: URL? = nil,
         cveTiers: [CVETier] = [],
-        port: Int? = nil
+        port: Int? = nil,
+        acceptKey: String? = nil,
+        acceptedAt: Date? = nil
     ) {
         self.id = id
         self.deviceID = deviceID
@@ -96,16 +102,15 @@ struct SecurityFinding: Identifiable, Equatable {
         self.referenceURL = referenceURL
         self.cveTiers = cveTiers
         self.port = port
+        self.acceptKey = acceptKey
+        self.acceptedAt = acceptedAt
     }
 
     /// Same finding with a different identity, so a re-assessment can keep an unchanged row's ID.
     func withID(_ id: UUID) -> SecurityFinding {
-        SecurityFinding(
-            id: id, deviceID: deviceID, deviceName: deviceName, deviceIcon: deviceIcon, rawName: rawName,
-            severity: severity, title: title, description: description,
-            recommendation: recommendation, source: source,
-            cveID: cveID, referenceURL: referenceURL, cveTiers: cveTiers, port: port
-        )
+        var copy = self
+        copy.id = id
+        return copy
     }
 }
 
@@ -114,7 +119,10 @@ extension SecurityFinding {
 
     /// An advisory is about the maker, so it never reads as a warning about this device.
     var label: String { source == .vendorAdvisory ? Self.advisoryLabel : severity.label }
-    var exportLabel: String { source == .vendorAdvisory ? "VENDOR ADVISORY" : severity.exportLabel }
+    var exportLabel: String { source == .vendorAdvisory ? "VENDOR ADVISORY" : (acceptedAt == nil ? "" : "ACCEPTED, ") + severity.exportLabel }
+
+    /// A device's own critical or warning finding that the user has not accepted.
+    var needsFixing: Bool { severity >= .warning && source != .vendorAdvisory && source != .thisPhone && acceptedAt == nil }
 
     struct Step: Equatable {
         let symbol: String
@@ -138,9 +146,9 @@ extension SecurityFinding {
 }
 
 extension Sequence where Element == SecurityFinding {
-    /// Worst severity from findings about this device itself; vendor advisories are excluded because they flag the manufacturer, not the device.
+    /// Worst severity from findings about this device itself; vendor advisories flag the manufacturer and accepted findings are fine by the user, so neither counts.
     var worstDeviceSeverity: Severity? {
-        filter { $0.source != .vendorAdvisory }.map(\.severity).max()
+        filter { $0.source != .vendorAdvisory && $0.acceptedAt == nil }.map(\.severity).max()
     }
 
     var hasVendorAdvisory: Bool { contains { $0.source == .vendorAdvisory } }
