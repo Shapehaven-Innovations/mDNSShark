@@ -6,6 +6,10 @@ extension RequestDraft {
     /// Sent as captured, these would break the new request: iOS frames the body itself and decodes only what it asked for.
     private static let turnedOffHeaders: Set<String> = ["accept-encoding", "transfer-encoding"]
 
+    static func importedHeader(_ name: String, _ value: String) -> HeaderField {
+        HeaderField(name: name, value: value, enabled: !turnedOffHeaders.contains(name.lowercased()))
+    }
+
     /// A captured request to edit, and a note when its body could not be taken over. Nil when the record has no request.
     static func captured(_ record: HTTPExchangeRecord) -> (draft: RequestDraft, note: String?)? {
         guard let request = record.request, let method = request.method, let url = record.url else { return nil }

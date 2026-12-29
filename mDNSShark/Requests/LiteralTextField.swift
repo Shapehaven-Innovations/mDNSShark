@@ -75,7 +75,8 @@ private struct LiteralTextView: UIViewRepresentable {
         func textViewDidChange(_ view: UITextView) { parent.text = view.text }
 
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-            guard !parent.allowsNewLines, text.contains(where: \.isNewline) else { return true }
+            // The line breaks of a cURL command separate its options.
+            guard !parent.allowsNewLines, text.contains(where: \.isNewline), !CurlCommand.isCommand(text) else { return true }
             if text == "\n" {
                 view.resignFirstResponder()
             } else if let start = view.position(from: view.beginningOfDocument, offset: range.location),

@@ -12,6 +12,7 @@ struct RequestEditorView: View {
     @State private var export = ExportState()
     @State private var isNaming = false
     @State private var typedName = ""
+    @State private var notice: String?
     @ObservedObject private var purchase = PurchaseManager.shared
 
     private static let methods = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
@@ -61,6 +62,7 @@ struct RequestEditorView: View {
             Button("Cancel", role: .cancel) {}
         }
         .exports(kind: "response", state: $export)
+        .noticeToast($notice)
         .onLinkArrival { dismiss() }
         // Also covers a capture that starts or stops while this screen is open.
         .task(id: "\(captureManager.isCapturing) \(captureManager.isTunnelDisconnected) \(scenePhase == .active)") { await model.refreshCapture() }
@@ -84,6 +86,8 @@ struct RequestEditorView: View {
                     isNaming = true
                 }
                 .disabled(model.isBlank)
+                Button(purchase.hasProTools ? "Copy as cURL" : "Copy as cURL, Pro Tools", systemImage: "doc.on.doc", action: copyCurl)
+                    .disabled(model.isBlank)
                 Button("Clear request", systemImage: "trash", role: .destructive) { model.clear() }.disabled(model.isBlank)
             } label: { Image(systemName: "ellipsis.circle").tapTarget() }
             .accessibilityLabel("Actions")
@@ -99,6 +103,11 @@ struct RequestEditorView: View {
                 Button("Stop") { model.cancel() }
             }
         }
+    }
+
+    private func copyCurl() {
+        guard purchase.hasProTools else { return export.sheet = .proTools }
+        notice = model.curlCommand.map(ExchangeActions.copyCommand) ?? ExchangeActions.noCommandText
     }
 
     private func announceResult() {
@@ -128,6 +137,12 @@ struct RequestEditorView: View {
                 .accessibilityLabel("Method")
                 .accessibilityValue(model.method)
                 LiteralTextField(label: "URL", text: $model.url, prompt: "https://", keyboard: .URL)
+            }
+            if model.isCurlCommand {
+                Button(purchase.hasProTools ? "Fill from cURL" : "Fill from cURL, Pro Tools", systemImage: "text.badge.checkmark") {
+                    if purchase.hasProTools { model.fillFromCurl() } else { export.sheet = .proTools }
+                }
+                .frame(minHeight: 28)
             }
             if let problem = model.problem, problem.headerID == nil { ProblemText(text: problem.text) }
             if let note = model.note { Label(note, systemImage: "info.circle").font(.footnote).foregroundStyle(.secondary) }

@@ -11,6 +11,7 @@ final class ExchangeActions: ObservableObject {
     @Published var exportFailed = false
     @Published var openRequest: RequestOpening?
 
+    nonisolated static let noCommandText = "This request cannot be written as a command."
     static let notShownText = "The share sheet could not open. Try again."
 
     private let store: ExchangeStore
@@ -38,12 +39,17 @@ final class ExchangeActions: ObservableObject {
         guard purchase.hasProTools else { paywall = .proTools; return }
         Task {
             guard let record = await store.full(row), let command = CurlFormatter.command(for: record) else {
-                notice = "This request cannot be written as a command."
+                notice = Self.noCommandText
                 return
             }
-            UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: command]], options: Self.clipboardOptions(now: Date()))
-            notice = "Copied. Clears from the clipboard in 60 seconds."
+            notice = Self.copyCommand(command)
         }
+    }
+
+    /// Returns what to tell the user.
+    static func copyCommand(_ command: String) -> String {
+        UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: command]], options: clipboardOptions(now: Date()))
+        return "Copied. Clears from the clipboard in 60 seconds."
     }
 
     /// A command holds cookies and tokens, so it stays on this device and expires.
@@ -109,21 +115,7 @@ struct ExchangeActionsHost: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .overlay(alignment: .bottom) {
-                if let notice = actions.notice {
-                    Text(notice).font(.footnote.weight(.semibold)).multilineTextAlignment(.center)
-                        .padding(.horizontal, 16).padding(.vertical, 10)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-                        .padding(16)
-                        .transition(.opacity)
-                        .task(id: notice) {
-                            AccessibilityNotification.Announcement(notice).post()
-                            try? await Task.sleep(for: .seconds(3))
-                            if !Task.isCancelled { actions.notice = nil }
-                        }
-                }
-            }
-            .animation(.default, value: actions.notice)
+            .noticeToast($actions.notice)
             .sheet(item: $actions.paywall) { PaywallView(purchase: .shared, context: $0) }
             .alert("Export failed", isPresented: $actions.exportFailed) {
                 Button("OK", role: .cancel) {}
@@ -132,5 +124,26 @@ struct ExchangeActionsHost: ViewModifier {
             }
             .requestEditor($actions.openRequest)
             .onLinkArrival { actions.paywall = nil }
+    }
+}
+
+extension View {
+    /// A short message at the bottom that goes away after three seconds.
+    func noticeToast(_ notice: Binding<String?>) -> some View {
+        overlay(alignment: .bottom) {
+            if let text = notice.wrappedValue {
+                Text(text).font(.footnote.weight(.semibold)).multilineTextAlignment(.center)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                    .padding(16)
+                    .transition(.opacity)
+                    .task(id: text) {
+                        AccessibilityNotification.Announcement(text).post()
+                        try? await Task.sleep(for: .seconds(3))
+                        if !Task.isCancelled { notice.wrappedValue = nil }
+                    }
+            }
+        }
+        .animation(.default, value: notice.wrappedValue)
     }
 }

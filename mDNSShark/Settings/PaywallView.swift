@@ -163,9 +163,10 @@ struct PaywallView: View {
                 feature("doc.richtext", "Security report as PDF", "To send to a client, landlord or IT")
                 feature("clock.arrow.circlepath", "Full change history", "Earlier scans, not only the latest one")
                 feature("tablecells", "Device list as CSV or JSON", "For spreadsheets and other tools")
+                feature("paperplane", "Unlimited saved requests", "And cURL commands, pasted or copied")
             } else {
                 feature("lock.open.fill", "Decrypted requests and responses, paired", "From this iPhone, during a capture")
-                feature("checkmark.seal.fill", "Includes Pro Tools", "PDF report, full history, CSV and JSON")
+                feature("checkmark.seal.fill", "Includes Pro Tools", "PDF report, full history, CSV, JSON and cURL")
                 feature("info.circle", "Needs a CA certificate you install and trust")
             }
         }

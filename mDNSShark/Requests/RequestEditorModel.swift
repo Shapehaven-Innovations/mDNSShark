@@ -92,7 +92,8 @@ final class RequestEditorModel: ObservableObject {
             draft.savedID = saved.id
         case .prepared(let filled, let note):
             draft = filled
-            prepared = filled
+            // A pasted command is the user's own text, so closing keeps it.
+            if filled.origin != .curl { prepared = filled }
             self.note = note
         case .history(let entry):
             draft = Self.copy(entry.request)
@@ -171,6 +172,24 @@ final class RequestEditorModel: ObservableObject {
         result = nil
         note = nil
     }
+
+    var isCurlCommand: Bool { CurlCommand.isCommand(draft.url) }
+
+    /// Replaces the request with the cURL command in the address field.
+    func fillFromCurl() {
+        guard let parsed = CurlCommand.parse(draft.url) else {
+            problem = Problem(text: "This is not a complete cURL command.")
+            return
+        }
+        problem = nil
+        let filled = parsed.draft
+        (draft.method, draft.url, draft.headers, draft.body, draft.origin) = (filled.method, filled.url, filled.headers, filled.body, .curl)
+        queryRows = QueryEditor.items(from: filled.url)
+        note = parsed.note
+    }
+
+    /// Nil when the request cannot be written as a command.
+    var curlCommand: String? { CurlCommand.format(draft) }
 
     /// The draft with everything on screen, including what the URL cannot hold.
     private var current: RequestDraft {
