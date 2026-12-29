@@ -44,9 +44,7 @@ struct RequestEditorModelTests {
     }
 
     private func model(_ draft: RequestDraft? = nil, blocked: Set<String> = []) -> RequestEditorModel {
-        let store = RequestStore(directory: folder)
-        if let draft { store.setDraft(draft) }
-        return RequestEditorModel(store: store, capture: capture, blockedAddresses: { blocked }, sender: { [sender] in sender.send($0, $1) })
+        RequestEditorModel(store: RequestStore(directory: folder), opening: draft.map { .draft($0) } ?? .new, capture: capture, blockedAddresses: { blocked }, sender: { [sender] in sender.send($0, $1) })
     }
 
     private func send(_ model: RequestEditorModel) async {
@@ -225,7 +223,7 @@ struct RequestEditorModelTests {
         let first = model(RequestDraft(method: "GET", url: "https://h/?token=a+b%2f/&b=2"))
         first.queryRows[0].enabled = false
         first.keepDraft()
-        let second = model()
+        let second = model(stored.drafts.first)
         #expect(second.url == "https://h/?b=2")
         #expect(second.queryRows.map(\.name) == ["b", "token"])
         second.queryRows[1].enabled = true
@@ -263,19 +261,102 @@ struct RequestEditorModelTests {
         #expect(model.headers.map(\.name) == ["Content-Type"])
     }
 
+    private var stored: RequestStore { RequestStore(directory: folder) }
+
     @Test func theDraftSurvivesClosingAndClearingRemovesIt() {
         let first = model()
         first.keepDraft()
-        #expect(RequestStore(directory: folder).draft == nil)
+        #expect(stored.drafts.isEmpty)
         first.url = "https://h/x"
         first.method = "put"
         first.keepDraft()
-        let store = RequestStore(directory: folder)
-        #expect(store.draft?.url == "https://h/x")
-        #expect(store.draft?.method == "put")
+        #expect(stored.drafts.map(\.url) == ["https://h/x"])
+        #expect(stored.drafts.map(\.method) == ["put"])
         first.clear()
+        #expect(first.isBlank)
         first.keepDraft()
-        #expect(RequestStore(directory: folder).draft == nil)
+        #expect(stored.drafts.isEmpty)
+    }
+
+    @Test func aSentRequestLeavesNoDraftUntilItIsEdited() async {
+        let model = model(RequestDraft(method: "GET", url: "https://h/?a=1&b=2"))
+        model.queryRows[0].enabled = false
+        model.headers = [HeaderField(name: "", value: "")]
+        model.keepDraft()
+        #expect(stored.drafts.count == 1)
+        await send(model)
+        model.keepDraft()
+        #expect(stored.drafts.isEmpty)
+        #expect(stored.history.map(\.request.url) == ["https://h/?b=2"])
+        #expect(stored.history.first?.request.turnedOffQuery == ["a=1"])
+        model.method = "HEAD"
+        model.keepDraft()
+        #expect(stored.drafts.map(\.method) == ["HEAD"])
+    }
+
+    @Test func everyOutcomeIsRecordedAndARefusalIsNot() async {
+        let model = model(RequestDraft(method: "GET", url: "https://h/"))
+        sender.outcomes = [RequestSender.Outcome(error: .cancelled), RequestSender.Outcome(error: .transport(code: -1001, text: "Timed out"))]
+        await send(model)
+        await send(model)
+        model.url = "http://example.com/"
+        await send(model)
+        #expect(stored.history.map(\.error) == ["Timed out", "Stopped before the reply was complete"])
+    }
+
+    @Test func aHistoryEntryOpensWithItsReply() {
+        let store = stored
+        let request = RequestDraft(method: "GET", url: "https://h/")
+        store.record(HistoryEntry(id: UUID(), sentAt: Date(), request: request, withheld: ["Cookie"],
+                                  response: Self.response(200, body: Data("hi".utf8)), error: nil, captureStopped: false))
+        let model = RequestEditorModel(store: store, opening: .history(store.history[0]), capture: capture, blockedAddresses: { [] })
+        #expect(model.url == "https://h/")
+        #expect(model.result?.body?.text == "hi")
+        #expect(model.result?.withheld == ["Cookie"])
+        #expect(model.result?.sentAt != nil)
+        model.keepDraft()
+        #expect(store.drafts.isEmpty)
+    }
+
+    @Test func savingAndChangingASavedRequest() throws {
+        let store = stored
+        let first = RequestEditorModel(store: store, capture: capture, blockedAddresses: { [] })
+        first.url = "https://h/a?token=x"
+        #expect(first.suggestedName == "GET h/a")
+        #expect(first.saveNew(name: " Status ", hasProTools: false))
+        #expect(!first.hasUnsavedChanges)
+        first.keepDraft()
+        #expect(store.drafts.isEmpty)
+        let saved = try #require(store.saved.first)
+        #expect(saved.name == "Status")
+
+        let second = RequestEditorModel(store: store, opening: .saved(saved), capture: capture, blockedAddresses: { [] })
+        second.url = "https://h/b"
+        second.keepDraft()
+        #expect(store.saved.first?.url == "https://h/a?token=x")
+        #expect(store.drafts.first?.name == nil)
+        // The link to the saved request survives in the draft.
+        let third = RequestEditorModel(store: store, opening: .draft(store.drafts[0]), capture: capture, blockedAddresses: { [] })
+        third.saveChanges()
+        #expect(store.saved.map(\.url) == ["https://h/b"])
+        #expect(store.saved.map(\.id) == [saved.id])
+        #expect(store.saved.first?.name == "Status")
+        store.remove(saved: saved.id)
+        #expect(third.savedOriginal == nil)
+    }
+
+    @Test func theFreeLimitStopsTheEleventhSave() {
+        let store = stored
+        let model = RequestEditorModel(store: store, capture: capture, blockedAddresses: { [] })
+        model.url = "https://h/"
+        for _ in 0..<10 { #expect(model.saveNew(name: "", hasProTools: false)) }
+        #expect(!model.saveNew(name: "", hasProTools: false))
+        #expect(store.saved.count == 10)
+        // Changing one of them is still free.
+        model.url = "https://h/2"
+        model.saveChanges()
+        #expect(store.saved.last?.url == "https://h/2")
+        #expect(model.saveNew(name: "", hasProTools: true))
     }
 
     @Test func paymentTerminalsAreBlockedByAddressAndName() {

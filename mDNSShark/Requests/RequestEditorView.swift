@@ -10,6 +10,9 @@ struct RequestEditorView: View {
     @State private var isNamingMethod = false
     @State private var typedMethod = ""
     @State private var export = ExportState()
+    @State private var isNaming = false
+    @State private var typedName = ""
+    @ObservedObject private var purchase = PurchaseManager.shared
 
     private static let methods = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
     private static let responseID = "response"
@@ -52,6 +55,11 @@ struct RequestEditorView: View {
             Button("OK") { if !typedMethod.isEmpty { model.method = typedMethod } }
             Button("Cancel", role: .cancel) {}
         }
+        .alert("Save request", isPresented: $isNaming) {
+            TextField("Name", text: $typedName)
+            Button("Save") { if !model.saveNew(name: typedName, hasProTools: purchase.hasProTools) { export.sheet = .proTools } }
+            Button("Cancel", role: .cancel) {}
+        }
         .exports(kind: "response", state: $export)
         .onLinkArrival { dismiss() }
         // Also covers a capture that starts or stops while this screen is open.
@@ -67,6 +75,15 @@ struct RequestEditorView: View {
         ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
+                if model.savedOriginal != nil {
+                    Button("Save changes", systemImage: "square.and.arrow.down") { model.saveChanges() }.disabled(!model.hasUnsavedChanges)
+                }
+                Button(model.savedOriginal == nil ? "Save" : "Save as new", systemImage: "plus.square.on.square") {
+                    guard model.canSaveMore(hasProTools: purchase.hasProTools) else { return export.sheet = .proTools }
+                    typedName = model.suggestedName
+                    isNaming = true
+                }
+                .disabled(model.isBlank)
                 Button("Clear request", systemImage: "trash", role: .destructive) { model.clear() }.disabled(model.isBlank)
             } label: { Image(systemName: "ellipsis.circle").tapTarget() }
             .accessibilityLabel("Actions")
