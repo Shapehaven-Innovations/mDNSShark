@@ -180,6 +180,8 @@ Apps that use certificate pinning (banking, health, government) fail if intercep
 
 The extension uses configurable upstream DNS resolvers, a primary and a secondary. Settings has quick-select chips for Cloudflare (`1.1.1.1`), Quad9 (`9.9.9.9`), and Google (`8.8.8.8`). The default is Google Public DNS (`8.8.8.8`, `8.8.4.4`), so that provider sees lookups made during a capture. Only IPv4 addresses are accepted, and if none are valid the defaults are used. Changes apply on the next tunnel restart.
 
+Reverse lookups of private addresses (PTR or ANY over UDP, such as `1.1.168.192.in-addr.arpa`) are answered inside the tunnel with "no such name", so a public resolver does not learn your local subnet from them. A resolver on the local network still receives them. Other record types and DNS over TCP are forwarded unchanged.
+
 ### Capture Filters
 
 The **Capture** section in Settings has a chip for each protocol the capture view can show: `DNS`, `mDNS`, `HTTPS`, `HTTP`, `TCP`, `UDP`, `ICMP`. Tap a chip to turn it on or off. All are on by default. mDNS is multicast that iOS keeps on Wi-Fi and never routes into the tunnel, so the extension runs its own multicast listener on 224.0.0.251:5353 while the `mDNS` chip is on; those frames get IP and UDP headers rebuilt from socket metadata (payloads verbatim), are tagged `[reconstructed]`, and land in the same pcap with ordinary frame numbers. Only traffic to the joined group is received (no unicast mDNS replies to other hosts). The listener's last status shows under the chips. ARP is not captured.

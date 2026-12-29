@@ -35,8 +35,8 @@ enum InterfaceFunctionalType {
     /// _IOWR('i', 173, struct ifreq) with sizeof(struct ifreq) == 32 on arm64 iOS and macOS; Swift does not import _IOWR macros.
     static let ioctlRequest: UInt = 0xC02069AD
 
-    /// Name-prefix fallback for an interface whose functional type could not be read; BSD names are not API, so it only backs up the ioctl.
-    static let fallbackExcludedPrefixes = ["awdl", "llw"]
+    /// Skipped by name whatever the ioctl says: iPhones report llw0 as wifiInfra, so it would take over when en0 goes away.
+    static let excludedPrefixes = ["awdl", "llw"]
 
     static func name(_ type: UInt32?) -> String {
         switch type {
@@ -56,7 +56,7 @@ enum InterfaceFunctionalType {
 
     /// AWDL and the internal coprocessor link carry their own discovery traffic and are what mDNSResponder skips (mDNSMacOSX.c, MulticastInterface).
     static func excludes(_ type: UInt32?, name: String) -> Bool {
-        guard let type else { return fallbackExcludedPrefixes.contains { name.hasPrefix($0) } }
+        if excludedPrefixes.contains(where: { name.hasPrefix($0) }) { return true }
         return type == wifiAWDL || type == intcoproc
     }
 }

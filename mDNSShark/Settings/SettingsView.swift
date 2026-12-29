@@ -587,7 +587,7 @@ struct SettingsView: View {
         } header: {
             Text("DNS Server")
         } footer: {
-            Text("Defaults to Google. This provider sees your DNS lookups. Applies on next capture.")
+            Text("Defaults to Google. This provider sees your DNS lookups. Standard reverse lookups of private addresses are not sent to a public server. Applies on next capture.")
                 .font(.caption)
         }
     }

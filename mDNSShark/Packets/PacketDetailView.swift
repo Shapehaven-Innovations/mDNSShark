@@ -37,6 +37,13 @@ struct PacketDetailView: View {
                                     Text("Received by the mDNS listener in the capture extension. " + MDNSListenerMeta.disclaimerSentence)
                                         .font(.caption)
                                         .foregroundColor(.secondary)
+                                } else if packet.isLocalDNSAnswer {
+                                    Label("Answered on This Phone", systemImage: "info.circle")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundColor(AppColors.warningText)
+                                    Text("This is a reverse lookup of a private address. mDNSShark answered it, so the DNS server above never received the question.")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
                                 } else {
                                     Label("Reconstructed Inbound", systemImage: "info.circle")
                                         .font(.caption.weight(.semibold))
