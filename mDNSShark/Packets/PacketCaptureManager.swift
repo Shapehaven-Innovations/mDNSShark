@@ -15,6 +15,8 @@ final class PacketCaptureManager: ObservableObject {
 
     /// The paired requests and responses of the same capture.
     let exchanges: ExchangeStore
+    /// The sites the same capture contacted.
+    let sites: SiteStore
 
     private var tunnelManager: NETunnelProviderManager?
     private var fileReadTimer: Timer?
@@ -45,6 +47,7 @@ final class PacketCaptureManager: ObservableObject {
             ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         self.container = folder
         exchanges = ExchangeStore(container: folder)
+        sites = SiteStore(container: folder)
         sharedFileURL = folder.appendingPathComponent("packets.log")
         pcapFileURL = folder.appendingPathComponent("capture.pcap")
         metaFileURL = folder.appendingPathComponent("capture-meta.json")
@@ -72,7 +75,7 @@ final class PacketCaptureManager: ObservableObject {
         case .stopped:
             await poll()
             guard started == generation, !isCapturing else { return }
-            hasCapture = !packets.isEmpty || exportURLs() != nil
+            if exportURLs() != nil { hasCapture = true }   // poll() covers packets and sites
         }
     }
 
@@ -126,13 +129,14 @@ final class PacketCaptureManager: ObservableObject {
     /// Removes the on-device capture files and clears the in-memory packet list.
     func deleteCapture() {
         guard isTunnelDisconnected else { return }
-        for url in [sharedFileURL, pcapFileURL, metaFileURL, exchangesLogURL] {
+        for url in [sharedFileURL, pcapFileURL, metaFileURL, exchangesLogURL, SiteSnapshot.fileURL(in: container)] {
             try? FileManager.default.removeItem(at: url)
         }
         generation += 1
         packets.removeAll()
         logOffset = 0
         exchanges.clear()
+        sites.clear()
         hasCapture = false
     }
 
@@ -187,6 +191,7 @@ final class PacketCaptureManager: ObservableObject {
                     self.logOffset = 0
                     self.packets.removeAll()
                     self.exchanges.clear()
+                    self.sites.clear()
                     self.startPolling()
                 case .disconnected, .invalid:
                     self.isTunnelDisconnected = true
@@ -315,6 +320,7 @@ final class PacketCaptureManager: ObservableObject {
         defer { isReading = false }
         let started = generation, offset = logOffset, url = sharedFileURL
         await exchanges.readNew()
+        await sites.readNew()
         let (newPackets, end) = await Task.detached(priority: .userInitiated) { Self.readPackets(url, from: offset) }.value
         guard started == generation else { return }
         logOffset = end
@@ -322,6 +328,8 @@ final class PacketCaptureManager: ObservableObject {
             packets.append(contentsOf: newPackets)
             hasCapture = true
         }
+        // The protocol filter can leave a capture with sites and no packets; Delete must be offered for it too.
+        if sites.snapshot?.sites.isEmpty == false { hasCapture = true }
     }
 
     private nonisolated static func readPackets(_ url: URL, from offset: UInt64) -> ([PacketModel], UInt64) {

@@ -109,6 +109,8 @@
 				PacketParser.swift,
 				PCAPWriter.swift,
 				RelayPacing.swift,
+				SiteTracker.swift,
+				SNIParser.swift,
 				TCPSendWindow.swift,
 				TeardownAckGate.swift,
 				TLSSessionEvents.swift,
@@ -126,6 +128,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Models/PacketModel.swift,
+				Models/SiteSnapshot.swift,
 				Shared/KeychainStore.swift,
 				Shared/SharedSettings.swift,
 				Shared/X509CertBuilder.swift,
