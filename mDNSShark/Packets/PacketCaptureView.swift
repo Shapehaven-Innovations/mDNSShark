@@ -193,11 +193,13 @@ struct PacketCaptureScreen: View {
         let canHide = ScanTrafficLedger.shared.hasProbes
         return Menu {
             Toggle("Hide my scan traffic", isOn: $hideOwnScan).disabled(!canHide)
+            // Short sentences, because a menu cuts text after three lines.
             if canHide {
-                Text("Hides packets to and from what this app scanned, up to \(Int(ScanTrafficFilter.secondsAfterProbe)) seconds after each probe. Exports stay complete.")
+                Text("Hides what this app scanned, for \(Int(ScanTrafficFilter.secondsAfterProbe)) seconds after each probe.")
+                Text("Exports stay complete.")
             }
             // Always shown, because a scan at launch turns the switch on for an older capture too.
-            Text("Scan traffic from before this launch cannot be told apart.")
+            Text("Scans from before this launch still show.")
         } label: {
             Image(systemName: hidesScan ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle").font(.title3).tapTarget()
         }

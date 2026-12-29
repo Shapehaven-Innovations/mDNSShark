@@ -88,8 +88,8 @@ struct ScanTrafficFilter: Sendable {
 /// The line above the packets.
 enum PacketListHeader {
     static func text(isCapturing: Bool, shown: Int, total: Int, hiddenScan: Int, isSearching: Bool) -> String {
-        let count = isSearching ? "\(shown) of \(total) entries match"
-            : "\(isCapturing ? "Capturing" : "Capture stopped") · \(shown) \(shown == 1 ? "packet" : "packets")"
+        let count = isSearching ? "\(shown.formatted()) of \(total.formatted()) entries match"
+            : "\(isCapturing ? "Capturing" : "Capture stopped") · \(shown.formatted()) \(shown == 1 ? "packet" : "packets")"
         return hiddenScan == 0 ? count : count + " · \(hiddenScan.formatted()) hidden (my scan)"
     }
 }
