@@ -63,6 +63,8 @@ struct SecurityFinding: Identifiable, Equatable {
     let cveID: String?
     let referenceURL: URL?
     let cveTiers: [CVETier]
+    /// The open port the finding is about.
+    let port: Int?
 
     init(
         id: UUID = UUID(),
@@ -77,7 +79,8 @@ struct SecurityFinding: Identifiable, Equatable {
         source: FindingSource,
         cveID: String? = nil,
         referenceURL: URL? = nil,
-        cveTiers: [CVETier] = []
+        cveTiers: [CVETier] = [],
+        port: Int? = nil
     ) {
         self.id = id
         self.deviceID = deviceID
@@ -92,6 +95,7 @@ struct SecurityFinding: Identifiable, Equatable {
         self.cveID = cveID
         self.referenceURL = referenceURL
         self.cveTiers = cveTiers
+        self.port = port
     }
 
     /// Same finding with a different identity, so a re-assessment can keep an unchanged row's ID.
@@ -100,8 +104,36 @@ struct SecurityFinding: Identifiable, Equatable {
             id: id, deviceID: deviceID, deviceName: deviceName, deviceIcon: deviceIcon, rawName: rawName,
             severity: severity, title: title, description: description,
             recommendation: recommendation, source: source,
-            cveID: cveID, referenceURL: referenceURL, cveTiers: cveTiers
+            cveID: cveID, referenceURL: referenceURL, cveTiers: cveTiers, port: port
         )
+    }
+}
+
+extension SecurityFinding {
+    static let advisoryLabel = "Vendor advisory"
+
+    /// An advisory is about the maker, so it never reads as a warning about this device.
+    var label: String { source == .vendorAdvisory ? Self.advisoryLabel : severity.label }
+    var exportLabel: String { source == .vendorAdvisory ? "VENDOR ADVISORY" : severity.exportLabel }
+
+    struct Step: Equatable {
+        let symbol: String
+        let text: String
+    }
+
+    /// The recommendation, one sentence per step.
+    var steps: [Step] {
+        recommendation.components(separatedBy: ". ").filter { !$0.isEmpty }.map {
+            let text = $0.hasSuffix(".") ? String($0.dropLast()) : $0
+            return Step(symbol: Self.symbol(for: text.lowercased()), text: text)
+        }
+    }
+
+    /// The first word that matches decides.
+    private static func symbol(for step: String) -> String {
+        let symbols = [("password", "key.fill"), ("auth", "key.fill"), ("rtsp", "video.slash.fill"), ("firmware", "arrow.down.circle.fill"),
+                       ("patched", "arrow.down.circle.fill"), ("disable", "power"), ("turn", "power"), ("restrict", "lock.fill"), ("limit", "lock.fill")]
+        return symbols.first { step.contains($0.0) }?.1 ?? "checkmark.circle.fill"
     }
 }
 

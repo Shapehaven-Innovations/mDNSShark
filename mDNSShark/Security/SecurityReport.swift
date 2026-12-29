@@ -63,10 +63,11 @@ struct SecurityReport: Equatable {
     }
 
     var summary: [String] {
-        func count(_ severity: Severity) -> Int { findings.filter { $0.severity == severity }.count }
+        func count(_ severity: Severity) -> Int { findings.filter { $0.severity == severity && $0.source != .vendorAdvisory }.count }
+        let advisories = findings.filter { $0.source == .vendorAdvisory }.count
         var lines = [
-            "Total findings: \(findings.count)  |  Vulnerable devices: \(vulnerableDevices)",
-            "Critical: \(count(.critical))  |  Warning: \(count(.warning))  |  Informational: \(count(.informational))"
+            "Total findings: \(findings.count)  |  Devices with warnings: \(vulnerableDevices)",
+            "Critical: \(count(.critical))  |  Warning: \(count(.warning))  |  Informational: \(count(.informational))  |  Vendor advisories: \(advisories)"
         ]
         if let coverage { lines.append(coverage.text + (scannedAt.map { " Scanned \(Self.date($0))." } ?? "")) }
         return lines
@@ -87,7 +88,8 @@ struct SecurityReport: Equatable {
     static func details(_ f: SecurityFinding) -> [String] {
         var lines = [f.description]
         lines += f.cveTiers.map { "\($0.label): \($0.cveIDs.joined(separator: ", "))" }
-        lines.append("Recommendation: \(f.recommendation)")
+        if let port = f.port { lines.append("Port: \(port)") }
+        lines.append("What to do: \(f.recommendation)")
         if let cve = f.cveID, let url = f.referenceURL { lines.append("Reference: \(cve) - \(url.absoluteString)") }
         return lines
     }
@@ -98,7 +100,7 @@ struct SecurityReport: Equatable {
         for group in groups {
             lines += ["", "[\(group.heading)]"]
             for f in group.findings {
-                lines.append("  [\(f.severity.exportLabel)] \(f.title)")
+                lines.append("  [\(f.exportLabel)] \(f.title)")
                 lines += Self.details(f).map { "  " + $0 }
             }
         }

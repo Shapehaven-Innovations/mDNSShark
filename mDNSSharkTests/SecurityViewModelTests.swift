@@ -231,7 +231,8 @@ struct SecurityViewModelTests {
         let rtsp = vm.findings.first { $0.source == .portRule && $0.title == "RTSP Stream Exposed" }
         #expect(rtsp?.severity == .warning)
         #expect(rtsp?.description == "RTSP may allow unauthorized access to camera or media streams.")
-        #expect(rtsp?.recommendation == "Restrict RTSP to trusted IPs.")
+        #expect(rtsp?.port == 554)
+        #expect(rtsp?.steps == [.init(symbol: "key.fill", text: "Set a strong camera password"), .init(symbol: "video.slash.fill", text: "Turn off RTSP if you do not use it")])
     }
 
     // Issue #13: a port a device only advertises is not an open port.
@@ -331,6 +332,26 @@ struct SecurityViewModelTests {
         #expect(vm.findings.isEmpty)
     }
 
+    @Test func sameFindingsShareOneGroup() {
+        func finding(_ title: String) -> SecurityFinding {
+            SecurityFinding(deviceID: UUID(), deviceName: "x", deviceIcon: "x", severity: .warning, title: title, description: "", recommendation: "", source: .portRule)
+        }
+        let groups = SecurityViewModel.groupedByTitle([finding("B"), finding("A"), finding("B")])
+        #expect(groups.map(\.title) == ["B", "A"])
+        #expect(groups.map(\.findings.count) == [2, 1])
+    }
+
+    @Test func aMakerAdvisoryIsNoWarning() {
+        let advisory = SecurityFinding(deviceID: UUID(), deviceName: "x", deviceIcon: "x", severity: .warning, title: "Apple: known vulnerabilities",
+                                       description: "", recommendation: "", source: .vendorAdvisory)
+        let vm = makeViewModel()
+        vm.findings = [advisory]
+        #expect(vm.warningFindings.isEmpty)
+        #expect(vm.advisoryFindings == [advisory])
+        #expect(vm.report.text.contains("Warning: 0  |  Informational: 0  |  Vendor advisories: 1"))
+        #expect(vm.report.text.contains("[VENDOR ADVISORY] Apple"))
+    }
+
     @Test func thisPhoneFindingIsExcludedFromVulnerableDeviceCount() {
         let vm = makeViewModel(osVersion: unpatched)
         vm.assess(devices: [])
@@ -353,7 +374,7 @@ struct SecurityViewModelTests {
         let text = vm.exportText
         #expect(text.contains("[This iPhone]"))
         #expect(text.contains("CVE-2026-114015"))
-        #expect(text.contains("Total findings: 1  |  Vulnerable devices: 0"))
+        #expect(text.contains("Total findings: 1  |  Devices with warnings: 0"))
         #expect(text.contains("Critical: 0  |  Warning: 1  |  Informational: 0"))
     }
 

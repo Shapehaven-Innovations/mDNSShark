@@ -95,7 +95,7 @@ enum SecurityReportPDF {
         for group in report.groups {
             add(group.heading, size: 12, bold: true, before: 10, after: 4, heading: true)
             for f in group.findings {
-                add("\(f.severity.label): \(f.title)", bold: true, color: color(f.severity), before: 5, after: 2, indent: 12, heading: true)
+                add("\(f.label): \(f.title)", bold: true, color: f.source == .vendorAdvisory ? grey : color(f.severity), before: 5, after: 2, indent: 12, heading: true)
                 for line in SecurityReport.details(f) { add(line, indent: 12) }
             }
         }
