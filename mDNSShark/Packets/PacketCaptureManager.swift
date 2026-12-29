@@ -161,10 +161,27 @@ final class PacketCaptureManager: ObservableObject {
     /// unconditional `includedRoutes = [NEIPv4Route.default()]`) and
     /// potentially intercepted by its own TLSInterceptor.
     func isTunnelActive() async -> Bool {
-        if isCapturing { return true }
+        if isCapturing || isOwnTunnelActive { return true }
         let managers = (try? await NETunnelProviderManager.loadAllFromPreferences()) ?? []
         return managers.contains { Self.isActive($0.connection.status) }
     }
+
+    /// Stops the capture tunnel, also one that an earlier launch of the app started. False when it still runs after 15 seconds.
+    func stopAnyTunnel() async -> Bool {
+        if tunnelManager != nil { stopCapture() }
+        for _ in 0..<30 {
+            // An unreadable list says nothing about the tunnel, so it does not count as stopped.
+            if let managers = try? await NETunnelProviderManager.loadAllFromPreferences() {
+                let running = managers.filter { Self.isActive($0.connection.status) }
+                if running.isEmpty, !isCapturing, !isOwnTunnelActive { return true }
+                for manager in running where manager.connection.status != .disconnecting { manager.connection.stopVPNTunnel() }
+            }
+            guard (try? await Task.sleep(for: .milliseconds(500))) != nil else { return false }
+        }
+        return false
+    }
+
+    private var isOwnTunnelActive: Bool { tunnelManager.map { Self.isActive($0.connection.status) } ?? false }
 
     /// True once the user has installed the capture profile, connected or not. Only reads; it never installs or asks.
     func isTunnelInstalled() async -> Bool {

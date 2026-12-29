@@ -98,6 +98,8 @@ import DeviceFingerprint
                 #expect(Set(peripheralRows.map(\.id)).count == nearby)
             case .lan:
                 #expect(peripheralRows.isEmpty)
+            case .requests:
+                #expect(rows.isEmpty)
             }
         }
     }

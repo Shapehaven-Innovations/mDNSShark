@@ -20,16 +20,19 @@ struct QueryRow: Equatable, Identifiable, Sendable {
         (self.name, self.value, self.enabled, typed) = (name, value, enabled, nil)
     }
 
-    fileprivate init(typed pair: Substring) {
-        let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).map { QueryText(raw: String($0)) }
+    /// `pair` is one "name=value" as it stands in a URL.
+    init(typed pair: Substring, enabled: Bool = true) {
+        self.enabled = enabled
+        let parts = pair.unicodeScalars.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).map { QueryText(raw: String($0)) }
         typed = Typed(name: parts[0], value: parts.count > 1 ? parts[1] : nil)
         name = parts[0].shown
         value = parts.count > 1 ? parts[1].shown : ""
     }
 
-    /// Nil for a row that adds nothing: disabled, or left or made blank by the user.
-    fileprivate var queryText: String? {
-        guard enabled else { return nil }
+    fileprivate var queryText: String? { enabled ? typedText : nil }
+
+    /// The row as it would stand in the URL, also when it is off. Nil when the user left it or made it blank.
+    var typedText: String? {
         guard let typed else { return name.isEmpty && value.isEmpty ? nil : QueryText.encode(name) + "=" + QueryText.encode(value) }
         let isUntouched = name == typed.name.shown && value == (typed.value?.shown ?? "")
         if name.isEmpty, value.isEmpty, !isUntouched { return nil }
@@ -101,14 +104,14 @@ enum QueryEditor {
     }
 
     static func items(from urlString: String) -> [QueryRow] {
-        (split(urlString).query ?? "").split(separator: "&").map(QueryRow.init(typed:))
+        (split(urlString).query ?? "").unicodeScalars.split(separator: "&").map { QueryRow(typed: Substring($0)) }
     }
 
-    /// Rewrites only the query. Disabled and blank rows are left out.
+    /// Rewrites only the query. Disabled and blank rows are left out, and adding one changes nothing.
     static func apply(_ rows: [QueryRow], to urlString: String) -> String {
-        let pairs = rows.map(\.queryText)
-        if pairs == items(from: urlString).map(\.queryText) { return urlString }
-        let query = pairs.compactMap { $0 }.joined(separator: "&")
+        let pairs = rows.compactMap(\.queryText)
+        if pairs == items(from: urlString).compactMap(\.queryText) { return urlString }
+        let query = pairs.joined(separator: "&")
         let parts = split(urlString)
         return parts.base + (query.isEmpty ? "" : "?" + query) + parts.fragment
     }
@@ -133,9 +136,11 @@ enum QueryEditor {
         return request
     }
 
+    /// Looks at single code points: a combining mark after a delimiter would hide it from a search by character.
     private static func split(_ url: String) -> (base: Substring, query: Substring?, fragment: Substring) {
-        let end = url.firstIndex(of: "#") ?? url.endIndex
-        guard let mark = url[..<end].firstIndex(of: "?") else { return (url[..<end], nil, url[end...]) }
-        return (url[..<mark], url[url.index(after: mark)..<end], url[end...])
+        let scalars = url.unicodeScalars
+        let end = scalars.firstIndex(of: "#") ?? url.endIndex
+        guard let mark = scalars[..<end].firstIndex(of: "?") else { return (url[..<end], nil, url[end...]) }
+        return (url[..<mark], url[scalars.index(after: mark)..<end], url[end...])
     }
 }

@@ -24,6 +24,7 @@ struct mDNSSharkApp: App {
                 .environmentObject(coordinator.deepLinkRouter)
                 .environmentObject(coordinator.bluetoothViewModel)
                 .environmentObject(coordinator.lanInventory)
+                .environmentObject(coordinator.requestStore)
         }
     }
 }

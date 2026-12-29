@@ -20,6 +20,8 @@ struct RequestDraft: Codable, Equatable, Identifiable, Sendable {
     var url: String
     var headers: [HeaderField] = []
     var body: String?
+    /// Query rows the user turned off, as typed; the URL has no place for them.
+    var turnedOffQuery: [String]?
     var origin: RequestOrigin = .manual
     var createdAt = Date()
     var updatedAt = Date()
