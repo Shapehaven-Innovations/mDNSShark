@@ -14,8 +14,6 @@ struct DevicesView: View {
     @EnvironmentObject var deepLinks: DeepLinkRouter
     @EnvironmentObject var bluetoothVM: BluetoothViewModel
     @EnvironmentObject var lanInventory: LANInventory
-    @EnvironmentObject private var requestStore: RequestStore
-    @EnvironmentObject private var captureManager: PacketCaptureManager
     @State private var filter: DevicesFilter = .lan
     @State private var path = NavigationPath()
     @State private var editingDevice: DiscoveredDevice?
@@ -55,7 +53,6 @@ struct DevicesView: View {
         .exports(kind: DeviceListExport.fileKind, state: $export)
         .onLinkArrival {
             editingDevice = nil
-            openRequest = nil
             // Two screens deep (history, then a device), the screens' own dismissals close only one.
             path = NavigationPath()
         }
@@ -213,10 +210,7 @@ struct DevicesView: View {
         .listStyle(.insetGrouped)
         .contentMargins(.top, 8, for: .scrollContent)
         .listSectionSpacing(.compact)
-        .sheet(item: $openRequest) { opening in
-            RequestEditorView(model: RequestEditorModel(store: requestStore, opening: opening, capture: captureManager,
-                                                        blockedAddresses: { [scanVM] in scanVM.paymentTerminalHosts }))
-        }
+        .requestEditor($openRequest)
     }
 
     // MARK: Bluetooth list, status line and prompts

@@ -130,6 +130,7 @@ struct RequestEditorView: View {
                 LiteralTextField(label: "URL", text: $model.url, prompt: "https://", keyboard: .URL)
             }
             if let problem = model.problem, problem.headerID == nil { ProblemText(text: problem.text) }
+            if let note = model.note { Label(note, systemImage: "info.circle").font(.footnote).foregroundStyle(.secondary) }
         } footer: {
             if model.isCaptureRunning { Text("A capture is running. It stops before the request is sent, so the request does not go through it.") }
         }

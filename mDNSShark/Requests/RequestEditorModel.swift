@@ -66,6 +66,8 @@ final class RequestEditorModel: ObservableObject {
     @Published private(set) var problem: Problem?
     @Published var confirming: Confirmation?
     @Published private(set) var isCaptureRunning = false
+    /// What could not be taken over from where the request came from.
+    @Published private(set) var note: String?
 
     private let store: RequestStore
     private let capture: CaptureControl
@@ -74,6 +76,8 @@ final class RequestEditorModel: ObservableObject {
     private(set) var task: Task<Void, Never>?
     /// Changes when the request is cleared, so a reply that still arrives is dropped.
     private var generation = 0
+    /// The request as the app filled it in, which needs no draft until the user changes it.
+    private var prepared: RequestDraft?
 
     static let blank = RequestDraft(method: "GET", url: "https://")
 
@@ -86,6 +90,10 @@ final class RequestEditorModel: ObservableObject {
         case .saved(let saved):
             draft = Self.copy(saved)
             draft.savedID = saved.id
+        case .prepared(let filled, let note):
+            draft = filled
+            prepared = filled
+            self.note = note
         case .history(let entry):
             draft = Self.copy(entry.request)
             // The kind of error is not stored, only its text.
@@ -161,6 +169,7 @@ final class RequestEditorModel: ObservableObject {
         draft = RequestDraft(id: draft.id, method: Self.blank.method, url: Self.blank.url)
         queryRows = []
         result = nil
+        note = nil
     }
 
     /// The draft with everything on screen, including what the URL cannot hold.
@@ -174,7 +183,7 @@ final class RequestEditorModel: ObservableObject {
     /// Keeps the request in Drafts, unless it is blank, saved or already in the history as it is.
     func keepDraft() {
         let current = current
-        if isBlank || store.holds(current) {
+        if isBlank || store.holds(current) || prepared?.hasSameContent(as: current) == true {
             store.remove(draft: draft.id)
         } else {
             store.keep(draft: current)

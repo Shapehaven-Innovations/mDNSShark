@@ -9,6 +9,7 @@ final class ExchangeActions: ObservableObject {
     @Published var paywall: PaywallContext?
     @Published var notice: String?
     @Published var exportFailed = false
+    @Published var openRequest: RequestOpening?
 
     static let notShownText = "The share sheet could not open. Try again."
 
@@ -20,6 +21,17 @@ final class ExchangeActions: ObservableObject {
     init(store: ExchangeStore, shared: @escaping () -> Void) {
         self.store = store
         self.shared = shared
+    }
+
+    func editAndResend(_ row: ExchangeStore.Row) {
+        guard purchase.hasAccess else { paywall = .tls; return }
+        Task {
+            guard let record = await store.full(row), let request = RequestDraft.captured(record) else {
+                notice = "The recording of this request is no longer on this device."
+                return
+            }
+            openRequest = .prepared(request.draft, note: request.note)
+        }
     }
 
     func copyCurl(_ row: ExchangeStore.Row) {
@@ -79,6 +91,7 @@ struct ExchangeMenu: View {
 
     var body: some View {
         if row.record.request != nil {
+            Button(purchase.hasAccess ? "Edit and resend" : "Edit and resend, TLS plan", systemImage: "square.and.pencil") { actions.editAndResend(row) }
             Button(purchase.hasProTools ? "Copy as cURL" : "Copy as cURL, Pro Tools", systemImage: "doc.on.doc") { actions.copyCurl(row) }
             Button(purchase.hasAccess ? "Export as HAR" : "Export as HAR, TLS plan", systemImage: "square.and.arrow.up") {
                 actions.exportHAR([row], detail: .full, name: row.record.host)
@@ -117,6 +130,7 @@ struct ExchangeActionsHost: ViewModifier {
             } message: {
                 Text("The file could not be written. Check that this device has free storage.")
             }
+            .requestEditor($actions.openRequest)
             .onLinkArrival { actions.paywall = nil }
     }
 }

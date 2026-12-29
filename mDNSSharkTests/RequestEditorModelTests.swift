@@ -318,6 +318,18 @@ struct RequestEditorModelTests {
         #expect(store.drafts.isEmpty)
     }
 
+    @Test func aPreparedRequestBecomesADraftOnlyWhenChanged() {
+        let store = stored
+        let filled = RequestDraft(method: "GET", url: "http://192.168.1.1/?a=1", origin: .device(ip: "192.168.1.1", port: 80))
+        let model = RequestEditorModel(store: store, opening: .prepared(filled, note: "n"), capture: capture, blockedAddresses: { [] })
+        #expect(model.note == "n")
+        model.keepDraft()
+        #expect(store.drafts.isEmpty)
+        model.queryRows[0].enabled = false
+        model.keepDraft()
+        #expect(store.drafts.map(\.id) == [filled.id])
+    }
+
     @Test func savingAndChangingASavedRequest() throws {
         let store = stored
         let first = RequestEditorModel(store: store, capture: capture, blockedAddresses: { [] })
