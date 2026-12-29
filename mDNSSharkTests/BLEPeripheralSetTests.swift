@@ -33,6 +33,41 @@ struct BLEPeripheralSetTests {
         #expect(BLEFingerprint(parsed: parser.parse(BLEAdvertisementFields(manufacturerData: Data([0x4C, 0x00, 0x01])))) == nil)
     }
 
+    // MARK: Broadcast values
+
+    /// SwitchBot Meter: company 0x0969 with the hardware address, climate bytes in the service data.
+    private func meter(_ id: UUID, address: UInt8, at: Date? = nil) -> BLESighting {
+        BLESighting(identifier: id, fields: BLEAdvertisementFields(localName: "Meter", manufacturerData: Data([0x69, 0x09, 1, 2, 3, 4, 5, address]),
+                                                                   serviceData: ["FD3D": Data([0x54, 0, 0x64, 5, 0x99, 0x32])]), rssi: -60, at: at ?? t0)
+    }
+
+    @Test func twoSensorsWithOneNameStayTwoRows() {
+        var set = BLEPeripheralSet()
+        let first = ingest(&set, meter(UUID(), address: 1))
+        ingest(&set, meter(UUID(), address: 2))
+        #expect(set.peripherals.count == 2)
+        // The same hardware address under a new identifier is the same sensor.
+        #expect(ingest(&set, meter(UUID(), address: 1, at: t0 + 30)) == first)
+        #expect(set.peripherals.count == 2)
+    }
+
+    @Test func readingsStayBetweenFramesAndExpire() throws {
+        var set = BLEPeripheralSet()
+        let id = UUID()
+        ingest(&set, meter(id, address: 1))
+        #expect(set.peripherals[0].parsed.sensor?.summary == ["25.5 °C", "50%"])
+        ingest(&set, sighting(id, name: "Meter", company: 0x0969, at: t0 + 60))
+        #expect(set.peripherals[0].parsed.sensor?.values.count == 3)
+        #expect(set.peripherals[0].kind == .smartHome)
+        ingest(&set, sighting(id, name: "Meter", company: 0x0969, at: t0 + 301))
+        #expect(set.peripherals[0].parsed.sensor == nil)
+    }
+
+    @Test func theRowLineShowsReadings() {
+        #expect(BLEPeripheralRowView.detailLine(company: nil, typeLabel: "Smart Home", readings: ["25.00 °C", "50.55%"], rssi: -61, distance: "Mid", lastSeenSeconds: nil)
+            == "Smart Home · 25.00 °C · 50.55% · -61 dBm · Mid")
+    }
+
     @Test func sameIdentifierUpdatesRow() {
         var set = BLEPeripheralSet()
         let id = UUID()

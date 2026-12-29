@@ -19,12 +19,34 @@ struct BluetoothCardView: View {
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
                 Divider()
+                broadcast(peripheral)
                 facts(peripheral)
                 Divider()
                 inferred(peripheral)
                 Divider()
                 deviceInformation(peripheral)
             }
+        }
+    }
+
+    // MARK: Broadcast values
+
+    @ViewBuilder private func broadcast(_ p: BLEPeripheral) -> some View {
+        let sensor = p.parsed.sensor.flatMap { $0.isEncrypted || !$0.values.isEmpty ? $0 : nil }
+        if sensor != nil || p.parsed.earbudBattery != nil {
+            Text("Broadcast by the device").font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            if let sensor {
+                if sensor.isEncrypted { DetailRow(label: "Values", value: "Encrypted by the device") }
+                ForEach(Array(sensor.values.enumerated()), id: \.offset) { DetailRow(label: $0.element.label, value: $0.element.text) }
+                Text("Read from its \(sensor.format) broadcast, without connecting. Raw bytes are below.").font(.caption).foregroundColor(.secondary)
+            }
+            if let battery = p.parsed.earbudBattery {
+                DetailRow(label: "Battery", value: battery.text)
+                if battery.isInferred {
+                    Text("Inferred from open source research, not Apple documentation.").font(.caption).foregroundColor(.secondary)
+                }
+            }
+            Divider()
         }
     }
 
@@ -50,7 +72,8 @@ struct BluetoothCardView: View {
                 DetailRow(label: "Service data \(BLEServiceNameTable.shortForm(key))", value: Self.hex(data), selectable: true)
             }
         }
-        DetailRow(label: "Fingerprint", value: Self.fingerprintText(p.fingerprint), selectable: true)
+        DetailRow(label: "Fingerprint", value: p.fingerprint == nil && p.parsed.stableAddress != nil ? "The address the device sends in its frames"
+                  : Self.fingerprintText(p.fingerprint), selectable: true)
         DetailRow(label: "Identifiers", value: Self.identifiersText(p), selectable: true)
         DetailRow(label: "First seen", value: p.firstSeen.formatted(date: .omitted, time: .standard))
         DetailRow(label: "Last seen", value: p.lastSeen.formatted(date: .omitted, time: .standard))

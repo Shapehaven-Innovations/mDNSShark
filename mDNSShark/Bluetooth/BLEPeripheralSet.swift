@@ -27,14 +27,22 @@ struct BLEPeripheralSet: Equatable {
     static let splitGrace: TimeInterval = 2
     /// How long a row must be silent before a same-fingerprint row born after it is folded into it.
     static let quietThreshold: TimeInterval = 10
+    /// How long a sensor value or battery level stays shown while the device sends only other frames.
+    static let readingLifetime: TimeInterval = 300
 
     @discardableResult
     mutating func ingest(_ sighting: BLESighting, parsed: BLEParsedAdvertisement) -> IngestResult {
         if let index = peripherals.firstIndex(where: { $0.identifierTraces[sighting.identifier] != nil }) {
             return updateHeldRow(at: index, sighting, parsed: parsed)
         }
+        if let address = parsed.stableAddress, let index = peripherals.firstIndex(where: { $0.parsed.stableAddress == address }) {
+            Self.apply(sighting, parsed: parsed, to: &peripherals[index])
+            return IngestResult(rowID: peripherals[index].id)
+        }
         if let fingerprint = BLEFingerprint(parsed: parsed) {
-            let same = peripherals.indices.filter { peripherals[$0].fingerprint.map(fingerprint.matches) ?? false }
+            let same = peripherals.indices.filter {
+                (peripherals[$0].fingerprint.map(fingerprint.matches) ?? false) && !Self.areDifferent(peripherals[$0].parsed, parsed)
+            }
             if same.count == 1 {
                 Self.apply(sighting, parsed: parsed, to: &peripherals[same[0]])
                 return IngestResult(rowID: peripherals[same[0]].id)
@@ -50,7 +58,19 @@ struct BLEPeripheralSet: Equatable {
                                 firstSeen: sighting.at, lastSeen: sighting.at, agingAnchor: sighting.at,
                                 markedStale: false, savedID: nil, deviceInfo: nil, readState: .idle)
         peripherals.append(row)
+        Self.noteReadings(parsed, at: sighting.at, on: &peripherals[peripherals.count - 1])
         return IngestResult(rowID: row.id)
+    }
+
+    /// Two known addresses that differ are two devices, whatever their names say.
+    private static func areDifferent(_ a: BLEParsedAdvertisement, _ b: BLEParsedAdvertisement) -> Bool {
+        guard let a = a.stableAddress, let b = b.stableAddress else { return false }
+        return a != b
+    }
+
+    private static func noteReadings(_ parsed: BLEParsedAdvertisement, at date: Date, on row: inout BLEPeripheral) {
+        if parsed.sensor != nil { row.sensorAt = date }
+        if parsed.earbudBattery != nil { row.batteryAt = date }
     }
 
     /// Splits off the newest identifier when an older one is still heard, then absorbs a row whose name just arrived.
@@ -63,7 +83,11 @@ struct BLEPeripheralSet: Equatable {
            row.identifierTraces[sighting.identifier]?.hadCompany == trace.hadCompany {
             var history = RSSIRingBuffer()
             if trace.lastRSSI != Self.noReadingFloor { history.append(trace.lastRSSI) }
-            let off = BLEPeripheral(id: UUID(), identifierTraces: [newest: trace], parsed: row.parsed, fields: row.fields,
+            // The values may be the other device's; the next frame of each brings its own.
+            var parsedOff = row.parsed
+            (parsedOff.sensor, parsedOff.earbudBattery, parsedOff.stableAddress) = (nil, nil, nil)
+            peripherals[index].parsed = parsedOff
+            let off = BLEPeripheral(id: UUID(), identifierTraces: [newest: trace], parsed: parsedOff, fields: row.fields,
                                     rssi: trace.lastRSSI, rssiHistory: history, firstSeen: trace.joinedAt,
                                     lastSeen: trace.lastSeen, agingAnchor: trace.lastSeen, markedStale: row.markedStale,
                                     savedID: nil, deviceInfo: nil, readState: .idle)
@@ -77,7 +101,10 @@ struct BLEPeripheralSet: Equatable {
         guard before == nil, let after = peripherals[index].fingerprint else {
             return IngestResult(rowID: rowID, splitOff: splitOff)
         }
-        let others = peripherals.indices.filter { $0 != index && peripherals[$0].fingerprint.map(after.matches) ?? false }
+        let held = peripherals[index].parsed
+        let others = peripherals.indices.filter {
+            $0 != index && (peripherals[$0].fingerprint.map(after.matches) ?? false) && !Self.areDifferent(peripherals[$0].parsed, held)
+        }
         guard others.count == 1 else { return IngestResult(rowID: rowID, splitOff: splitOff) }
         let donor = peripherals[index]
         let survivor = others[0]
@@ -101,6 +128,7 @@ struct BLEPeripheralSet: Equatable {
             let bornAfter = quietRow.lastSeen.addingTimeInterval(-Self.splitGrace)
             let successors = peripherals.indices.filter {
                 $0 != i && (peripherals[$0].fingerprint.map(fingerprint.matches) ?? false) && peripherals[$0].firstSeen >= bornAfter
+                    && !Self.areDifferent(peripherals[$0].parsed, quietRow.parsed)
             }
             guard let j = successors.min(by: { peripherals[$0].firstSeen < peripherals[$1].firstSeen }) else {
                 i += 1
@@ -129,7 +157,10 @@ struct BLEPeripheralSet: Equatable {
         survivor.rssi = donor.rssi
         survivor.rssiHistory = donor.rssiHistory
         survivor.fields = donor.fields
+        let address = survivor.parsed.stableAddress
         survivor.parsed = donor.parsed
+        survivor.parsed.stableAddress = donor.parsed.stableAddress ?? address
+        (survivor.sensorAt, survivor.batteryAt) = (donor.sensorAt, donor.batteryAt)
         survivor.markedStale = donor.markedStale
         survivor.savedID = survivor.savedID ?? donor.savedID
         survivor.deviceInfo = survivor.deviceInfo ?? donor.deviceInfo
@@ -143,6 +174,7 @@ struct BLEPeripheralSet: Equatable {
         let valid = sighting.rssi <= maxValidRSSI
         var fields = sighting.fields
         let frameHasCompany = parsed.companyID != nil
+        let frame = parsed
         var parsed = parsed
         if fields.localName == nil { fields.localName = row.fields.localName }
         if parsed.displayName == nil { parsed.displayName = row.parsed.displayName }
@@ -152,6 +184,8 @@ struct BLEPeripheralSet: Equatable {
             parsed.companyID = row.parsed.companyID
             parsed.companyName = row.parsed.companyName
         }
+        keepReadings(of: row, in: &parsed, at: sighting.at)
+        noteReadings(frame, at: sighting.at, on: &row)
         if var trace = row.identifierTraces[sighting.identifier] {
             trace.lastSeen = sighting.at
             if valid { trace.lastRSSI = sighting.rssi }
@@ -172,6 +206,22 @@ struct BLEPeripheralSet: Equatable {
         row.lastSeen = sighting.at
         row.agingAnchor = sighting.at
         row.markedStale = false
+    }
+
+    /// Carries values the frame lacks over from the row while they are recent, with the name and kind they gave it.
+    private static func keepReadings(of row: BLEPeripheral, in parsed: inout BLEParsedAdvertisement, at date: Date) {
+        func isRecent(_ heard: Date?) -> Bool { heard.map { date.timeIntervalSince($0) < readingLifetime } ?? false }
+        if parsed.stableAddress == nil { parsed.stableAddress = row.parsed.stableAddress }
+        if isRecent(row.sensorAt) {
+            if let sensor = parsed.sensor {
+                parsed.sensor = sensor.merged(over: row.parsed.sensor)
+            } else {
+                parsed.sensor = row.parsed.sensor
+                if parsed.hint == nil { parsed.hint = row.parsed.hint }
+                if parsed.kind == .unknown { (parsed.kind, parsed.kindReason) = (row.parsed.kind, row.parsed.kindReason) }
+            }
+        }
+        if parsed.earbudBattery == nil, isRecent(row.batteryAt) { parsed.earbudBattery = row.parsed.earbudBattery }
     }
 
     mutating func markAllStale() {
