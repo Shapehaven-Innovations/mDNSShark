@@ -59,6 +59,9 @@ struct PacketModel: Identifiable, Codable {
     /// True for decrypted HTTPS requests; the info fallback covers logs written before `decryptedSequence` existed.
     var isDecryptedRequest: Bool { decryptedSequence != nil || info == Self.tlsDecryptedInfo }
 
+    /// True for a DNS reply the tunnel wrote itself (LocalDNSAnswer); no other reconstructed tunnel packet is UDP.
+    var isLocalDNSAnswer: Bool { isReconstructed && captureSource == .tunnel && protocolName == "DNS" }
+
     /// "D-12" for a decrypted request, otherwise "#640" matching the pcap frame number.
     var frameLabel: String {
         if let seq = decryptedSequence { return "D-\(seq)" }

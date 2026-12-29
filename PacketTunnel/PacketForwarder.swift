@@ -23,7 +23,10 @@ final class PacketForwarder {
     private let tlsEvents: TLSSessionEvents?
     /// The LAN subnet routed into the tunnel, nil when LAN capture is off.
     private let lanRoute: LANIPv4Route?
+    /// The LAN subnet at start, known with LAN capture off too; only tells a local DNS server from a public one.
+    private let lanSubnet: LANIPv4Route?
     private let sendBudget = SendBudget()
+    private var localDNSAnswerCount = 0   // queue only
     // Dropped without an answer: the device's next SYN or datagram, if there is one, gets a fresh connection.
     private var unansweredTCP = UnansweredQueue<SessionKey>(limit: 300, timeout: 3)
     private var unansweredUDP = UnansweredQueue<SessionKey>(limit: 100, timeout: 10)
@@ -55,10 +58,12 @@ final class PacketForwarder {
 
     init(flow: NEPacketTunnelFlow,
          lanRoute: LANIPv4Route? = nil,
+         lanSubnet: LANIPv4Route? = nil,
          tlsEvents: TLSSessionEvents? = nil,
          onPacket: @escaping PacketHandler) {
         self.flow = flow
         self.lanRoute = lanRoute
+        self.lanSubnet = lanSubnet
         self.tlsEvents = tlsEvents
         self.onPacket = onPacket
     }
@@ -96,6 +101,9 @@ final class PacketForwarder {
         }
     }
 
+    /// Private reverse lookups answered on the phone; for the capture meta after `stop()`.
+    var localDNSAnswers: Int { queue.sync { localDNSAnswerCount } }
+
     // Called by PacketTunnelProvider for each batch from packetFlow.readPackets
     func handleOutbound(_ packets: [Data], protocols: [NSNumber]) {
         for (i, data) in packets.enumerated() {
@@ -121,8 +129,8 @@ final class PacketForwarder {
     // MARK: - UDP
 
     private func forwardUDP(_ ipPacket: Data, bytes: [UInt8]) {
-        guard bytes.count >= 28 else { return }  // 20 IP + 8 UDP minimum
         let ihl      = Int(bytes[0] & 0x0F) * 4
+        guard ihl >= 20, bytes.count >= ihl + 8 else { return }  // IP header + 8 UDP minimum
         let srcIP    = "\(bytes[12]).\(bytes[13]).\(bytes[14]).\(bytes[15])"
         let dstIP    = "\(bytes[16]).\(bytes[17]).\(bytes[18]).\(bytes[19])"
         let srcPort  = UInt16(bytes[ihl]) << 8 | UInt16(bytes[ihl + 1])
@@ -157,6 +165,15 @@ final class PacketForwarder {
             // some games) was otherwise silently dropped here even though
             // its TCP:443 traffic would correctly pass through unintercepted.
             if dstPort == 443, self.tlsInterceptor != nil, !self.isHostBypassed(dstIP: key.dstIP) { return }
+
+            // Recorded before it is sent, like every reply (#23).
+            if dstPort == 53, let reply = LocalDNSAnswer.localReply(toQuery: payload, resolverIP: dstIP, lanSubnet: self.lanSubnet) {
+                let packet = self.buildIPv4UDPPacket(srcIP: dstIP, dstIP: srcIP, srcPort: dstPort, dstPort: srcPort, payload: reply)
+                self.onPacket(packet, .inbound, true)
+                self.flow.writePackets([packet], withProtocols: [NSNumber(value: AF_INET)])
+                self.localDNSAnswerCount += 1
+                return
+            }
 
             let session = self.sessions[key] ?? self.createUDPSession(key: key, srcIP: srcIP, srcPort: srcPort)
             session.lastActivity = Date()
@@ -1152,72 +1169,5 @@ extension Data {
     }
     mutating func append(ipOctets ip: String) {
         ip.split(separator: ".").compactMap { UInt8($0) }.forEach { append($0) }
-    }
-}
-
-// MARK: - DNS response parsing
-
-/// Pure DNS response parser for the TLS bypass cache. Bounds-checks every read
-/// and returns nil on any malformed input instead of trapping.
-enum DNSResponseParser {
-    /// Returns the first question's name and every IPv4 A record address in the answer section.
-    static func aRecords(_ dns: [UInt8]) -> (hostname: String, ips: [String])? {
-        guard dns.count >= 12, dns[2] & 0x80 != 0 else { return nil }   // QR bit: response
-        let qdCount = Int(dns[4]) << 8 | Int(dns[5])
-        let anCount = Int(dns[6]) << 8 | Int(dns[7])
-        guard qdCount >= 1, anCount > 0 else { return nil }
-        var i = 12
-        var hostname = ""
-        for q in 0..<qdCount {
-            guard let q1 = readName(dns, at: i), q1.next + 4 <= dns.count else { return nil }
-            if q == 0 { hostname = q1.name.lowercased() }
-            i = q1.next + 4
-        }
-        guard !hostname.isEmpty else { return nil }
-        var ips: [String] = []
-        for _ in 0..<anCount {
-            guard let rr = readName(dns, at: i), rr.next + 10 <= dns.count else { break }
-            i = rr.next
-            let rtype = Int(dns[i]) << 8 | Int(dns[i+1])
-            let rclass = Int(dns[i+2]) << 8 | Int(dns[i+3])
-            let rdLen = Int(dns[i+8]) << 8 | Int(dns[i+9])
-            i += 10
-            guard i + rdLen <= dns.count else { break }
-            if rtype == 1, rclass & 0x7FFF == 1, rdLen == 4 {
-                ips.append("\(dns[i]).\(dns[i+1]).\(dns[i+2]).\(dns[i+3])")
-            }
-            i += rdLen
-        }
-        return ips.isEmpty ? nil : (hostname, ips)
-    }
-
-    /// Reads a possibly compressed name at `start`; returns it and the offset just past it in the
-    /// original record. Pointer hops are capped so a pointer loop cannot spin forever.
-    static func readName(_ dns: [UInt8], at start: Int) -> (name: String, next: Int)? {
-        var labels: [String] = []
-        var i = start
-        var end: Int?
-        var hops = 0
-        var total = 0
-        while true {
-            guard i >= 0, i < dns.count else { return nil }
-            let len = Int(dns[i])
-            if len == 0 {
-                return (labels.joined(separator: "."), end ?? i + 1)
-            } else if len & 0xC0 == 0xC0 {
-                guard i + 1 < dns.count, hops < 16 else { return nil }
-                if end == nil { end = i + 2 }
-                i = (len & 0x3F) << 8 | Int(dns[i+1])
-                hops += 1
-            } else if len & 0xC0 == 0 {
-                guard i + 1 + len <= dns.count else { return nil }
-                total += len + 1
-                guard total <= 255 else { return nil }
-                labels.append(String(decoding: dns[(i+1)..<(i+1+len)], as: UTF8.self))
-                i += 1 + len
-            } else {
-                return nil   // 0x40/0x80 label types are reserved
-            }
-        }
     }
 }

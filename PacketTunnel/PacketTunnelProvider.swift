@@ -44,6 +44,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     private var lanRouteStatus = "not attempted (includeAllNetworksInCapture off)"
     /// The LAN subnet routed into the tunnel, so the relay knows which destinations are on it.
     private var lanRoute: LANIPv4Route?
+    /// The same subnet, kept with LAN capture off too.
+    private var lanSubnet: LANIPv4Route?
 
     private let sharedFileURL: URL = {
         FileManager.default
@@ -76,8 +78,9 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         var includedRoutes = [NEIPv4Route.default()]
         // Opt-in LAN capture adds the LAN subnet route (recorded in lanRouteStatus), though iOS keeps router traffic on the LAN interface so it is never captured.
         // The subnet comes from the listener's interface ranking (LANRouteSelection), never from a BSD name such as en0.
+        lanSubnet = LANRouteSelection.route(from: BSDMDNSListener.interfaceDescriptors())
         if SharedSettings.includeAllNetworksInCapture {
-            if let lan = LANRouteSelection.route(from: BSDMDNSListener.interfaceDescriptors()) {
+            if let lan = lanSubnet {
                 lanInterfaceIPv4 = lan.addressText
                 lanRouteStatus = "added \(lan.networkText)/\(lan.netmaskText) via \(lan.interfaceName)"
                 includedRoutes.append(NEIPv4Route(destinationAddress: lan.networkText, subnetMask: lan.netmaskText))
@@ -127,6 +130,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         let fwd = PacketForwarder(
             flow: packetFlow,
             lanRoute: lanRoute,
+            lanSubnet: lanSubnet,
             tlsEvents: tlsEvents(recordingExchanges: isRecordingExchanges),
             onPacket: { [weak self] rawIP, direction, isReconstructed in
                 self?.handle(rawIP: rawIP, direction: direction, isReconstructed: isReconstructed)
@@ -329,6 +333,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             meta["state"] = "complete"
             meta["stopReason"] = reason.rawValue
             meta["unloggedPackets"] = self.unloggedPackets.withLock { $0 }
+            meta["localDNSAnswers"] = self.forwarder?.localDNSAnswers ?? 0
             meta["availableMemoryAtStart"] = self.availableMemoryAtStart
             meta["availableMemoryAtStop"] = os_proc_available_memory()
             meta.merge(exchangeCounts) { _, new in new }

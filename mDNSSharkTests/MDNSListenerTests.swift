@@ -223,6 +223,24 @@ struct MDNSListenerTests {
         #expect(BSDMDNSListener.selectInterfaces([awdl, wifi, llw]).map(\.name) == ["en0"])
     }
 
+    @Test func llw0ReportingWiFiInfraIsExcluded() {
+        #expect(BSDMDNSListener.selectInterfaces(cabledPhone).map(\.name) == ["en0", "en2", "anpi0"])
+        let withoutWiFi = Array(cabledPhone.dropFirst())
+        #expect(!BSDMDNSListener.selectInterfaces(withoutWiFi).contains { $0.name == "llw0" })
+        let onlyLLW = cabledPhone.filter { $0.name == "llw0" }
+        #expect(BSDMDNSListener.selectInterfaces(onlyLLW).isEmpty)
+    }
+
+    @Test func wiFiDropClosesEn0WithoutOpeningLLWAndReopensItLater() {
+        let phone = cabledPhone.filter { ["en0", "llw0"].contains($0.name) }
+        let en0 = report("en0", index: 13, type: InterfaceFunctionalType.wifiInfra)
+        let dropped = BSDMDNSListener.interfaceChanges(active: [en0], selected: BSDMDNSListener.selectInterfaces(phone.filter { $0.name != "en0" }))
+        #expect(dropped.removed.map(\.name) == ["en0"])
+        #expect(dropped.added.isEmpty)
+        let returned = BSDMDNSListener.interfaceChanges(active: [], selected: BSDMDNSListener.selectInterfaces(phone))
+        #expect(returned.added.map(\.name) == ["en0"])
+    }
+
     @Test func selectionDedupesByNameAndMergesAddresses() {
         let a = descriptor("en0", index: 13, type: InterfaceFunctionalType.wifiInfra, addresses: [[192, 168, 8, 123]])
         let b = descriptor("en0", index: 13, type: InterfaceFunctionalType.wifiInfra, addresses: [linkLocal, [192, 168, 8, 123]])
