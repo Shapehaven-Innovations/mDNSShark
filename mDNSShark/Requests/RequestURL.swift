@@ -3,6 +3,7 @@ import Foundation
 
 /// Reads a typed URL or a Location header. `URL(string:)` escapes a whole component again, valid escapes included,
 /// as soon as one character in it needs escaping; this changes only the characters a URL cannot hold.
+/// Delimiters are found by code point, because a combining mark after one would hide it from a search by character.
 enum RequestURL {
     static func parse(_ text: String, relativeTo base: URL? = nil) -> URL? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -17,25 +18,26 @@ enum RequestURL {
     /// Where "scheme://host" or "//host" ends; the start of the text when there is no such part.
     private static func authorityEnd(_ text: String) -> String.Index {
         guard let slashes = text.range(of: "^([A-Za-z][A-Za-z0-9+.-]*:)?//", options: .regularExpression) else { return text.startIndex }
-        return text[slashes.upperBound...].firstIndex { "/?#".contains($0) } ?? text.endIndex
+        return text[slashes.upperBound...].unicodeScalars.firstIndex { "/?#".unicodeScalars.contains($0) } ?? text.endIndex
     }
 
     /// The host is left to Foundation, which also turns international names into their ASCII form.
     private static func authority(_ text: Substring) -> String? {
         guard let slashes = text.range(of: "//") else { return "" }
         let host = text[slashes.upperBound...]
-        guard let at = host.lastIndex(of: "@") else { return URL(string: String(text))?.absoluteString }
+        guard let at = host.unicodeScalars.lastIndex(of: "@") else { return URL(string: String(text))?.absoluteString }
         let start = String(text[..<slashes.upperBound])
-        guard let parsed = URL(string: start + host[host.index(after: at)...])?.absoluteString, parsed.hasPrefix(start) else { return nil }
+        guard let parsed = URL(string: start + host[host.unicodeScalars.index(after: at)...])?.absoluteString, parsed.hasPrefix(start) else { return nil }
         return start + escape(host[..<at], allowed: unreserved + "!$&'()*+,;=:") + "@" + parsed.dropFirst(start.count)
     }
 
     private static func escapeRest(_ text: Substring) -> String {
-        let hash = text.firstIndex(of: "#") ?? text.endIndex
-        let mark = text[..<hash].firstIndex(of: "?") ?? hash
+        let scalars = text.unicodeScalars
+        let hash = scalars.firstIndex(of: "#") ?? text.endIndex
+        let mark = scalars[..<hash].firstIndex(of: "?") ?? hash
         var result = escape(text[..<mark], allowed: pathCharacters)
-        if mark < hash { result += "?" + escape(text[text.index(after: mark)..<hash], allowed: pathCharacters + "?") }
-        if hash < text.endIndex { result += "#" + escape(text[text.index(after: hash)...], allowed: pathCharacters + "?") }
+        if mark < hash { result += "?" + escape(text[scalars.index(after: mark)..<hash], allowed: pathCharacters + "?") }
+        if hash < text.endIndex { result += "#" + escape(text[scalars.index(after: hash)...], allowed: pathCharacters + "?") }
         return result
     }
 

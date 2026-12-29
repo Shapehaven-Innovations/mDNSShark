@@ -21,7 +21,7 @@ struct QueryRow: Equatable, Identifiable, Sendable {
     }
 
     fileprivate init(typed pair: Substring) {
-        let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).map { QueryText(raw: String($0)) }
+        let parts = pair.unicodeScalars.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).map { QueryText(raw: String($0)) }
         typed = Typed(name: parts[0], value: parts.count > 1 ? parts[1] : nil)
         name = parts[0].shown
         value = parts.count > 1 ? parts[1].shown : ""
@@ -101,14 +101,14 @@ enum QueryEditor {
     }
 
     static func items(from urlString: String) -> [QueryRow] {
-        (split(urlString).query ?? "").split(separator: "&").map(QueryRow.init(typed:))
+        (split(urlString).query ?? "").unicodeScalars.split(separator: "&").map { QueryRow(typed: Substring($0)) }
     }
 
-    /// Rewrites only the query. Disabled and blank rows are left out.
+    /// Rewrites only the query. Disabled and blank rows are left out, and adding one changes nothing.
     static func apply(_ rows: [QueryRow], to urlString: String) -> String {
-        let pairs = rows.map(\.queryText)
-        if pairs == items(from: urlString).map(\.queryText) { return urlString }
-        let query = pairs.compactMap { $0 }.joined(separator: "&")
+        let pairs = rows.compactMap(\.queryText)
+        if pairs == items(from: urlString).compactMap(\.queryText) { return urlString }
+        let query = pairs.joined(separator: "&")
         let parts = split(urlString)
         return parts.base + (query.isEmpty ? "" : "?" + query) + parts.fragment
     }
@@ -133,9 +133,11 @@ enum QueryEditor {
         return request
     }
 
+    /// Looks at single code points: a combining mark after a delimiter would hide it from a search by character.
     private static func split(_ url: String) -> (base: Substring, query: Substring?, fragment: Substring) {
-        let end = url.firstIndex(of: "#") ?? url.endIndex
-        guard let mark = url[..<end].firstIndex(of: "?") else { return (url[..<end], nil, url[end...]) }
-        return (url[..<mark], url[url.index(after: mark)..<end], url[end...])
+        let scalars = url.unicodeScalars
+        let end = scalars.firstIndex(of: "#") ?? url.endIndex
+        guard let mark = scalars[..<end].firstIndex(of: "?") else { return (url[..<end], nil, url[end...]) }
+        return (url[..<mark], url[scalars.index(after: mark)..<end], url[end...])
     }
 }

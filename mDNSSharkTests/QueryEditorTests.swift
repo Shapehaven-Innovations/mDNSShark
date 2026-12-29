@@ -30,6 +30,18 @@ struct QueryEditorTests {
     @Test(arguments: ["https://h/p?q=a%20b&x=%7e+1&flag&&e=#f", "https://h/?", "https://h", "half typed?a=%zz", "", "https://h/?=&a=1", "https://h/?=", "https://h/?q=caf%E9&%E9"])
     func untouchedURLIsReturnedByteForByte(url: String) { #expect(QueryEditor.apply(QueryEditor.items(from: url), to: url) == url) }
 
+    @Test(arguments: ["https://h/?x=1&&e=", "https://h/?", "https://h/p#f"])
+    func addingABlankRowChangesNothing(url: String) {
+        #expect(QueryEditor.apply(QueryEditor.items(from: url) + [QueryRow(name: "", value: "")], to: url) == url)
+    }
+
+    /// A combining accent joins the delimiter before it into one character on screen.
+    @Test func delimitersBeforeACombiningMarkStillCount() throws {
+        #expect(rows("https://h/p?\u{301}a=\u{301}1&\u{301}b=2#\u{301}f") == [["\u{301}a", "\u{301}1"], ["\u{301}b", "2"]])
+        let request = try QueryEditor.buildRequest(RequestDraft(method: "GET", url: "https://h/\u{301}?\u{301}a#\u{301}"), blockedAddresses: [])
+        #expect(request.url?.absoluteString == "https://h/%CC%81?%CC%81a#%CC%81")
+    }
+
     @Test func changingOneRowKeepsTheEncodingOfTheOthers() {
         let url = "https://h/?a=1+2&flag&c=%7e&d=x"
         var items = QueryEditor.items(from: url)

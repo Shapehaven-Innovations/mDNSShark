@@ -166,6 +166,19 @@ final class PacketCaptureManager: ObservableObject {
         return managers.contains { Self.isActive($0.connection.status) }
     }
 
+    /// Stops the capture tunnel, also one that an earlier launch of the app started. False when it still runs after 15 seconds.
+    func stopAnyTunnel() async -> Bool {
+        if tunnelManager != nil { stopCapture() }
+        for manager in (try? await NETunnelProviderManager.loadAllFromPreferences()) ?? [] where Self.isActive(manager.connection.status) {
+            manager.connection.stopVPNTunnel()
+        }
+        for _ in 0..<30 {
+            if await !isTunnelActive() { return true }
+            guard (try? await Task.sleep(for: .milliseconds(500))) != nil else { return false }
+        }
+        return await !isTunnelActive()
+    }
+
     /// True once the user has installed the capture profile, connected or not. Only reads; it never installs or asks.
     func isTunnelInstalled() async -> Bool {
         !((try? await NETunnelProviderManager.loadAllFromPreferences()) ?? []).isEmpty

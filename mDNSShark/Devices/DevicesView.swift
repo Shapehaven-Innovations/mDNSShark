@@ -14,10 +14,13 @@ struct DevicesView: View {
     @EnvironmentObject var deepLinks: DeepLinkRouter
     @EnvironmentObject var bluetoothVM: BluetoothViewModel
     @EnvironmentObject var lanInventory: LANInventory
+    @EnvironmentObject private var requestStore: RequestStore
+    @EnvironmentObject private var captureManager: PacketCaptureManager
     @State private var filter: DevicesFilter = .lan
     @State private var path = NavigationPath()
     @State private var editingDevice: DiscoveredDevice?
     @State private var export = ExportState()
+    @State private var isEditingRequest = false
     /// Read here so changing the Settings choice re-sorts the list at once.
     @AppStorage(LANViewOrder.storageKey) private var lanOrderRaw = LANViewOrder.default.rawValue
 
@@ -28,10 +31,10 @@ struct DevicesView: View {
     var body: some View {
         NavigationStack(path: $path) {
             Group {
-                if filter == .bluetooth {
-                    bluetoothList
-                } else {
-                    lanList
+                switch filter {
+                case .lan: lanList
+                case .bluetooth: bluetoothList
+                case .requests: requestsList
                 }
             }
             .overlay(alignment: .bottomTrailing) {
@@ -52,6 +55,7 @@ struct DevicesView: View {
         .exports(kind: DeviceListExport.fileKind, state: $export)
         .onLinkArrival {
             editingDevice = nil
+            isEditingRequest = false
             // Two screens deep (history, then a device), the screens' own dismissals close only one.
             path = NavigationPath()
         }
@@ -116,6 +120,10 @@ struct DevicesView: View {
                 ExportButton(label: "Share device list", title: "Share device list as", formats: ExportFormat.devices, state: $export) { shareDevices(as: $0) }
                     .disabled(scanVM.devices.isEmpty)
                     .accessibilityHint(scanVM.devices.isEmpty ? "Scan first" : "")
+            } else if filter == .requests {
+                Button { isEditingRequest = true } label: { Image(systemName: "plus.circle.fill").font(.title3).tapTarget() }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("New request")
             }
         }
         .clearListRow()
@@ -192,6 +200,23 @@ struct DevicesView: View {
             mergeTargets: bluetoothVM.saved.filter { $0.id != entry.id },
             onForget: { bluetoothVM.forgetSaved(entry.id) },
             onMerge: { target in bluetoothVM.mergeSaved(entry.id, into: target) })
+    }
+
+    // MARK: Requests
+
+    private var requestsList: some View {
+        List {
+            Section { filterPicker }
+            TabBanners(tab: .devices)
+            RequestsHomeSections { isEditingRequest = true }
+        }
+        .listStyle(.insetGrouped)
+        .contentMargins(.top, 8, for: .scrollContent)
+        .listSectionSpacing(.compact)
+        .sheet(isPresented: $isEditingRequest) {
+            RequestEditorView(model: RequestEditorModel(store: requestStore, capture: captureManager,
+                                                        blockedAddresses: { [scanVM] in scanVM.paymentTerminalHosts }))
+        }
     }
 
     // MARK: Bluetooth list, status line and prompts
@@ -324,6 +349,8 @@ struct DevicesView: View {
                 Text(bluetoothVM.hasScannedThisSession ? "No Bluetooth devices nearby." : "Tap the Bluetooth button to list nearby devices.")
                     .foregroundColor(.secondary).padding(20)
             }
+        case .requests:
+            EmptyView()
         }
     }
 }

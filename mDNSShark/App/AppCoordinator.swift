@@ -76,6 +76,8 @@ final class AppCoordinator: ObservableObject {
     let bluetoothViewModel: BluetoothViewModel
     let lanInventory = LANInventory(store: .appSupport())
 
+    let requestStore = RequestStore()
+
     let deepLinkRouter = DeepLinkRouter()
     let widgetWriter = WidgetSnapshotWriter(store: SnapshotStore.appGroup())
 

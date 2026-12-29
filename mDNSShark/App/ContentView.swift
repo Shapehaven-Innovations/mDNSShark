@@ -55,6 +55,7 @@ struct ContentView: View {
         .onChange(of: scenePhase) { _, phase in
             coordinator.bluetoothViewModel.scenePhaseChanged(isActive: phase == .active)
             if phase == .active {
+                coordinator.requestStore.retryPendingWrites()
                 Task { await PurchaseManager.shared.refreshEntitlements() }
                 Task { await coordinator.packetCaptureManager.purgeExpiredExchangesIfIdle() }
                 let reason = SharedSettings.tlsInterceptorLastError
