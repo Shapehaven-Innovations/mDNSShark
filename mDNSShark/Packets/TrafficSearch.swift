@@ -1,5 +1,6 @@
 // mDNSShark/Packets/TrafficSearch.swift
 import Foundation
+import HTTPExchange
 
 /// Runs the Packets search off the main thread, one filter at a time. Entries that arrive meanwhile queue one more run
 /// instead of cancelling the current one, so a busy capture still gets results.
@@ -12,6 +13,9 @@ final class TrafficSearch: ObservableObject {
         var decryptedOnly: Bool
         var exchanges: Bool
         var hidesScan = false
+
+        /// False when only the scan filter is on; such a list is never shown as a search result, or the other way round.
+        var isSearching: Bool { !SearchQuery(text).terms.isEmpty }
     }
 
     struct Input: Sendable {
@@ -55,7 +59,7 @@ final class TrafficSearch: ObservableObject {
 
     /// The last result for the same list. While the text is still changing it may belong to the text before.
     func shown(for scope: Scope) -> Result? {
-        guard var other = result?.scope else { return nil }
+        guard var other = result?.scope, other.isSearching == scope.isSearching else { return nil }
         other.text = scope.text
         return other == scope ? result : nil
     }

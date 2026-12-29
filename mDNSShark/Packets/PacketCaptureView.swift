@@ -42,6 +42,8 @@ struct PacketCaptureScreen: View {
     }
 
     private var listed: (packets: [PacketModel], hiddenScan: Int) {
+        // Empty at once after a delete, while the last result is still there.
+        if captureManager.packets.isEmpty { return ([], 0) }
         if listsInBackground {
             let found = search.shown(for: searchScope)
             return (found?.packets ?? [], found?.hiddenScan ?? 0)
@@ -307,7 +309,7 @@ struct PacketCaptureScreen: View {
         let listed = listed
         if captureManager.isRestoring, captureManager.packets.isEmpty {
             ProgressView("Loading the last capture…").frame(maxWidth: .infinity).padding(.top, 40)
-        } else if listsInBackground, search.shown(for: searchScope) == nil {
+        } else if listsInBackground, !captureManager.packets.isEmpty, search.shown(for: searchScope) == nil {
             searchProgress
         } else if !listed.packets.isEmpty {
             packetList(listed.packets, hiddenScan: listed.hiddenScan)

@@ -14,6 +14,7 @@ final class LANRedirectBlockingDelegate: NSObject, URLSessionTaskDelegate {
 enum LANFetch {
     /// Uses its own session, so the connection closes after the reply instead of idling for a minute.
     static func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        try Task.checkCancellation()
         if let url = request.url { ScanTrafficLedger.shared.record(url) }
         let session = URLSession(configuration: .ephemeral)
         defer { session.finishTasksAndInvalidate() }
