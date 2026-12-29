@@ -44,6 +44,7 @@ struct SettingsView: View {
     // Bypass list
     @State private var bypassList: [String] = SharedSettings.tlsBypassList
     @State private var newBypassDomain = ""
+    @State private var bypassProblem: String?
 
     // DNS
     @State private var dnsPrimary:   String = SharedSettings.dnsPrimary
@@ -542,6 +543,7 @@ struct SettingsView: View {
                     .autocapitalization(.none)
                     .disableAutocorrection(true)
                     .onSubmit { addBypassDomain() }
+                    .onChange(of: newBypassDomain) { bypassProblem = nil }
                 Button { addBypassDomain() } label: {
                     Image(systemName: "plus.circle.fill")
                         .foregroundColor(AppColors.info)
@@ -551,6 +553,7 @@ struct SettingsView: View {
                 .accessibilityLabel("Add domain")
                 .disabled(newBypassDomain.trimmingCharacters(in: .whitespaces).isEmpty)
             }
+            if let bypassProblem { Text(bypassProblem).font(.footnote).foregroundStyle(AppColors.criticalText) }
             ForEach(bypassList, id: \.self) { domain in
                 Text(domain).font(.subheadline)
             }
@@ -567,8 +570,14 @@ struct SettingsView: View {
     }
 
     private func addBypassDomain() {
-        let domain = newBypassDomain.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !domain.isEmpty, !bypassList.contains(domain) else { return }
+        guard let domain = SharedSettings.bypassHost(from: newBypassDomain) else {
+            bypassProblem = "Not a full domain. Enter one such as bank.com."
+            return
+        }
+        guard !BypassRule.covers(domain, in: bypassList) else {
+            bypassProblem = "\(domain) is already covered by this list."
+            return
+        }
         bypassList.append(domain)
         SharedSettings.tlsBypassList = bypassList
         newBypassDomain = ""
@@ -585,6 +594,7 @@ struct SettingsView: View {
                     .multilineTextAlignment(.trailing)
                     .onChange(of: dnsPrimary) { _, newValue in SharedSettings.dnsPrimary = newValue }
             }
+            dnsProblem(dnsPrimary)
             dnsChips(for: $dnsPrimary) { SharedSettings.dnsPrimary = $0 }
             AdaptiveRow {
                 Text("Secondary").fixedSize()
@@ -593,12 +603,19 @@ struct SettingsView: View {
                     .multilineTextAlignment(.trailing)
                     .onChange(of: dnsSecondary) { _, newValue in SharedSettings.dnsSecondary = newValue }
             }
+            dnsProblem(dnsSecondary)
             dnsChips(for: $dnsSecondary) { SharedSettings.dnsSecondary = $0 }
         } header: {
             Text("DNS Server")
         } footer: {
             Text("Defaults to Google. This provider sees your DNS lookups. Standard reverse lookups of private addresses are not sent to a public server. Applies on next capture.")
                 .font(.caption)
+        }
+    }
+
+    @ViewBuilder private func dnsProblem(_ text: String) -> some View {
+        if !text.isEmpty, !SharedSettings.isUsableDNSServer(text) {
+            Text("Not a valid IPv4 address, so it is not used.").font(.footnote).foregroundStyle(AppColors.criticalText)
         }
     }
 
@@ -805,7 +822,7 @@ private struct GenerateCASheet: View {
                         .font(.largeTitle)
                         .foregroundColor(AppColors.info)
                     Text("Generate CA Certificate").font(.headline)
-                    Text("This creates a new Certificate Authority key pair and exports the public certificate for you to install as a trusted root.\n\nSee the README for installation steps.")
+                    Text("This creates a new Certificate Authority key pair and exports the public certificate for you to install as a trusted root.\n\nThe Setup guide under About in Settings shows how to install and trust it.")
                         .font(.body)
                         .multilineTextAlignment(.center)
                         .padding()

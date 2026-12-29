@@ -215,6 +215,13 @@ struct SecurityViewModelTests {
         #expect(vm.criticalFindings.isEmpty)
     }
 
+    @Test("every probed service port has a rule") func exposedServicePortsHaveRules() {
+        let vm = makeViewModel()
+        vm.assess(devices: [DiscoveredDevice(hostname: "box", ipAddress: "192.168.1.63", openPorts: PortScanner.exposedServicePorts)])
+        #expect(Set(vm.findings.filter { $0.source == .portRule }.map(\.title)) == ["FTP Exposed", "NetBIOS Exposed", "SMB Exposed", "RDP Exposed", "VNC Web Interface Exposed", "VNC Exposed"])
+        #expect(vm.criticalFindings.map(\.title) == ["FTP Exposed"])
+    }
+
     @Test("an open Telnet port is critical")
     func telnetOpenPortIsCritical() {
         let vm = makeViewModel()

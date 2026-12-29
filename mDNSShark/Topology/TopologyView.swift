@@ -344,7 +344,7 @@ struct TopologyView: View {
         }
         return devices.sorted { a, b in
             let ra = rank(a), rb = rank(b)
-            return ra != rb ? ra < rb : a.ipAddress < b.ipAddress
+            return ra != rb ? ra < rb : NetworkScanner.isAddressOrdered(a.ipAddress, before: b.ipAddress)
         }
     }
 

@@ -59,12 +59,11 @@ final class SecurityViewModel: ObservableObject {
 
     // MARK: - Rules
 
-    // 21, 139, 445, 1900, 3389, 5800 and 5900 are not in the scanner's probe list (`ScannedPort`), so those rules cannot fire today.
-    // They stay so a longer probe list needs no new rule text.
+    // 1900 is UDP and not in the scanner's probe list (`PortScanner.ports`), so that rule cannot fire today.
     private let portRules: [Int: (Severity, String, String, String)] = [
         // Only cleartext-credential ports are critical; nothing here checks versions, so every other rule caps at .warning.
         23:   (.critical,     "Telnet Exposed",            "Exposed Telnet service. Telnet sends logins and passwords in cleartext.",                    "Disable Telnet. Use SSH instead."),
-        21:   (.critical,     "FTP Exposed",               "Exposed FTP service. FTP sends logins and passwords in cleartext.",                          "Disable FTP. Use SFTP/SCP instead."),
+        21:   (.critical,     "FTP Exposed",               "Exposed FTP service. FTP sends logins and passwords in cleartext unless it is set up to use TLS.",                          "Disable FTP. Use SFTP/SCP instead."),
         5900: (.warning,      "VNC Exposed",               "Exposed VNC remote desktop service on the local network.",                                   "Disable VNC or restrict to trusted IPs."),
         5800: (.warning,      "VNC Web Interface Exposed", "Exposed VNC web console on the local network.",                                              "Disable VNC web interface."),
         3389: (.warning,      "RDP Exposed",               "Exposed Remote Desktop service. RDP is a common brute-force target.",                        "Disable RDP or restrict to VPN only."),
@@ -430,7 +429,9 @@ final class SecurityViewModel: ObservableObject {
         let severity: Severity = (!kevMatches.isEmpty || !nvdHighMatches.isEmpty) ? .warning : .informational
 
         func entries(_ vendorFindings: [VendorFinding]) -> [CVETierEntry] {
+            // Newest first; numeric order puts CVE-2024-10000 after CVE-2024-9999.
             vendorFindings.map { CVETierEntry(cveID: $0.cveID, title: $0.title) }
+                .sorted { $0.cveID.compare($1.cveID, options: .numeric) == .orderedDescending }
         }
         var cveTiers: [CVETier] = []
         if !kevMatches.isEmpty {

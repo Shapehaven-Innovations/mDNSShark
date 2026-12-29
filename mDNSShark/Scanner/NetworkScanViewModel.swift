@@ -496,7 +496,7 @@ final class NetworkScanViewModel: ObservableObject {
         guard !heldDevicesByID.isEmpty || !heldServices.isEmpty else { return merged }
         let settledKeys = Set(raw.filter { $0.resolveSettled && $0.serviceType.hasPrefix("_") }.map { "\($0.serviceType)|\($0.serviceName)" })
         var devices = merged.devices
-        for held in heldDevicesByID.values.sorted(by: { $0.ipAddress < $1.ipAddress }) {
+        for held in heldDevicesByID.values.sorted(by: { NetworkScanner.isAddressOrdered($0.ipAddress, before: $1.ipAddress) }) {
             if let i = devices.firstIndex(where: { $0.id == held.id }) ?? devices.firstIndex(where: { $0.ipAddress == held.ipAddress }) {
                 for service in held.bonjourServices where !settledKeys.contains(service.id) && !devices[i].bonjourServices.contains(where: { $0.id == service.id }) {
                     devices[i].bonjourServices.append(service)
@@ -506,7 +506,7 @@ final class NetworkScanViewModel: ObservableObject {
                 devices.append(held)
             }
         }
-        devices.sort { $0.ipAddress < $1.ipAddress }
+        devices.sort { NetworkScanner.isAddressOrdered($0.ipAddress, before: $1.ipAddress) }
         var services = merged.services
         let attachedKeys = Set(devices.flatMap(\.bonjourServices).map(\.id))
         let liveServiceIDs = Set(services.map(\.id))
@@ -781,7 +781,7 @@ final class NetworkScanViewModel: ObservableObject {
         for ip in Array(byIP.keys) where byIP[ip]?.isOwnPhone(ownKeys: ownKeys) == true {
             byIP[ip]?.applyOwnPhoneFacts(model: phone.model, os: "\(phone.systemName) \(phone.systemVersion)")
         }
-        let rows = Array(byIP.values).sorted { $0.ipAddress < $1.ipAddress }
+        let rows = Array(byIP.values).sorted { NetworkScanner.isAddressOrdered($0.ipAddress, before: $1.ipAddress) }
         logger.debug("mergeScan: raw=\(raw.count) devices=\(rows.count) services=\(services.count)")
         for row in rows {
             let names = row.bonjourServices.map(\.serviceName).joined(separator: ", ")

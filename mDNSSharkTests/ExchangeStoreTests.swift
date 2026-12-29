@@ -230,10 +230,10 @@ struct ExchangeViewerTests {
     @Test func packetSearch() {
         func found(_ text: String, _ packet: PacketModel) -> Bool { !PacketSearch.packets([packet], matching: text).isEmpty }
         let plain = packet("Query Router.local", payload: "GET /login")
-        for text in ["192.0.2.77", "8080", "tcp", "router", "LOGIN", "port:510", "port:8080", "host:10.0", "tcp login", ""] {
+        for text in ["192.0.2.77", "8080", "tcp", "router", "LOGIN", "port:51000", "port:8080", "host:192.0.2.77", "host:10.0", "tcp login", ""] {
             #expect(found(text, plain), "\(text)")
         }
-        for text in ["dead", "de ad", "tcp nothing", "port:9", "status:200"] { #expect(!found(text, plain), "\(text)") }
+        for text in ["dead", "de ad", "tcp nothing", "port:9", "port:80", "port:510", "host:192.0.2.7", "status:200"] { #expect(!found(text, plain), "\(text)") }
         let long = packet(payload: String(repeating: "a", count: PacketSearch.payloadLimit) + "needle")
         #expect(!found("needle", long))
     }
@@ -243,6 +243,20 @@ struct ExchangeViewerTests {
         #expect(BypassRule.adding("Pinned.Bank.example", to: defaults) == defaults + ["pinned.bank.example"])
         #expect(BypassRule.covers("a.bank.com", in: ["Bank.com"]) && BypassRule.covers("bank.com", in: ["bank.com"]))
         #expect(!BypassRule.covers("notbank.com", in: ["bank.com"]))
+    }
+
+    @Test func bypassHostIsTheBareHost() {
+        for text in ["https://bank.com/", "Bank.com", " bank.com. ", "bank.com:443", "*.bank.com", "https://me@bank.com/login?a=b#c", "http://bank.com?x=1"] {
+            #expect(SharedSettings.bypassHost(from: text) == "bank.com", "\(text)")
+        }
+        #expect(SharedSettings.bypassHost(from: "https://www.bank.com/a") == "www.bank.com")
+        #expect(SharedSettings.bypassHost(from: "192.168.1.5") == "192.168.1.5")
+        for text in ["", "bank", "https://", "a..b", "my bank.com", ".com", "*."] { #expect(SharedSettings.bypassHost(from: text) == nil, "\(text)") }
+    }
+
+    @Test func dnsServerCheck() {
+        #expect(SharedSettings.isUsableDNSServer(" 1.1.1.1 "))
+        for text in ["", "abc", "1.1.1", "300.1.1.1", "2606:4700::1111"] { #expect(!SharedSettings.isUsableDNSServer(text), "\(text)") }
     }
 
     @Test func clipboardStaysLocalAndExpires() {

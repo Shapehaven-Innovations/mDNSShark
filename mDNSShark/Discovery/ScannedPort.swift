@@ -99,10 +99,15 @@ class PortScanner {
     /// Camera ports scanned on every on-subnet host: 554 RTSP gets one OPTIONS request, and 8000 is only listened on.
     static let cameraProbePorts = [554, 8000]
 
+    /// File sharing and remote control services: 21 FTP and 5900 VNC greet on their own, so their greeting is read.
+    static let exposedServicePorts = [21, 139, 445, 3389, 5800, 5900]
+    /// NetBIOS, SMB, RDP and the VNC web page wait for the client, so the scanner only connects, sends nothing and closes at once.
+    static let silentServicePorts = [139, 445, 3389, 5800]
+
     /// The ports for one host: the always set, plus the connect-only camera ports (no bytes written) only when the host already
     /// looks like a camera. Every other host is never scanned on those ports.
     static func ports(cameraHint: Bool) -> [Int] {
-        uniFiRelevantPorts + cameraProbePorts + (cameraHint ? CameraPortBanner.connectOnlyPorts : [])
+        uniFiRelevantPorts + cameraProbePorts + exposedServicePorts + (cameraHint ? CameraPortBanner.connectOnlyPorts : [])
     }
 
     private let rtspPort: Int
@@ -112,7 +117,7 @@ class PortScanner {
     private let tlsPorts: Set<Int>
 
     /// The defaults are the production ports; tests pass loopback ports so no fixed port is ever bound.
-    init(rtspPort: Int = 554, hikvisionControlPort: Int = 8000, connectOnlyPorts: Set<Int> = Set(CameraPortBanner.connectOnlyPorts),
+    init(rtspPort: Int = 554, hikvisionControlPort: Int = 8000, connectOnlyPorts: Set<Int> = Set(CameraPortBanner.connectOnlyPorts + PortScanner.silentServicePorts),
          httpPorts: Set<Int> = PortScanner.httpPlainPorts, tlsPorts: Set<Int> = PortScanner.httpTLSPorts) {
         self.rtspPort = rtspPort
         self.hikvisionControlPort = hikvisionControlPort

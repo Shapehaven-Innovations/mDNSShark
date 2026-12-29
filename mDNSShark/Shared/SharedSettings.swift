@@ -54,11 +54,28 @@ enum SharedSettings {
             guard let data = suite.data(forKey: "tlsBypassList"),
                   let list = try? JSONDecoder().decode([String].self, from: data)
             else { return Self.defaultTLSBypassDomains }
-            return list
+            // Entries saved before addresses were cleaned on Add may hold a whole URL, which never matches a host.
+            return list.map { bypassHost(from: $0) ?? $0 }
         }
         set {
             suite.set(try? JSONEncoder().encode(newValue), forKey: "tlsBypassList")
         }
+    }
+
+    /// The bare host the tunnel compares, taken from a typed domain or a pasted address. Nil when there is no full host name in it.
+    static func bypassHost(from text: String) -> String? {
+        var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let scheme = text.range(of: "://") { text = String(text[scheme.upperBound...]) }
+        text = String(text.prefix { !"/?#".contains($0) })
+        if let user = text.lastIndex(of: "@") { text = String(text[text.index(after: user)...]) }
+        // A listed domain covers its subdomains, so a wildcard adds nothing.
+        if text.hasPrefix("*.") { text.removeFirst(2) }
+        guard var host = URL(string: "https://" + text)?.host(percentEncoded: true)?.lowercased() else { return nil }
+        if host.hasSuffix(".") { host.removeLast() }
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        let allowed = Set("abcdefghijklmnopqrstuvwxyz0123456789-_")
+        guard labels.count > 1, labels.allSatisfy({ !$0.isEmpty && $0.allSatisfy(allowed.contains) }) else { return nil }
+        return host
     }
 
     /// Records paired requests and responses to exchanges.log; off keeps only the decrypted request entries. Read once at tunnel start.
@@ -83,17 +100,19 @@ enum SharedSettings {
         set { suite.set(newValue, forKey: "dnsSecondary") }
     }
 
+    /// IPv4 only: the tunnel has no IPv6 settings or routes and PacketForwarder drops non-IPv4.
+    static func isUsableDNSServer(_ text: String) -> Bool {
+        var v4 = in_addr()
+        return inet_pton(AF_INET, text.trimmingCharacters(in: .whitespacesAndNewlines), &v4) == 1
+    }
+
     /// Resolvers handed to the tunnel: trimmed, deduped, valid IPv4 literals only, falling back to
     /// Google DNS when nothing usable is saved so a typo can't stop the tunnel from starting.
     static var dnsServers: [String] {
         var seen = Set<String>()
         let valid = [dnsPrimary, dnsSecondary]
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { addr in
-                // IPv4 only: the tunnel has no IPv6 settings or routes and PacketForwarder drops non-IPv4.
-                var v4 = in_addr()
-                return inet_pton(AF_INET, addr, &v4) == 1 && seen.insert(addr).inserted
-            }
+            .filter { isUsableDNSServer($0) && seen.insert($0).inserted }
         return valid.isEmpty ? ["8.8.8.8", "8.8.4.4"] : valid
     }
 
