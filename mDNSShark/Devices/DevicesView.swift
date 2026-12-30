@@ -130,9 +130,10 @@ struct DevicesView: View {
             }
         } label: {
             Label((LANViewOrder(rawValue: lanOrderRaw) ?? .default).label, systemImage: "arrow.up.arrow.down").font(.body).tapTarget()
+                // The whole line opens the menu, not only the words.
+                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         }
         .accessibilityLabel("Order: \((LANViewOrder(rawValue: lanOrderRaw) ?? .default).label)")
-        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 12)
         .clearListRow()
     }

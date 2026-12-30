@@ -239,25 +239,30 @@ private struct CVETierSection: View {
     }
 }
 
-/// The same finding on several devices, or a maker's advisory and its devices.
+/// The same finding on several devices, a maker's advisory and its devices, or all findings of one device.
 struct FindingDevicesView: View {
     let findings: [SecurityFinding]
+    private var isOneDevice: Bool { Set(findings.map(\.deviceID)).count == 1 }
 
     var body: some View {
         List {
             Section {
                 ForEach(findings) { finding in
                     NavigationLink { FindingDetailView(finding) } label: {
-                        Label { Text(verbatim: finding.deviceName) } icon: { Image(systemName: finding.deviceIcon).foregroundStyle(.secondary) }
+                        if isOneDevice {
+                            Label { Text(verbatim: finding.title) } icon: { Image(systemName: finding.statusSymbol).foregroundStyle(finding.statusColor) }
+                        } else {
+                            Label { Text(verbatim: finding.deviceName) } icon: { Image(systemName: finding.deviceIcon).foregroundStyle(.secondary) }
+                        }
                     }
                 }
             } footer: {
-                if let first = findings.first { Text(first.source == .vendorAdvisory ? SecurityFinding.advisoryNote : first.description) }
+                if let first = findings.first, !isOneDevice { Text(first.source == .vendorAdvisory ? SecurityFinding.advisoryNote : first.description) }
             }
         }
         .font(.body)
         .listStyle(.insetGrouped)
-        .detailScreen(findings.first?.title ?? "Finding")
+        .detailScreen((isOneDevice ? findings.first?.deviceName : findings.first?.title) ?? "Finding")
     }
 }
 
