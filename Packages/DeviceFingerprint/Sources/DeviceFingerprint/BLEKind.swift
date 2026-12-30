@@ -39,7 +39,7 @@ public enum BLEKind: String, CaseIterable, Codable, Sendable {
         case .health: return "heart"
         case .inputDevice: return "keyboard"
         case .beacon: return "dot.radiowaves.left.and.right"
-        case .smartHome: return "lightbulb"
+        case .smartHome: return "cpu"
         case .camera: return "video"
         case .printer: return "printer"
         case .unknown: return "questionmark.circle"

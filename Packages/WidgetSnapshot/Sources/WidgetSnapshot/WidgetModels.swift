@@ -90,11 +90,11 @@ public enum TypeSymbol {
     public static let fallback = "questionmark"
 
     static let table: [String: String] = [
-        "iPad": "ipad", "Watch": "applewatch", "Apple device": "laptopcomputer.and.iphone", "IoT": "lightbulb",
+        "iPad": "ipad", "Watch": "applewatch", "Apple device": "laptopcomputer.and.iphone", "IoT": "cpu",
         "Router": "wifi.router", "Phone": "iphone", "Other": "laptopcomputer.and.iphone",
         // "Other", "Other Apple", "Smart Home" and "Unknown" are kept for snapshots written by older versions.
         "Other Apple": "laptopcomputer.and.iphone", "Computer": "laptopcomputer",
-        "Printer": "printer", "TV": "tv", "Camera": "video", "Audio": "hifispeaker", "Smart Home": "lightbulb",
+        "Printer": "printer", "TV": "tv", "Camera": "video", "Audio": "hifispeaker", "Smart Home": "cpu",
         "NAS": "externaldrive.connected.to.line.below", "Payment terminal": "creditcard.and.123", "Unknown": "questionmark.circle", TypeBreakdown.otherLabel: other
     ]
 

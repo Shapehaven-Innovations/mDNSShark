@@ -186,6 +186,15 @@ final class DeviceEnrichmentCoordinator {
                                                      facts: received.facts, certificatesByPort: received.certificates))
             }
 
+            // Boards with this chip often serve a description without announcing it over SSDP.
+            if upnpName == nil, let url = Self.unannouncedDescriptionURL(ip: ip, mac: arpMAC, openPorts: scannedPorts.map(\.port),
+                                                                         described: enrichments.contains { $0.source == .ssdpDescription }),
+               let r = await limitedSSDPFetch(locationURL: url) {
+                upnpName = r.friendlyName
+                enrichments.append(DeviceEnrichment(mac: nil, manufacturer: r.manufacturer, inferredOS: nil, openPorts: [80],
+                                                     source: .ssdpDescription, facts: Self.facts(ssdp: r)))
+            }
+
             // A scan restart cancels this task; its late answer must not land in the new scan's state.
             guard !Task.isCancelled else { return }
             results.send(Result(ip: ip, enrichments: enrichments, completesProbeSet: true, upnpName: upnpName,
@@ -287,6 +296,14 @@ final class DeviceEnrichmentCoordinator {
         return [descriptionURL.port ?? 80]
     }
 
+    /// The path Espressif's own SSDP library serves its description at. Asked only of devices with that chip and an open port 80,
+    /// so no other device gets a request it did not invite.
+    static func unannouncedDescriptionURL(ip: String, mac: String?, openPorts: [Int], described: Bool) -> URL? {
+        guard !described, openPorts.contains(80), !ip.contains(":"),
+              let maker = mac.flatMap(OUIDatabase.shared.manufacturer(for:)), MakerTypeHint.isChipMaker(maker) else { return nil }
+        return URL(string: "http://\(ip)/description.xml")
+    }
+
     // MARK: received values
 
     /// What each open port said, and the certificates the TLS ports showed.
@@ -339,7 +356,8 @@ final class DeviceEnrichmentCoordinator {
     }
 
     static func facts(ssdp r: SSDPDescriptionInfo) -> [DeviceFact] {
-        facts(.ssdpDescription, [("Name", r.friendlyName), ("Model", r.modelName), ("Serial", r.serialNumber)])
+        facts(.ssdpDescription, [("Name", r.friendlyName), ("Manufacturer", r.manufacturer), ("Model", r.modelName), ("Device type", r.deviceType),
+                                  ("Serial", r.serialNumber)])
     }
 
     private static func facts(_ source: EnrichmentSource, _ values: [(String, String?)]) -> [DeviceFact] {

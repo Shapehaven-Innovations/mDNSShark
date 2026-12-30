@@ -32,6 +32,24 @@ final class DeviceEnrichmentTests: XCTestCase {
         XCTAssertEqual(result.inferredOS, "Linux (likely)")
     }
 
+    func test_chipMakerGivesWayToTheManufacturerTheDeviceNames() {
+        let arp = DeviceEnrichment(mac: "24:0a:c4:00:00:01", manufacturer: "Espressif Inc.", inferredOS: nil, openPorts: [], source: .arpTableLookup)
+        func described(_ maker: String?) -> DeviceEnrichment {
+            DeviceEnrichment(mac: nil, manufacturer: maker, inferredOS: nil, openPorts: [80], source: .ssdpDescription)
+        }
+        let empty = EnrichedFields(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: [])
+        for incoming in [[arp, described("RedSea")], [described("RedSea"), arp]] {
+            let result = merge(existing: empty, incoming: incoming)
+            XCTAssertEqual(result.manufacturer, "RedSea")
+            XCTAssertEqual(result.chipMaker, "Espressif Inc.")
+        }
+        XCTAssertNil(merge(existing: empty, incoming: [arp, described(nil)]).chipMaker)
+        XCTAssertNil(merge(existing: empty, incoming: [arp, described("Espressif Systems")]).chipMaker)
+        // Any other maker in the MAC still wins over what a description claims.
+        let camera = DeviceEnrichment(mac: "aa", manufacturer: "Hikvision", inferredOS: nil, openPorts: [], source: .arpTableLookup)
+        XCTAssertEqual(merge(existing: empty, incoming: [camera, described("RedSea")]).manufacturer, "Hikvision")
+    }
+
     func test_openPorts_isUnionAcrossAllSources_notPrecedence() {
         let existing = EnrichedFields(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: [80])
         let incoming = [

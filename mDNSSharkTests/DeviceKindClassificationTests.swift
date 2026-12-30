@@ -251,4 +251,32 @@ struct DeviceKindClassificationTests {
         #expect(device(services: []).typeText == nil)
         #expect(DeviceType.smartHome.label == "IoT")
     }
+
+    @Test("only a light gets a light bulb")
+    func lightBulbOnlyForLights() {
+        #expect(device(manufacturer: "Espressif Inc.", services: []).deviceIcon == "cpu")
+        #expect(device(manufacturer: "Signify Netherlands B.V.", services: []).deviceIcon == "lightbulb")
+        #expect(device(services: [service("_wled._tcp")]).deviceIcon == "lightbulb")
+        #expect(device(services: [service("_ecobee._tcp")]).deviceIcon == "cpu")
+    }
+
+    @Test("a device that names its own manufacturer keeps the type of its chip")
+    func chipMakerKeepsTheType() {
+        var d = device(manufacturer: "RedSea", services: [])
+        #expect(d.deviceType == .unknown)
+        d.chipMaker = "Espressif Inc."
+        #expect(d.deviceType == .smartHome && d.deviceIcon == "cpu")
+        #expect(d.displayInferredOS == "ESP-IDF (Espressif, FreeRTOS-based, likely)")
+    }
+
+    @Test("the description is only asked of an Espressif device with port 80 open that gave none")
+    @MainActor func unannouncedDescription() {
+        func url(_ mac: String?, _ ports: [Int] = [80], described: Bool = false, ip: String = "192.0.2.82") -> String? {
+            DeviceEnrichmentCoordinator.unannouncedDescriptionURL(ip: ip, mac: mac, openPorts: ports, described: described)?.absoluteString
+        }
+        let esp = "24:0a:c4:00:00:01"
+        #expect(url(esp) == "http://192.0.2.82/description.xml")
+        #expect(url(esp, [443]) == nil && url(esp, described: true) == nil && url(esp, ip: "fe80::1") == nil)
+        #expect(url(nil) == nil && url("00:00:5e:00:53:01") == nil)
+    }
 }

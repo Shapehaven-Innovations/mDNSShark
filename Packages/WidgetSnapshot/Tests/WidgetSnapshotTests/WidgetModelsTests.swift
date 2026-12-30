@@ -113,7 +113,7 @@ struct WidgetModelsTests {
         #expect(b.rows.map(\.label) == ["Smart Home", "Camera", "Computer", "TV", "NAS"])
         #expect(b.rows.map(\.count) == [4, 3, 2, 2, 1])
         #expect(b.rows.map(\.fraction) == [1.0, 0.75, 0.5, 0.5, 0.25])
-        #expect(b.rows.first?.symbol == "lightbulb")
+        #expect(b.rows.first?.symbol == "cpu")
     }
 
     @Test("six types stay normal in one column, seven to twelve go compact in two columns", arguments: [(1, TypeDensity.normal, 1), (6, .normal, 1), (7, .compact, 2), (12, .compact, 2)])
@@ -168,7 +168,7 @@ struct WidgetModelsTests {
         #expect(TypeSymbol.symbol(for: "More") == "ellipsis.circle")
         #expect(TypeSymbol.symbol(for: "Other") == "laptopcomputer.and.iphone")
         #expect(TypeSymbol.symbol(for: "Phone") == "iphone")
-        #expect(TypeSymbol.symbol(for: "iPad") == "ipad" && TypeSymbol.symbol(for: "IoT") == "lightbulb")
+        #expect(TypeSymbol.symbol(for: "iPad") == "ipad" && TypeSymbol.symbol(for: "IoT") == "cpu")
     }
 
     @Test("display names pluralize only the countable types and only when the count is not one")

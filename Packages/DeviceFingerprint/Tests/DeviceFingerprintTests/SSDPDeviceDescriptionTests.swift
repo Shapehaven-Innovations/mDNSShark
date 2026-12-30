@@ -20,6 +20,14 @@ final class SSDPDeviceDescriptionTests: XCTestCase {
         XCTAssertEqual(info?.serialNumber, "ABC123")
     }
 
+    func test_deviceTypeIsKeptAsReceived_rootFirst() {
+        let xml = "<root><device><deviceType>reef-ato</deviceType><modelName>RSATO+</modelName><manufacturer>RedSea</manufacturer>"
+            + "<deviceList><device><deviceType>other</deviceType></device></deviceList></device></root>"
+        let info = SSDPDeviceDescription.parse(Data(xml.utf8))
+        XCTAssertEqual(info?.deviceType, "reef-ato")
+        XCTAssertEqual(info?.manufacturer, "RedSea")
+    }
+
     func test_missingFields_areNilNotCrash() {
         let xml = "<root><device><modelName>Thing</modelName></device></root>".data(using: .utf8)!
         let info = SSDPDeviceDescription.parse(xml)

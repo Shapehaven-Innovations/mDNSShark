@@ -3,12 +3,12 @@ import SwiftUI
 
 /// The symbols the icon picker offers. Choosing none keeps the detected type's icon.
 enum LANIconChoices {
-    static let symbols = ["tv", "lightbulb", "laptopcomputer", "desktopcomputer", "iphone", "ipad", "printer", "wifi.router",
+    static let symbols = ["tv", "cpu", "lightbulb", "laptopcomputer", "desktopcomputer", "iphone", "ipad", "printer", "wifi.router",
                           "hifispeaker", "video", "externaldrive.connected.to.line.below", "gamecontroller", "server.rack",
                           "lock", "house", "car", "bed.double", "figure.child", "star"]
 
     /// What VoiceOver says for each symbol.
-    static let names = ["tv": "TV", "lightbulb": "Light bulb", "laptopcomputer": "Laptop", "desktopcomputer": "Desktop computer", "iphone": "iPhone",
+    static let names = ["tv": "TV", "cpu": "Smart device", "lightbulb": "Light bulb", "laptopcomputer": "Laptop", "desktopcomputer": "Desktop computer", "iphone": "iPhone",
                         "ipad": "iPad", "printer": "Printer", "wifi.router": "Router", "hifispeaker": "Speaker", "video": "Camera",
                         "externaldrive.connected.to.line.below": "Network storage", "gamecontroller": "Game console", "server.rack": "Server",
                         "lock": "Lock", "house": "House", "car": "Car", "bed.double": "Bed", "figure.child": "Child", "star": "Star"]

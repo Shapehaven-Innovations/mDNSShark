@@ -18,6 +18,15 @@ public enum MakerTypeHint {
         return iot.contains { lower.hasPrefix($0) }
     }
 
+    /// Espressif sells the network chip, so its MAC says nothing about who made the device.
+    public static func isChipMaker(_ manufacturer: String) -> Bool { manufacturer.lowercased().hasPrefix("espressif") }
+
+    /// Makers whose smart home products are lights.
+    public static func isLightMaker(_ manufacturer: String) -> Bool {
+        let lower = manufacturer.lowercased()
+        return ["lifx", "signify", "philips lighting"].contains { lower.hasPrefix($0) }
+    }
+
     /// Intel sells its network adapters for PCs.
     public static func isPCAdapterMaker(_ manufacturer: String) -> Bool { manufacturer.lowercased().hasPrefix("intel corporate") }
 }

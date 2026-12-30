@@ -6,6 +6,8 @@ public struct SSDPDescriptionInfo {
     public let serialNumber: String?
     /// The device's own short description for end users (UPnP `friendlyName`), plain text, trimmed and capped.
     public let friendlyName: String?
+    /// The UPnP type URN, or the maker's own word such as "reef-ato", as received.
+    public let deviceType: String?
 }
 
 /// Parses the UPnP device-description XML document an SSDP `LOCATION`
@@ -21,11 +23,11 @@ public enum SSDPDeviceDescription {
             return nil
         }
         return SSDPDescriptionInfo(manufacturer: delegate.manufacturer, modelName: delegate.modelName, serialNumber: delegate.serialNumber,
-                                   friendlyName: delegate.friendlyName)
+                                   friendlyName: delegate.friendlyName, deviceType: delegate.deviceType)
     }
 
     private final class Delegate: NSObject, XMLParserDelegate {
-        var manufacturer: String?, modelName: String?, serialNumber: String?, friendlyName: String?
+        var manufacturer: String?, modelName: String?, serialNumber: String?, friendlyName: String?, deviceType: String?
         private var currentText = ""
 
         /// Treats a value as plain text only: control characters dropped, whitespace collapsed, capped at 64 characters (UDA 1.1 asks for under 64).
@@ -50,10 +52,11 @@ public enum SSDPDeviceDescription {
             // later embedded sub-device (deviceList > device, e.g. WANDevice on
             // a router) overwrite it.
             switch elementName {
-            case "manufacturer": if manufacturer == nil, !trimmed.isEmpty { manufacturer = trimmed }
+            case "manufacturer": if manufacturer == nil, let clean = Self.plainText(trimmed) { manufacturer = clean }
             case "modelName": if modelName == nil, !trimmed.isEmpty { modelName = trimmed }
             case "serialNumber": if serialNumber == nil, !trimmed.isEmpty { serialNumber = trimmed }
             case "friendlyName": if friendlyName == nil, let clean = Self.plainText(trimmed) { friendlyName = clean }
+            case "deviceType": if deviceType == nil, let clean = Self.plainText(trimmed) { deviceType = clean }
             default: break
             }
         }

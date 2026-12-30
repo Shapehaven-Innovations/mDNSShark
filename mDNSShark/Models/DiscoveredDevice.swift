@@ -88,6 +88,8 @@ struct DiscoveredDevice: Identifiable, Equatable {
     var isOnLocalSubnet: Bool?
     /// For a web port that answered with a redirect, the `Location` it sent, as received. Ports with no entry were not seen redirecting.
     var httpRedirectByPort: [Int: String] = [:]
+    /// The maker of the network chip, when `manufacturer` is the one the device names itself.
+    var chipMaker: String?
     /// Values the probes received, shown in the details.
     var facts: [DeviceFact] = []
     var certificatesByPort: [Int: TLSCertificateSummary] = [:]
@@ -130,6 +132,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
             && l.sweepOpenPorts == r.sweepOpenPorts && l.sweepRefusedPorts == r.sweepRefusedPorts
             && l.heardSSDP == r.heardSSDP && l.isAssumedGateway == r.isAssumedGateway && l.saved == r.saved
             && l.ownModel == r.ownModel && l.routerName == r.routerName && l.replyTime == r.replyTime
+            && l.chipMaker == r.chipMaker
     }
 
     /// "4 ms", or "Under 1 ms".
@@ -141,7 +144,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
     var shownName: String { saved?.displayName ?? hostname }
     /// "Espressif device" for a device known only by its address and its maker.
     var makerName: String? {
-        guard shownName == ipAddress, shownType == .unknown || shownType == .smartHome && manufacturer.map(MakerTypeHint.isIoTMaker) == true else { return nil }
+        guard shownName == ipAddress, shownType == .unknown || shownType == .smartHome && (chipMaker ?? manufacturer).map(MakerTypeHint.isIoTMaker) == true else { return nil }
         return manufacturer.flatMap(BLEDisplayName.shortCompany).map { "\($0) device" }
     }
     /// The type as text, nil when nothing names one: the row then shows no type.
@@ -238,7 +241,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
         if hasOnlyFamilyOS, hasAppleSyncPort { return "iOS or iPadOS (likely)" }
         // "Apple" alone names the maker; an Apple phone narrows it to iOS, whose version the network does not show.
         if shownType == .phone, manufacturer?.contains("Apple") == true, inferredOS == nil || inferredOS == "Apple" { return "iOS (likely)" }
-        return inferredOS ?? manufacturer.flatMap { inferredOSFamily(forManufacturer: $0) }
+        return inferredOS ?? (chipMaker ?? manufacturer).flatMap { inferredOSFamily(forManufacturer: $0) }
     }
 
     /// True when a probe or the maker gave only a family, which anything the device says about itself improves on.
@@ -326,7 +329,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
         if hasAppleSyncPort { return .phone }
         guard detected == .unknown, let manufacturer else { return detected }
         if MakerTypeHint.isPCAdapterMaker(manufacturer) { return .computer }
-        return MakerTypeHint.isIoTMaker(manufacturer) ? .smartHome : .unknown
+        return MakerTypeHint.isIoTMaker(chipMaker ?? manufacturer) ? .smartHome : .unknown
     }
 
     private var detectedType: DeviceType {
@@ -364,7 +367,14 @@ struct DiscoveredDevice: Identifiable, Equatable {
     /// True only when the MAC vendor is exactly on the appliance list; a vendor fact, not proof of the device type.
     var isApplianceMaker: Bool { manufacturer.map(ApplianceVendorHint.isApplianceVendor) ?? false }
 
-    var deviceIcon: String { deviceType.symbol }
+    var deviceIcon: String { deviceType == .smartHome && isLight ? "lightbulb" : deviceType.symbol }
+
+    private static let lightTypes = ["_hue._tcp", "_lifx._udp", "_nanoleafapi._tcp", "_wled._tcp", "_elg._tcp"]
+
+    /// Only a light's own service or maker counts; most smart home devices are something else.
+    private var isLight: Bool {
+        bonjourServices.contains { service in Self.lightTypes.contains { service.serviceType.hasPrefix($0) } } || manufacturer.map(MakerTypeHint.isLightMaker) == true
+    }
 }
 
 extension DeviceType {
@@ -375,7 +385,7 @@ extension DeviceType {
         case .tv:       return "tv"
         case .camera:   return "video"
         case .audio:    return "hifispeaker"
-        case .smartHome: return "lightbulb"
+        case .smartHome: return "cpu"
         case .nas:      return "externaldrive.connected.to.line.below"
         case .paymentTerminal: return "creditcard.and.123"
         case .printer:  return "printer"
