@@ -272,6 +272,16 @@ enum LANMatcher {
     private static func macKey(_ id: LANIdentifier) -> String? { id.kind == .mac ? normalizeMAC(id.value) : nil }
     private static func hostKey(_ id: LANIdentifier) -> String? { id.kind == .host ? normalizeHost(id.value) : nil }
 
+    /// The record's host names that are not a default such as "android".
+    static func distinctHosts(_ r: LANRecord) -> Set<String> { Set(r.identifiers.compactMap(hostKey).filter { !isDefaultHost($0) }) }
+
+    /// False when the user kept the two apart or both have a hardware MAC and share none.
+    static func mayBeSame(_ a: LANRecord, _ b: LANRecord) -> Bool {
+        guard !a.keptSeparate.contains(b.id), !b.keptSeparate.contains(a.id) else { return false }
+        let x = globalMACs(a), y = globalMACs(b)
+        return x.isEmpty || y.isEmpty || !x.isDisjoint(with: y)
+    }
+
     private static func globalMACs(_ r: LANRecord) -> Set<String> {
         Set(r.identifiers.compactMap(macKey).filter { !isLocallyAdministered($0) })
     }

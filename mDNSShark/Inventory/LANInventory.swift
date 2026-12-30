@@ -311,7 +311,7 @@ final class LANInventory: ObservableObject {
     }
 
     /// Saved records with no live row, empty while scanning or before a pass has decided the live rows.
-    /// Shows records on the current network (all when none and nothing is live) plus edited ones from any network; never the phone's own.
+    /// Shows records from every network; never the phone's own.
     func offlineRecords(liveRowIDs: [UUID], isScanning: Bool) -> [LANRecord] {
         guard hasDecidedBindings, !isScanning, liveRowIDs.allSatisfy({ bindings[$0] != nil }) else { return [] }
         // Without a network nothing binds, so a live row would be listed twice.
@@ -324,16 +324,35 @@ final class LANInventory: ObservableObject {
             }
         }
         return records.filter { record in
-            guard !bound.contains(record.id), record.ownPhone != true else { return false }
-            guard !record.isEdited, let network = currentNetwork else { return true }
-            return record.identifiers.contains { LANMatcher.compatible($0.network, network) }
+            !bound.contains(record.id) && record.ownPhone != true
         }
+    }
+
+    /// The records never seen on the network with this address range, empty while the range is unknown.
+    func otherNetworkIDs(among records: [LANRecord], cidr: String) -> Set<UUID> {
+        guard let current = network(forCIDR: cidr) else { return [] }
+        // One comparison per distinct network, since the list asks on every render.
+        var isCurrent: [LANNetwork: Bool] = [:]
+        for network in Set(records.flatMap { $0.identifiers.map(\.network) }) { isCurrent[network] = LANMatcher.compatible(network, current) }
+        return Set(records.filter { record in
+            !record.identifiers.isEmpty && !record.identifiers.contains { isCurrent[$0.network] == true }
+        }.map(\.id))
     }
 
     /// Records a live row could be without being matched to them, so their Saved rows can say so instead of "not seen now".
     func possiblyLiveRecordIDs(liveRowIDs: [UUID]) -> Set<UUID> {
         var ids = Set(liveRowIDs.flatMap { ambiguousCandidates[$0] ?? [] })
         for row in liveRowIDs { if case .held(let id)? = bindings[row] { ids.insert(id) } }
+        // A device that moved here from another network without a readable MAC gets a new record; its host name ties it to the old one.
+        let live = liveRowIDs.compactMap { record(forRow: $0) }
+        let liveIDs = Set(live.map(\.id))
+        var liveByHost: [String: [LANRecord]] = [:]
+        for record in live { for host in LANMatcher.distinctHosts(record) { liveByHost[host, default: []].append(record) } }
+        guard !liveByHost.isEmpty else { return ids }
+        for record in records where !liveIDs.contains(record.id) {
+            let sameName = LANMatcher.distinctHosts(record).flatMap { liveByHost[$0] ?? [] }
+            if sameName.contains(where: { LANMatcher.mayBeSame($0, record) }) { ids.insert(record.id) }
+        }
         return ids
     }
 

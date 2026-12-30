@@ -77,6 +77,10 @@ struct DeviceDetailView: View {
                                         Text(verbatim: host).font(.caption).foregroundColor(.secondary)
                                     }
                                     if record.known == false { AppBadge(text: "Unrecognized", color: AppColors.Badge.critical) }
+                                    if !lanInventory.otherNetworkIDs(among: [record], cidr: scanVM.networkCIDR).isEmpty {
+                                        Text(verbatim: record.subnetsText).font(.caption.monospaced()).foregroundColor(.secondary)
+                                        AppBadge(text: "Other network", color: AppColors.Badge.neutral)
+                                    }
                                     Text(lanInventory.possiblyLiveRecordIDs(liveRowIDs: scanVM.devices.map(\.id)).contains(record.id)
                                          ? LANSavedRowView.maybeLiveText : BLESavedDeviceRowView.notSeenText).foregroundColor(.secondary)
                                 }

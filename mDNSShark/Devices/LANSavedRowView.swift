@@ -6,6 +6,8 @@ struct LANSavedRowView: View {
     let record: LANRecord
     /// True when a live row could be this record.
     var maybeLive = false
+    /// True when the record was never seen on the current network.
+    var otherNetwork = false
     /// The approved mockup's value; the Bluetooth row dims to 0.4.
     static let dimmedIconOpacity = 0.55
     static let maybeLiveText = "May be a device above"
@@ -24,6 +26,10 @@ struct LANSavedRowView: View {
                     Text(verbatim: host).font(.footnote).foregroundColor(.secondary)
                 }
                 Text(maybeLive ? Self.maybeLiveText : BLESavedDeviceRowView.notSeenText).font(.footnote).foregroundColor(.secondary)
+                if otherNetwork {
+                    Text(verbatim: record.subnetsText).font(.footnote.monospaced()).foregroundColor(.secondary)
+                    AppBadge(text: "Other network", color: AppColors.Badge.neutral).padding(.top, 2)
+                }
             }
             Spacer()
             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(.secondary)
@@ -34,4 +40,9 @@ struct LANSavedRowView: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
+}
+
+extension LANRecord {
+    /// The address ranges this device was seen in, as recorded.
+    var subnetsText: String { Set(identifiers.map(\.network.subnet)).filter { !$0.isEmpty }.sorted().joined(separator: ", ") }
 }

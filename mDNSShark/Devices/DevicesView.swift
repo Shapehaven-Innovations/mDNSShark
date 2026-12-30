@@ -76,7 +76,7 @@ struct DevicesView: View {
                                         saved: bluetoothVM.saved, now: Date(),
                                         lanOrder: LANViewOrder(rawValue: lanOrderRaw) ?? .default, savedLAN: offline,
                                         maybeLive: lanInventory.possiblyLiveRecordIDs(liveRowIDs: scanVM.devices.map(\.id)),
-                                        changes: latest?.events ?? [])
+                                        otherNetwork: lanInventory.otherNetworkIDs(among: offline, cidr: scanVM.networkCIDR), changes: latest?.events ?? [])
         List {
             Section {
                 filterPicker
@@ -188,9 +188,9 @@ struct DevicesView: View {
     }
 
     @ViewBuilder private func lanRow(_ row: DevicesListPlan.Row) -> some View {
-        if case .savedLAN(let record, let maybeLive) = row {
+        if case .savedLAN(let record, let maybeLive, let otherNetwork) = row {
             ZStack {
-                LANSavedRowView(record: record, maybeLive: maybeLive)
+                LANSavedRowView(record: record, maybeLive: maybeLive, otherNetwork: otherNetwork)
                 NavigationLink(value: SavedRecordLink(id: record.id)) { EmptyView() }.opacity(0)
             }
         } else if case .lan(let device) = row {
