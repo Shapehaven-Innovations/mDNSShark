@@ -5,6 +5,7 @@ import WidgetSnapshot
 struct SecurityView: View {
     @EnvironmentObject var securityVM: SecurityViewModel
     @EnvironmentObject var captureManager: PacketCaptureManager
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var filter: SecurityFilter = .all
     @State private var byDevice = false
     @State private var opened: OpenFindings?
@@ -59,11 +60,14 @@ struct SecurityView: View {
                 if let scanned = SecurityListText.scanned(at: vm.scannedAt, new: vm.openFindings.filter(\.isNew).count) {
                     Text(scanned).foregroundStyle(.secondary)
                 }
-                FlowLayout(spacing: 12) {
+                // Stacked at accessibility sizes, where one count fills the line and may have to shrink.
+                let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(FlowLayout(spacing: 12))
+                layout {
                     ForEach(Severity.worstFirst.filter { !vm.findings($0).isEmpty }, id: \.self) { severity in
                         HStack(spacing: 4) {
                             Circle().fill(severity.color).frame(width: 8, height: 8).accessibilityHidden(true)
                             Text(severity.term.count(vm.findings(severity).count)).foregroundStyle(.secondary)
+                                .lineLimit(1).minimumScaleFactor(0.6)
                         }
                     }
                 }
@@ -118,7 +122,7 @@ struct SecurityView: View {
     private var findingsSection: some View {
         let shown = shown
         return Section {
-            if shown.isEmpty { Text(filter.emptyText).foregroundStyle(.secondary) }
+            if shown.isEmpty { Text(filter.emptyText(vm.coverage)).foregroundStyle(.secondary) }
             if byDevice {
                 ForEach(SecurityViewModel.groupedByDeviceID(shown), id: \.id) { group in
                     Button { opened = OpenFindings(findings: group.findings) } label: { DeviceFindingsRow(findings: group.findings) }

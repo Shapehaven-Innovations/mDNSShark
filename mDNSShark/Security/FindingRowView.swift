@@ -16,7 +16,7 @@ struct FindingRowView: View {
             Image(systemName: finding.statusSymbol).foregroundStyle(finding.statusColor).frame(minWidth: 28).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: finding.title).fontWeight(.semibold).foregroundStyle(.primary)
-                if isNew { Text("New since the scan before").fontWeight(.semibold).foregroundStyle(.secondary) }
+                if isNew { Text(SecurityListText.new).fontWeight(.semibold).foregroundStyle(.secondary) }
                 if let place { Text(verbatim: place).foregroundStyle(.secondary) }
                 if showStep, let step = finding.steps.first { Text(verbatim: step.text).foregroundStyle(.primary) }
             }
@@ -30,7 +30,7 @@ struct FindingRowView: View {
         .padding(.vertical, 4)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(verbatim: ([finding.statusLabel, finding.title, isNew ? "New since the scan before" : nil, place] + [showStep ? finding.steps.first?.text : nil]).compactMap { $0 }.joined(separator: ", ")))
+        .accessibilityLabel(Text(verbatim: ([finding.statusLabel, finding.title, isNew ? SecurityListText.new : nil, place] + [showStep ? finding.steps.first?.text : nil]).compactMap { $0 }.joined(separator: ", ")))
     }
 
     private var isNew: Bool { finding.isNew || group.contains(where: \.isNew) }

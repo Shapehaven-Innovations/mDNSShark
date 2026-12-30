@@ -3,10 +3,12 @@ import SwiftUI
 import WidgetSnapshot
 
 enum SecurityListText {
+    static let new = "New since the last scan"
+
     static func scanned(at date: Date?, new: Int) -> String? {
         guard let date else { return nil }
         let time = "Scanned \(date.formatted(date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened))"
-        return new == 0 ? time : "\(time) · \(new) new since the last scan"
+        return new == 0 ? time : "\(time) · \(new) \(Self.new.lowercased())"
     }
 
 }
@@ -27,7 +29,8 @@ enum SecurityFilter: Hashable, CaseIterable, Identifiable {
     }
 
     /// Says what was looked for, never that all is fine.
-    var emptyText: String {
+    func emptyText(_ coverage: ScanCoverage?) -> String {
+        if self != .accepted, let coverage, coverage.checked == 0 { return coverage.emptyTitle }
         switch self {
         case .all: return "\(FindingTerm.noFindings.label) on the checked ports."
         case .only(let severity): return "No \(severity.term.word) findings on the checked ports."

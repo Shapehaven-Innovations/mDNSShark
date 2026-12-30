@@ -346,8 +346,9 @@ struct SecurityViewModelTests {
     }
 
     @Test("the list texts say what was looked for, and count what is new") func listTexts() {
-        #expect(SecurityFilter.all.emptyText == "No findings on the checked ports.")
-        #expect(SecurityFilter.only(.critical).emptyText == "No critical findings on the checked ports.")
+        #expect(SecurityFilter.all.emptyText(ScanCoverage(checked: 3, notProbed: 0)) == "No findings on the checked ports.")
+        #expect(SecurityFilter.all.emptyText(ScanCoverage(checked: 0, notProbed: 3)) == "Nothing checked")
+        #expect(SecurityFilter.only(.critical).emptyText(nil) == "No critical findings on the checked ports.")
         #expect(SecurityListText.scanned(at: nil, new: 2) == nil)
         #expect(SecurityListText.scanned(at: Date(), new: 0)?.contains("new") == false)
         #expect(SecurityListText.scanned(at: Date(), new: 2)?.hasSuffix(" · 2 new since the last scan") == true)
