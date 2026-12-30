@@ -35,7 +35,7 @@ struct PacketCaptureScreen: View {
     @State private var showingBluetoothLog = false
     @ObservedObject private var purchase = PurchaseManager.shared
     @State private var showPaywall = false
-    @State private var showProTools = false
+    @State private var showToolkit = false
     @State private var searchText: String
     @StateObject private var search = TrafficSearch()
     @AppStorage("hideOwnScanTraffic") private var hideOwnScan = false
@@ -159,10 +159,10 @@ struct PacketCaptureScreen: View {
             showWarning = false
             showingBluetoothLog = false
             showPaywall = false
-            showProTools = false
+            showToolkit = false
         }
         .modifier(ExchangeActionsHost(actions: actions))
-        .sheet(isPresented: $showProTools) { PaywallView(purchase: purchase, context: .proTools) }
+        .sheet(isPresented: $showToolkit) { PaywallView(purchase: purchase, context: .toolkit) }
         .sheet(isPresented: $showPaywall) {
             PaywallView(purchase: purchase)
         }
@@ -198,7 +198,7 @@ struct PacketCaptureScreen: View {
     private var requests: some View {
         List {
             TabBanners(tab: .packets)
-            RequestsHomeSections(open: { openRequest = $0 }, showProTools: { showProTools = true })
+            RequestsHomeSections(open: { openRequest = $0 }, showToolkit: { showToolkit = true })
         }
         .listStyle(.insetGrouped)
         .contentMargins(.top, 8, for: .scrollContent)
@@ -324,7 +324,7 @@ struct PacketCaptureScreen: View {
         } else {
             Menu {
                 Button("Export PCAP") { exportPCAP() }
-                Button(purchase.hasAccess ? "Export HAR…" : "Export HAR, TLS plan") {
+                Button(purchase.hasAccess ? "Export HAR…" : PlanName.locked("Export HAR", by: PlanName.pro)) {
                     if !purchase.hasAccess { showPaywall = true } else if let harRows { actions.askHAR(harRows, name: "requests") }
                 }
                 .disabled(harRows == nil)
@@ -434,7 +434,7 @@ struct PacketCaptureScreen: View {
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("See what's inside HTTPS").font(.body.weight(.semibold))
-                        Text("Decrypt and inspect HTTPS on this device.").font(.body).foregroundStyle(.secondary)
+                        Text("TLS Inspection decrypts HTTPS on this device. Part of \(PlanName.pro).").font(.body).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Button { purchase.paywallCardDismissed = true } label: {

@@ -1,5 +1,5 @@
 // mDNSShark/Settings/PaywallView.swift
-// The paywall sheet: Pro Tools for scanner users, the three TLS Inspection plans for capture users.
+// The paywall sheet: the Toolkit plans for scanner users, the Pro plans with TLS Inspection for capture users.
 // Every price shown comes from StoreKit via PurchaseManager, never hard-coded.
 import SwiftUI
 
@@ -37,8 +37,10 @@ struct PaywallView: View {
         _context = State(initialValue: context)
     }
 
-    private var card: ProToolsCardState { purchase.proToolsCardState }
-    private var shown: PaywallContext { PaywallPricing.shownContext(context, card: card, loadFinished: loadFinished) }
+    private var toolkit: ToolkitOffer { purchase.toolkitOffer }
+    private var shown: PaywallContext { PaywallPricing.shownContext(context, offer: toolkit, loadFinished: loadFinished) }
+    /// Toolkit opened by someone whose Pro plan already holds it.
+    private var alreadyIncluded: Bool { shown == .toolkit && toolkit == .included }
 
     var body: some View {
         // Header, features and plans scroll; the offer line, button and fine print are
@@ -55,8 +57,8 @@ struct PaywallView: View {
                             .padding(.top, headerGap)
                         Spacer(minLength: sectionGap)
                             .frame(maxHeight: sectionGapMax)
-                        if shown == .proTools {
-                            proToolsRow
+                        if alreadyIncluded {
+                            includedRow
                         } else {
                             plans
                             if availablePlans.isEmpty {
@@ -93,8 +95,8 @@ struct PaywallView: View {
         .onChange(of: purchase.expiry) { _, _ in
             if purchase.hasAccess { dismiss() }
         }
-        .onChange(of: purchase.proToolsOwned) { _, owned in
-            if owned, context == .proTools { dismiss() }
+        .onChange(of: purchase.toolkitExpiry) { _, _ in
+            if purchase.hasToolkit, context == .toolkit { dismiss() }
         }
         .alert("Sent for approval", isPresented: Binding(
             get: { purchase.pendingMessage != nil },
@@ -141,14 +143,14 @@ struct PaywallView: View {
 
     private var header: some View {
         VStack(spacing: 6) {
-            Text(shown == .proTools ? "Pro Tools" : "TLS Inspection")
+            Text(shown == .toolkit ? PlanName.toolkit : PlanName.pro)
                 .font(.title.weight(.bold))
                 .accessibilityAddTraits(.isHeader)
-            Text(shown == .proTools ? "Take your scan results with you. Pay once." : "See what is inside your own HTTPS traffic.")
+            Text(shown == .toolkit ? "Reports, exports and request tools." : "TLS Inspection and everything in \(PlanName.toolkit).")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            if context == .proTools, shown == .tls, !availablePlans.isEmpty {
-                Text("Pro Tools can't be bought on its own right now. Every TLS plan includes it.")
+            if context == .toolkit, shown == .tls, !availablePlans.isEmpty {
+                Text("\(PlanName.toolkit) can't be bought on its own right now. \(PlanName.pro) includes it.")
                     .font(.subheadline.weight(.medium))
                     .padding(.top, 6)
             }
@@ -159,14 +161,15 @@ struct PaywallView: View {
 
     private var features: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if shown == .proTools {
+            if shown == .toolkit {
                 feature("doc.richtext", "Security report as PDF", "To send to a client, landlord or IT")
                 feature("clock.arrow.circlepath", "Full change history", "Earlier scans, not only the latest one")
                 feature("tablecells", "Device list as CSV or JSON", "For spreadsheets and other tools")
                 feature("paperplane", "Unlimited saved requests", "And cURL commands, pasted or copied")
             } else {
                 feature("lock.open.fill", "Decrypted requests and responses, paired", "From this iPhone, during a capture")
-                feature("checkmark.seal.fill", "Includes Pro Tools", "PDF report, full history, CSV, JSON and cURL")
+                feature("magnifyingglass", "Search, HAR export, edit and resend", "For everything you decrypted")
+                feature("checkmark.seal.fill", "Everything in \(PlanName.toolkit)", "PDF report, CSV, JSON, change history, cURL, saved requests")
                 feature("info.circle", "Needs a CA certificate you install and trust")
             }
         }
@@ -189,20 +192,11 @@ struct PaywallView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// The one Pro Tools offer, or how the user already has it.
-    @ViewBuilder private var proToolsRow: some View {
-        switch card {
-        case .buy(let price):
-            rowContent(name: "Pro Tools", subtitle: "One-time purchase, no subscription", price: price, detail: "once", emphasized: true)
-                .modifier(OfferRow(isSelected: true))
-                .accessibilityElement(children: .combine)
-        case .included, .purchased:
-            rowContent(name: "Pro Tools", subtitle: card == .included ? "Included with your TLS plan" : "Purchased", price: nil, detail: nil, emphasized: false)
-                .modifier(OwnedRow())
-                .accessibilityElement(children: .combine)
-        case .unavailable:
-            ProgressView().frame(maxWidth: .infinity, minHeight: 60)
-        }
+    /// Shown to a Pro user in place of the Toolkit plans, so nobody pays for both.
+    private var includedRow: some View {
+        rowContent(name: PlanName.toolkit, subtitle: "Included in \(PlanName.pro)", price: nil, detail: nil, emphasized: false)
+            .modifier(OwnedRow())
+            .accessibilityElement(children: .combine)
     }
 
     private var plans: some View {
@@ -210,7 +204,7 @@ struct PaywallView: View {
             // Only plans whose product loaded are offered, so one missing product
             // (e.g. lifetime not yet live) does not block the others. With none
             // loaded, all rows show as disabled placeholders above Retry.
-            ForEach(availablePlans.isEmpty ? PurchaseManager.Plan.allCases : availablePlans, id: \.self) { plan in
+            ForEach(availablePlans.isEmpty ? offeredPlans : availablePlans, id: \.self) { plan in
                 Group {
                     if plan == currentPlan {
                         currentPlanRow(plan)
@@ -256,7 +250,7 @@ struct PaywallView: View {
     private func planRowContent(_ plan: PurchaseManager.Plan, subtitle: String?, emphasized: Bool) -> some View {
         rowContent(name: PaywallPricing.name(of: plan), subtitle: subtitle, price: price(of: plan), detail: priceDetail(of: plan),
                    // Stacked, only the yearly equivalent adds something to the subtitle.
-                   stackedDetail: plan == .yearly, emphasized: emphasized)
+                   stackedDetail: plan.isYearly, emphasized: emphasized)
     }
 
     /// Name, subtitle and price block side by side; stacked full-width at
@@ -315,7 +309,7 @@ struct PaywallView: View {
         if plan == currentPlan {
             return AnyView(badge("Current plan", fill: Color(.label).opacity(0.7), text: Color(.systemBackground)))
         }
-        if plan == PaywallPricing.defaultPlan, !purchasingDisabled {
+        if plan.isYearly, !purchasingDisabled {
             return AnyView(badge("Best value", fill: AppColors.Badge.info, text: .white))
         }
         return nil
@@ -356,7 +350,7 @@ struct PaywallView: View {
 
     private func footer(finePrintScrolls: Bool) -> some View {
         VStack(spacing: itemGap) {
-            if shown == .tls, let offer = offerLine {
+            if !alreadyIncluded, let offer = offerLine {
                 Text(offer)
                     .font(.headline)
                     .multilineTextAlignment(.center)
@@ -378,7 +372,7 @@ struct PaywallView: View {
 
     /// Billing disclosure (guideline 3.1.2).
     private var finePrint: some View {
-        Text(shown == .proTools ? PaywallPricing.proToolsDisclosure(card) : disclosure)
+        Text(alreadyIncluded ? "\(PlanName.pro) includes \(PlanName.toolkit)." : disclosure)
             .font(.caption)
             .foregroundColor(.secondary)
             .multilineTextAlignment(.center)
@@ -387,10 +381,10 @@ struct PaywallView: View {
 
     /// The way to the other offer, for someone who opened the wrong one. Hidden once it has nothing to add.
     @ViewBuilder private var otherOffer: some View {
-        if context == .proTools, shown == .proTools, !purchase.hasAccess, let from = purchase.lowestBilledText {
-            otherOfferButton("Also available: TLS Inspection, from \(from)", opens: .tls)
-        } else if context == .tls, case .buy(let price) = card {
-            otherOfferButton("Only need exports and history? Pro Tools, \(price) once", opens: .proTools)
+        if context == .toolkit, shown == .toolkit, !purchase.hasAccess, let from = purchase.lowestBilledText(in: PurchaseManager.Plan.pro) {
+            otherOfferButton("Want to read HTTPS too? \(PlanName.pro), from \(from)", opens: .tls)
+        } else if context == .tls, case .forSale(let from) = toolkit {
+            otherOfferButton("Only need exports and history? \(PlanName.toolkit), from \(from)", opens: .toolkit)
         }
     }
 
@@ -404,10 +398,10 @@ struct PaywallView: View {
 
     private var primaryButton: some View {
         Button {
-            let plan = current, buysProTools = shown == .proTools
-            run { if buysProTools { await purchase.buyProTools() } else { await purchase.buy(plan) } }
+            let plan = current
+            run { await purchase.buy(plan) }
         } label: {
-            Text(shown == .proTools ? PaywallPricing.proToolsButtonTitle(card) : primaryButtonTitle)
+            Text(alreadyIncluded ? "You have \(PlanName.toolkit)" : primaryButtonTitle)
                 .font(.headline)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
@@ -418,14 +412,17 @@ struct PaywallView: View {
     }
 
     private var canBuy: Bool {
-        if shown == .proTools { return purchase.proToolsDisplayPrice != nil && !purchase.hasProTools }
-        return !purchasingDisabled && purchase.product(for: current) != nil
+        !alreadyIncluded && !purchasingDisabled && purchase.product(for: current) != nil
     }
 
     // MARK: - Selection
 
+    private var offeredPlans: [PurchaseManager.Plan] {
+        shown == .toolkit ? PurchaseManager.Plan.toolkit : PurchaseManager.Plan.pro
+    }
+
     private var availablePlans: [PurchaseManager.Plan] {
-        PurchaseManager.Plan.allCases.filter { purchase.product(for: $0) != nil }
+        offeredPlans.filter { purchase.product(for: $0) != nil }
     }
 
     private var currentPlan: PurchaseManager.Plan? { purchase.activePlan }
@@ -434,7 +431,7 @@ struct PaywallView: View {
 
     /// The plan the button acts on: never the current plan, see PaywallPricing.
     private var current: PurchaseManager.Plan {
-        PaywallPricing.effectiveSelection(selected: selected, currentPlan: currentPlan, available: availablePlans)
+        PaywallPricing.effectiveSelection(selected: selected, currentPlan: currentPlan, available: availablePlans, context: shown)
     }
 
     // MARK: - Copy (all composed in PaywallPricing from store strings)
@@ -466,11 +463,11 @@ struct PaywallView: View {
     private func priceDetail(of plan: PurchaseManager.Plan) -> String? {
         switch plan {
         // Approximate: the yearly price is billed once, this is only its per-month equivalent.
-        case .yearly:
+        case .yearly, .toolkitYearly:
             let own = plan == currentPlan ? purchase.currentPlanPrice : nil
             let perMonth = own.map { SubscriberPrice(amount: PaywallPricing.monthlyEquivalent(ofYearly: $0.amount), currencyCode: $0.currencyCode).text }
-            return (perMonth ?? purchase.perMonthText(for: .yearly)).map { "≈ \($0) per month" }
-        case .monthly:  return purchase.displayPrice(for: .monthly) == nil ? nil : "per month"
+            return (perMonth ?? purchase.perMonthText(for: plan)).map { "≈ \($0) per month" }
+        case .monthly, .toolkitMonthly: return purchase.displayPrice(for: plan) == nil ? nil : "per month"
         case .lifetime: return purchase.displayPrice(for: .lifetime) == nil ? nil : "once"
         }
     }
@@ -494,7 +491,7 @@ struct PaywallView: View {
 
     private func reload(reportErrors: Bool) async {
         guard !loading else { return }
-        if !purchase.productsLoaded || (context == .proTools && card == .unavailable) {
+        if !purchase.productsLoaded || (context == .toolkit && toolkit == .unavailable) {
             loading = true
             await purchase.loadProducts(reportErrors: reportErrors, waitingAtMost: .seconds(15))
             loading = false
@@ -504,12 +501,12 @@ struct PaywallView: View {
 
     /// Says what Restore found, unless it found what this sheet sells and the sheet is closing.
     private func restore() {
-        let had = shown == .proTools ? purchase.hasProTools : purchase.hasAccess
+        let had = shown == .toolkit ? purchase.hasToolkit : purchase.hasAccess
         run {
             guard await purchase.restore() else { return }
-            let has = shown == .proTools ? purchase.hasProTools : purchase.hasAccess
+            let has = shown == .toolkit ? purchase.hasToolkit : purchase.hasAccess
             if had || !has {
-                restoreMessage = PaywallPricing.restoreMessage(hasTLS: purchase.hasAccess, ownsProTools: purchase.proToolsOwned)
+                restoreMessage = PaywallPricing.restoreMessage(hasTLS: purchase.hasAccess, hasToolkit: purchase.hasToolkit)
             }
         }
     }

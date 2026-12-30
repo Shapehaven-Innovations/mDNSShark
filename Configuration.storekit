@@ -3,33 +3,18 @@
   "nonRenewingSubscriptions": [],
   "products": [
     {
-      "displayPrice": "6.99",
-      "familyShareable": false,
-      "internalID": "18293041-8888-4192-A3B4-152637485960",
-      "localizations": [
-        {
-          "description": "Device list and PDF exports and full change history. One-time purchase, included with every TLS Inspection plan.",
-          "displayName": "Pro Tools",
-          "locale": "en_US"
-        }
-      ],
-      "productID": "beta.mDNSShark.proTools",
-      "referenceName": "Pro Tools",
-      "type": "NonConsumable"
-    },
-    {
       "displayPrice": "39.99",
       "familyShareable": false,
       "internalID": "07182930-7777-4081-A293-041526374859",
       "localizations": [
         {
-          "description": "Unlocks TLS Inspection on this device with a one-time purchase.",
-          "displayName": "TLS Inspection Lifetime",
+          "description": "TLS Inspection and Toolkit. Pay once.",
+          "displayName": "Pro Lifetime",
           "locale": "en_US"
         }
       ],
       "productID": "beta.mDNSShark.tlsInspection.lifetime",
-      "referenceName": "TLS Inspection Lifetime",
+      "referenceName": "Pro Lifetime",
       "type": "NonConsumable"
     }
   ],
@@ -43,11 +28,11 @@
       "localizations": [
         {
           "description": "",
-          "displayName": "TLS Inspection",
+          "displayName": "mDNSShark",
           "locale": "en_US"
         }
       ],
-      "name": "TLS Inspection",
+      "name": "mDNSShark",
       "subscriptions": [
         {
           "adHocOffers": [],
@@ -63,14 +48,14 @@
           },
           "localizations": [
             {
-              "description": "Decrypts HTTPS traffic on this device for inspection. Renews yearly.",
-              "displayName": "TLS Inspection Yearly",
+              "description": "TLS Inspection and Toolkit. Renews yearly.",
+              "displayName": "Pro Yearly",
               "locale": "en_US"
             }
           ],
           "productID": "beta.mDNSShark.tlsInspection.yearly",
           "recurringSubscriptionPeriod": "P1Y",
-          "referenceName": "TLS Inspection Yearly",
+          "referenceName": "Pro Yearly",
           "subscriptionGroupID": "21500000",
           "type": "RecurringSubscription"
         },
@@ -88,14 +73,56 @@
           },
           "localizations": [
             {
-              "description": "Decrypts HTTPS traffic on this device for inspection. Renews monthly.",
-              "displayName": "TLS Inspection Monthly",
+              "description": "TLS Inspection and Toolkit. Renews monthly.",
+              "displayName": "Pro Monthly",
               "locale": "en_US"
             }
           ],
           "productID": "beta.mDNSShark.tlsInspection.monthly",
           "recurringSubscriptionPeriod": "P1M",
-          "referenceName": "TLS Inspection Monthly",
+          "referenceName": "Pro Monthly",
+          "subscriptionGroupID": "21500000",
+          "type": "RecurringSubscription"
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "6.99",
+          "familyShareable": false,
+          "groupNumber": 3,
+          "internalID": "18293041-8888-4192-A3B4-152637485961",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "PDF, CSV, JSON, cURL. Renews yearly.",
+              "displayName": "Toolkit Yearly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "beta.mDNSShark.toolkit.yearly",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Toolkit Yearly",
+          "subscriptionGroupID": "21500000",
+          "type": "RecurringSubscription"
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "0.99",
+          "familyShareable": false,
+          "groupNumber": 4,
+          "internalID": "18293041-8888-4192-A3B4-152637485962",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "PDF, CSV, JSON, cURL. Renews monthly.",
+              "displayName": "Toolkit Monthly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "beta.mDNSShark.toolkit.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Toolkit Monthly",
           "subscriptionGroupID": "21500000",
           "type": "RecurringSubscription"
         }

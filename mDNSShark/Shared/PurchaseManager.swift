@@ -16,9 +16,11 @@ enum TLSInspectionProduct {
     static let subscriptions: [String] = [monthly, yearly]
 }
 
-/// Non-consumable one-time purchase; every TLS plan includes it.
-enum ProToolsProduct {
-    static let id = "beta.mDNSShark.proTools"
+/// Auto-renewable, in the same subscription group as Pro and ranked below it, so moving to Pro replaces Toolkit. No trial.
+enum ToolkitProduct {
+    static let monthly = "beta.mDNSShark.toolkit.monthly"
+    static let yearly = "beta.mDNSShark.toolkit.yearly"
+    static let all: [String] = [monthly, yearly]
 }
 
 // Every StoreKit outcome is logged so a "tapped the button and nothing happened"
@@ -55,8 +57,12 @@ final class PurchaseManager: ObservableObject {
     /// in billing retry, expired, or never subscribed. Seeded with lifetime from the
     /// persisted expiry so a relaunch marks it before StoreKit answers.
     @Published private(set) var activePlan: Plan? = SharedSettings.tlsSubscriptionExpiry == .distantFuture ? .lifetime : nil
-    /// Pro Tools bought on its own. Gates ask `hasProTools`, which also counts a TLS plan.
-    @Published private(set) var proToolsOwned = ProToolsPersistence.isOwned
+    /// The plan the group's status is about, also while a payment fails, when `activePlan` is nil.
+    @Published private(set) var subscriptionPlan: Plan?
+    /// The plan the next renewal starts, another one than `subscriptionPlan` after a scheduled change.
+    @Published private(set) var renewalPlan: Plan?
+    /// End of a Toolkit subscription. Gates ask `hasToolkit`, which also counts a Pro plan.
+    @Published private(set) var toolkitExpiry: Date? = ToolkitPersistence.expiry
     /// What the subscriber pays for the plan they are on; the store's display price is the one for new buyers.
     @Published private(set) var currentPlanPrice: SubscriberPrice?
     /// What the next renewal costs, which is another plan's price after a switch that has not started yet.
@@ -70,15 +76,23 @@ final class PurchaseManager: ObservableObject {
         didSet { PaywallCardDismissal().isDismissed = paywallCardDismissed }
     }
 
-    /// The three offers on the paywall. Yearly and monthly share one subscription group.
+    /// Everything for sale. The first three are Pro; all subscriptions share one group.
     enum Plan: CaseIterable {
-        case yearly, monthly, lifetime
+        case yearly, monthly, lifetime, toolkitYearly, toolkitMonthly
+
+        static let pro: [Plan] = [.yearly, .monthly, .lifetime]
+        static let toolkit: [Plan] = [.toolkitYearly, .toolkitMonthly]
+
+        var isToolkit: Bool { Self.toolkit.contains(self) }
+        var isYearly: Bool { self == .yearly || self == .toolkitYearly }
 
         var productID: String {
             switch self {
             case .yearly:   return TLSInspectionProduct.yearly
             case .monthly:  return TLSInspectionProduct.monthly
             case .lifetime: return TLSInspectionProduct.lifetime
+            case .toolkitYearly:  return ToolkitProduct.yearly
+            case .toolkitMonthly: return ToolkitProduct.monthly
             }
         }
 
@@ -93,8 +107,8 @@ final class PurchaseManager: ObservableObject {
         expiry.map { $0 > Date() } ?? false
     }
 
-    var hasProTools: Bool {
-        ProToolsEntitlement.hasAccess(owned: proToolsOwned, tlsExpiry: expiry, now: Date())
+    var hasToolkit: Bool {
+        ToolkitEntitlement.hasAccess(toolkitExpiry: toolkitExpiry, tlsExpiry: expiry, now: Date())
     }
 
     private var products: [String: Product] = [:]
@@ -149,7 +163,7 @@ final class PurchaseManager: ObservableObject {
 
     func loadProducts(reportErrors: Bool = true) async {
         // Fetch only what is still missing rather than skipping when the cache is non-empty.
-        let missing = (TLSInspectionProduct.all + [ProToolsProduct.id]).filter { products[$0] == nil }
+        let missing = (TLSInspectionProduct.all + ToolkitProduct.all).filter { products[$0] == nil }
         guard !missing.isEmpty else { return }
         do {
             let fetched = try await Product.products(for: missing)
@@ -164,7 +178,7 @@ final class PurchaseManager: ObservableObject {
                 // attached to the app version.
                 logger.error("loadProducts: StoreKit returned no product for \(stillMissing); check the scheme's StoreKit Configuration is active for this run destination")
             }
-            // True only when all three TLS plans loaded; the paywall gates each plan on its own
+            // True only when all three Pro plans loaded; the paywall gates each plan on its own
             // product and uses this only to decide whether to fetch the missing ones again.
             // Assigned only when something changed: a product the store does not have is asked for
             // every time, and a needless publish can cancel a sheet that is opening.
@@ -172,7 +186,7 @@ final class PurchaseManager: ObservableObject {
             if !fetched.isEmpty || productsLoaded != loaded { productsLoaded = loaded }
             // Eligibility is otherwise only computed in refreshEntitlements, which can
             // run before products exist and leave the gate hiding a trial Apple will offer.
-            // Yearly and monthly share a group, so either product answers for both.
+            // All subscriptions share a group, so any product answers for all.
             if let sub = groupSubscription {
                 let eligible = await sub.isEligibleForIntroOffer
                 if trialEligible != eligible { trialEligible = eligible }
@@ -183,10 +197,10 @@ final class PurchaseManager: ObservableObject {
         }
     }
 
-    /// Any loaded product of the monthly/yearly subscription group; eligibility and
+    /// Any loaded product of the subscription group; eligibility and
     /// status are per group, so it does not matter which one answers.
     private var groupSubscription: Product.SubscriptionInfo? {
-        (products[TLSInspectionProduct.monthly] ?? products[TLSInspectionProduct.yearly])?.subscription
+        (TLSInspectionProduct.subscriptions + ToolkitProduct.all).lazy.compactMap { self.products[$0]?.subscription }.first
     }
 
     // MARK: - Display strings (always from the Store, never hardcoded)
@@ -195,11 +209,10 @@ final class PurchaseManager: ObservableObject {
 
     func displayPrice(for plan: Plan) -> String? { product(for: plan)?.displayPrice }
 
-    /// Nil while the product has not loaded, or when the store does not have it.
-    var proToolsDisplayPrice: String? { products[ProToolsProduct.id]?.displayPrice }
-
-    var proToolsCardState: ProToolsCardState {
-        PaywallPricing.proToolsCardState(owned: proToolsOwned, hasTLS: hasAccess, price: proToolsDisplayPrice)
+    var toolkitOffer: ToolkitOffer {
+        PaywallPricing.toolkitOffer(hasTLS: hasAccess, subscribed: hasToolkit,
+                                    paymentIssue: subscriptionPlan?.isToolkit == true && subscriptionState == .billingRetry,
+                                    from: lowestBilledText(in: Plan.toolkit))
     }
 
     /// e.g. "3-day free trial" from the plan's own introductory offer; nil for lifetime
@@ -209,9 +222,9 @@ final class PurchaseManager: ObservableObject {
         return Self.freeTrialText(product(for: plan))
     }
 
-    /// Yearly only: the Store price spread over 12 months, in the Store's currency format.
+    /// Yearly plans only: the Store price spread over 12 months, in the Store's currency format.
     func perMonthText(for plan: Plan) -> String? {
-        guard plan == .yearly, let yearly = product(for: .yearly) else { return nil }
+        guard plan.isYearly, let yearly = product(for: plan) else { return nil }
         return PaywallPricing.monthlyEquivalent(ofYearly: yearly.price).formatted(yearly.priceFormatStyle)
     }
 
@@ -229,9 +242,9 @@ final class PurchaseManager: ObservableObject {
         return period.value == 1 ? unit : "\(period.value) \(unit)s"
     }
 
-    /// The lowest amount a plan bills, with its period (3.1.2), for "from ..." in Settings and on the Pro Tools paywall.
-    var lowestBilledText: String? {
-        let loaded = [Plan.monthly, .yearly].compactMap { plan in product(for: plan).map { (plan, $0.price) } }
+    /// The lowest amount a subscription among `plans` bills, with its period (3.1.2), for "from ..." in Settings and on the paywall.
+    func lowestBilledText(in plans: [Plan]) -> String? {
+        let loaded = plans.filter { $0 != .lifetime }.compactMap { plan in product(for: plan).map { (plan, $0.price) } }
         guard let plan = loaded.min(by: { $0.1 < $1.1 })?.0 else { return nil }
         return PaywallPricing.billedText(price: displayPrice(for: plan), period: periodText(for: plan))
     }
@@ -259,10 +272,6 @@ final class PurchaseManager: ObservableObject {
 
     func buy(_ plan: Plan) async {
         await purchase(productID: plan.productID)
-    }
-
-    func buyProTools() async {
-        await purchase(productID: ProToolsProduct.id)
     }
 
     /// False when it did not finish; `lastError` then says why, unless the user closed Apple's sign-in.
@@ -310,7 +319,7 @@ final class PurchaseManager: ObservableObject {
         }
         logger.notice("reconcileOwnership: App Group state belongs to a different Apple ID; clearing persisted access state")
         SharedSettings.tlsSubscriptionExpiry = nil
-        ProToolsPersistence.isOwned = false
+        ToolkitPersistence.expiry = nil
         SharedSettings.ownerAppTransactionID = currentOwner
     }
 
@@ -364,9 +373,9 @@ final class PurchaseManager: ObservableObject {
             logger.notice("handle: \(transaction.productID) revoked; clearing persisted expiry")
             SharedSettings.tlsSubscriptionExpiry = nil
         }
-        if transaction.revocationDate != nil, transaction.productID == ProToolsProduct.id {
-            logger.notice("handle: Pro Tools revoked; clearing the stored purchase")
-            ProToolsPersistence.isOwned = false
+        if transaction.revocationDate != nil, ToolkitProduct.all.contains(transaction.productID) {
+            logger.notice("handle: Toolkit revoked; clearing the stored expiry")
+            ToolkitPersistence.expiry = nil
         }
         await transaction.finish()
         await refreshEntitlements()
@@ -414,9 +423,9 @@ final class PurchaseManager: ObservableObject {
     // StoreKit just handed us (Apple forums 820813 / 823454). If refreshEntitlements()
     // didn't see this transaction, apply it directly: it is already verified.
     private func applyIfMissing(_ transaction: Transaction) {
-        guard transaction.revocationDate == nil else { return }
-        if transaction.productID == ProToolsProduct.id {
-            publish(proToolsOwned: true)
+        guard transaction.revocationDate == nil, !transaction.isUpgraded else { return }
+        if ToolkitProduct.all.contains(transaction.productID) {
+            if let e = transaction.expirationDate, e > (toolkitExpiry ?? .distantPast) { publish(toolkitExpiry: e) }
         } else if transaction.productID == TLSInspectionProduct.lifetime, expiry != .distantFuture {
             logger.notice("handle: currentEntitlements lagged; applying lifetime access directly")
             publish(expiry: .distantFuture)
@@ -439,11 +448,12 @@ final class PurchaseManager: ObservableObject {
         let seen = entries.filter { !$0.isRevoked }.map(\.productID)
         // Lifetime maps to .distantFuture and so wins over any subscription.
         var best = TLSEntitlement.expiry(from: entries)
+        var toolkit = ToolkitEntitlement.expiry(from: entries, stored: ToolkitPersistence.expiry, now: Date())
 
-        // Subscription UI state comes from the monthly/yearly group only; a
+        // Subscription UI state comes from the subscription group only; a
         // lifetime-only owner stays at .none.
         var ui: SubscriptionUIState = .none
-        var subscribedProductID: String?
+        var subscribedProductID: String?, nextPlan: Plan?
         var ownPrice: SubscriberPrice?, nextPrice: SubscriberPrice?
         if let sub = groupSubscription {
             trialEligible = await sub.isEligibleForIntroOffer
@@ -452,6 +462,7 @@ final class PurchaseManager: ObservableObject {
                case .verified(let tx) = status.transaction {
                 let exp = tx.expirationDate ?? .now
                 subscribedProductID = tx.productID
+                nextPlan = info.willAutoRenew ? info.autoRenewPreference.flatMap(Plan.init(productID:)) : nil
                 nextPrice = info.willAutoRenew ? SubscriberPrice(amount: info.renewalPrice, currencyCode: info.currency?.identifier) : nil
                 // A free trial or offer costs something else than the plan, so its price says nothing here.
                 let paid = tx.offerType == nil ? SubscriberPrice(amount: tx.price, currencyCode: tx.currency?.identifier) : nil
@@ -461,7 +472,13 @@ final class PurchaseManager: ObservableObject {
                     ui = info.willAutoRenew ? .active(renews: exp) : .cancelled(expires: exp)
                 case .inGracePeriod:
                     // Access continues through the grace period.
-                    if let g = info.gracePeriodExpirationDate { best = max(best ?? .distantPast, g) }
+                    if let g = info.gracePeriodExpirationDate {
+                        if ToolkitProduct.all.contains(tx.productID) {
+                            toolkit = max(toolkit ?? .distantPast, g)
+                        } else {
+                            best = max(best ?? .distantPast, g)
+                        }
+                    }
                     ui = .billingRetry
                 case .inBillingRetryPeriod:
                     ui = .billingRetry
@@ -471,7 +488,10 @@ final class PurchaseManager: ObservableObject {
             }
         }
         subscriptionState = ui
+        let statusPlan = subscribedProductID.flatMap(Plan.init(productID:))
+        if subscriptionPlan != statusPlan { subscriptionPlan = statusPlan }
         if currentPlanPrice != ownPrice { currentPlanPrice = ownPrice }
+        if renewalPlan != nextPlan { renewalPlan = nextPlan }
         if renewalPrice != nextPrice { renewalPrice = nextPrice }
 
         // An empty currentEntitlements (cold launch, offline) must not clear paid
@@ -494,28 +514,16 @@ final class PurchaseManager: ObservableObject {
         }
         logger.info("refreshEntitlements: currentEntitlements=\(seen) expiry=\(best.map { "\($0)" } ?? "nil")")
         publish(expiry: best)
-        await refreshProTools(entries)
+        publish(toolkitExpiry: toolkit)
         let plan = PaywallPricing.currentPlan(ownsLifetime: ownsLifetime,
                                               subscriptionState: ui,
                                               subscriptionProductID: subscribedProductID)
         if activePlan != plan { activePlan = plan }
     }
 
-    /// Same rule as a lifetime TLS purchase: a missing entry keeps the stored answer unless the latest transaction is a refund.
-    private func refreshProTools(_ entries: [TLSEntitlement.Entry]) async {
-        var owned = ProToolsEntitlement.owned(from: entries)
-        if !owned, ProToolsPersistence.isOwned {
-            var revoked: Bool?
-            if case .verified(let latest)? = await Transaction.latest(for: ProToolsProduct.id) { revoked = latest.revocationDate != nil }
-            // Read again after the wait, in case a refund cleared it meanwhile.
-            owned = ProToolsEntitlement.persistedFallback(ProToolsPersistence.isOwned, latestRevoked: revoked)
-        }
-        publish(proToolsOwned: owned)
-    }
-
-    private func publish(proToolsOwned owned: Bool) {
-        if proToolsOwned != owned { proToolsOwned = owned }
-        ProToolsPersistence.isOwned = owned
+    private func publish(toolkitExpiry newExpiry: Date?) {
+        if toolkitExpiry != newExpiry { toolkitExpiry = newExpiry }
+        ToolkitPersistence.expiry = newExpiry
     }
 
     private func publish(expiry newExpiry: Date?) {

@@ -362,7 +362,7 @@ struct RequestEditorModelTests {
         let first = RequestEditorModel(store: store, capture: capture, blockedAddresses: { [] })
         first.url = "https://h/a?token=x"
         #expect(first.suggestedName == "GET h/a")
-        #expect(first.saveNew(name: " Status ", hasProTools: false))
+        #expect(first.saveNew(name: " Status ", hasToolkit: false))
         #expect(!first.hasUnsavedChanges)
         first.keepDraft()
         #expect(store.drafts.isEmpty)
@@ -423,14 +423,14 @@ struct RequestEditorModelTests {
         let store = stored
         let model = RequestEditorModel(store: store, capture: capture, blockedAddresses: { [] })
         model.url = "https://h/"
-        for _ in 0..<10 { #expect(model.saveNew(name: "", hasProTools: false)) }
-        #expect(!model.saveNew(name: "", hasProTools: false))
+        for _ in 0..<10 { #expect(model.saveNew(name: "", hasToolkit: false)) }
+        #expect(!model.saveNew(name: "", hasToolkit: false))
         #expect(store.saved.count == 10)
         // Changing one of them is still free.
         model.url = "https://h/2"
         model.saveChanges()
         #expect(store.saved.last?.url == "https://h/2")
-        #expect(model.saveNew(name: "", hasProTools: true))
+        #expect(model.saveNew(name: "", hasToolkit: true))
     }
 
     @Test func paymentTerminalsAreBlockedByAddressAndName() {

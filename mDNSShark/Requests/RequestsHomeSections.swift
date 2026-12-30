@@ -47,7 +47,7 @@ struct RequestsHomeSections: View {
     @EnvironmentObject private var store: RequestStore
     @ObservedObject private var purchase = PurchaseManager.shared
     let open: (RequestOpening) -> Void
-    let showProTools: () -> Void
+    let showToolkit: () -> Void
     @State private var isClearing = false
     @State private var isPasteEmpty = false
     @State private var deleting: UUID?
@@ -60,7 +60,7 @@ struct RequestsHomeSections: View {
             Button(action: paste) {
                 AdaptiveRow(spacing: 8) {
                     Label("Paste cURL command", systemImage: "doc.on.clipboard").frame(maxWidth: .infinity, alignment: .leading)
-                    if !purchase.hasProTools { Text("Pro Tools").font(.body).foregroundStyle(.secondary) }
+                    if !purchase.hasToolkit { Text(PlanName.toolkit).font(.body).foregroundStyle(.secondary) }
                 }
                 .frame(minHeight: 28)
             }
@@ -89,9 +89,9 @@ struct RequestsHomeSections: View {
                         }
                 }
             } header: {
-                header(purchase.hasProTools ? "Saved" : "Saved  \(store.saved.count) of \(RequestStore.freeSavedCap)")
+                header(purchase.hasToolkit ? "Saved" : "Saved  \(store.saved.count) of \(RequestStore.freeSavedCap)")
             } footer: {
-                if !purchase.hasProTools { Text("\(RequestStore.freeSavedCap) saved requests are free. Pro Tools removes the limit.") }
+                if !purchase.hasToolkit { Text("\(RequestStore.freeSavedCap) saved requests are free. \(PlanName.toolkit) removes the limit.") }
             }
         }
         if !store.history.isEmpty {
@@ -124,7 +124,7 @@ struct RequestsHomeSections: View {
     }
 
     private func paste() {
-        guard purchase.hasProTools else { return showProTools() }
+        guard purchase.hasToolkit else { return showToolkit() }
         guard let parsed = UIPasteboard.general.string.flatMap(CurlCommand.parse) else {
             isPasteEmpty = true
             return

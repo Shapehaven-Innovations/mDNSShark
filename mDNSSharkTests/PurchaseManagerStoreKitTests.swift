@@ -24,16 +24,16 @@ struct PurchaseManagerStoreKitTests {
         var clean = 0
         for _ in 0..<50 where clean < 3 {
             SharedSettings.tlsSubscriptionExpiry = nil
-            ProToolsPersistence.isOwned = false
+            ToolkitPersistence.expiry = nil
             await purchase.refreshEntitlements()
-            clean = purchase.hasProTools || purchase.activePlan != nil ? 0 : clean + 1
+            clean = purchase.hasToolkit || purchase.activePlan != nil ? 0 : clean + 1
             try await Task.sleep(for: .milliseconds(100))
         }
         purchase.lastError = nil
         purchase.pendingMessage = nil
         await purchase.loadProducts(reportErrors: false)
         try #require(purchase.productsLoaded, "StoreKit returned no products for the test session")
-        try #require(!purchase.hasProTools)
+        try #require(!purchase.hasToolkit)
     }
 
     private func waitUntil(_ condition: () -> Bool) async -> Bool {
@@ -50,40 +50,54 @@ struct PurchaseManagerStoreKitTests {
     }
 
     @Test func pricesComeFromTheStore() throws {
-        #expect(purchase.proToolsDisplayPrice != nil)
+        #expect(purchase.toolkitOffer == .forSale(from: "\(try #require(purchase.displayPrice(for: .toolkitMonthly)))/month"))
+        #expect(purchase.trialText(for: .toolkitYearly) == nil)
         #expect(purchase.trialText(for: .yearly) == "7-day free trial")
         #expect(purchase.trialText(for: .monthly) == "3-day free trial")
-        #expect(purchase.lowestBilledText == "\(try #require(purchase.displayPrice(for: .monthly)))/month")
+        #expect(purchase.lowestBilledText(in: PurchaseManager.Plan.pro) == "\(try #require(purchase.displayPrice(for: .monthly)))/month")
     }
 
     @Test func lifetimeBuyGrantsAccessAndRefundClearsIt() async throws {
         await purchase.buy(.lifetime)
         #expect(purchase.ownsLifetime)
-        #expect(purchase.hasProTools)
-        #expect(!purchase.proToolsOwned)
-        #expect(purchase.proToolsCardState == .included)
+        #expect(purchase.hasToolkit)
+        #expect(purchase.toolkitExpiry == nil)
+        #expect(purchase.toolkitOffer == .included)
         try session.refundTransaction(identifier: transaction(TLSInspectionProduct.lifetime).identifier)
         #expect(await waitUntil { !purchase.hasAccess })
-        #expect(!purchase.hasProTools)
+        #expect(!purchase.hasToolkit)
     }
 
-    @Test func proToolsBuyAndRefund() async throws {
-        await purchase.buyProTools()
-        #expect(purchase.proToolsOwned)
-        #expect(purchase.hasProTools)
+    @Test(arguments: [PurchaseManager.Plan.toolkitMonthly, .toolkitYearly])
+    func toolkitBuyAndRefund(_ plan: PurchaseManager.Plan) async throws {
+        await purchase.buy(plan)
+        #expect(purchase.toolkitExpiry != nil)
+        #expect(purchase.hasToolkit)
         #expect(!purchase.hasAccess)
+        #expect(purchase.toolkitOffer == .subscribed)
         #expect(SharedSettings.tlsSubscriptionExpiry == nil)
-        // The tunnel extension reads the shared suite; Pro Tools must never reach it.
-        #expect(SharedSettings.suite.object(forKey: ProToolsPersistence.key) == nil)
-        try session.refundTransaction(identifier: transaction(ProToolsProduct.id).identifier)
-        #expect(await waitUntil { !purchase.hasProTools })
-        #expect(!ProToolsPersistence.isOwned)
+        // The tunnel extension reads the shared suite; Toolkit must never reach it.
+        #expect(SharedSettings.suite.object(forKey: ToolkitPersistence.key) == nil)
+        try session.refundTransaction(identifier: transaction(plan.productID).identifier)
+        #expect(await waitUntil { !purchase.hasToolkit })
+        #expect(ToolkitPersistence.expiry == nil)
     }
 
-    @Test func monthlyIncludesProToolsUntilItExpires() async throws {
+    /// Apple ends Toolkit when Pro starts, because both are in one group.
+    @Test func proReplacesToolkit() async throws {
+        await purchase.buy(.toolkitMonthly)
         await purchase.buy(.monthly)
-        #expect(purchase.hasProTools)
-        #expect(!purchase.proToolsOwned)
+        #expect(await waitUntil { purchase.hasAccess })
+        #expect(purchase.toolkitOffer == .included)
+        await purchase.refreshEntitlements()
+        #expect(purchase.toolkitExpiry == nil)
+        #expect(purchase.hasToolkit)
+    }
+
+    @Test func monthlyIncludesToolkitUntilItExpires() async throws {
+        await purchase.buy(.monthly)
+        #expect(purchase.hasToolkit)
+        #expect(purchase.toolkitExpiry == nil)
         try session.expireSubscription(productIdentifier: TLSInspectionProduct.monthly)
         // An expiry sends no transaction; the app reads it on the next foreground. Paid time already granted stays until its date.
         // StoreKit's own list can still hold the plan for a moment, so read it until it is gone.
@@ -95,45 +109,37 @@ struct PurchaseManagerStoreKitTests {
             try await Task.sleep(for: .milliseconds(200))
         } while Date() < deadline
         #expect(!purchase.hasAccess)
-        #expect(!purchase.hasProTools)
-    }
-
-    @Test func aRefundedProToolsKeepsWorkingWithATLSPlan() async throws {
-        await purchase.buyProTools()
-        await purchase.buy(.monthly)
-        try session.refundTransaction(identifier: transaction(ProToolsProduct.id).identifier)
-        #expect(await waitUntil { !purchase.proToolsOwned })
-        #expect(purchase.hasProTools)
+        #expect(!purchase.hasToolkit)
     }
 
     @Test func askToBuyPendingThenApproveGrantsAccess() async throws {
         session.askToBuyEnabled = true
-        await purchase.buyProTools()
+        await purchase.buy(.toolkitMonthly)
         #expect(purchase.pendingMessage != nil)
         #expect(purchase.lastError == nil)
-        #expect(!purchase.hasProTools)
-        try session.approveAskToBuyTransaction(identifier: transaction(ProToolsProduct.id).identifier)
-        #expect(await waitUntil { purchase.hasProTools })
+        #expect(!purchase.hasToolkit)
+        try session.approveAskToBuyTransaction(identifier: transaction(ToolkitProduct.monthly).identifier)
+        #expect(await waitUntil { purchase.hasToolkit })
     }
 
     @Test func askToBuyDeclineLeavesNoPendingState() async throws {
         session.askToBuyEnabled = true
-        await purchase.buyProTools()
-        try session.declineAskToBuyTransaction(identifier: transaction(ProToolsProduct.id).identifier)
+        await purchase.buy(.toolkitMonthly)
+        try session.declineAskToBuyTransaction(identifier: transaction(ToolkitProduct.monthly).identifier)
         await purchase.refreshEntitlements()
-        #expect(!purchase.hasProTools)
-        #expect(!ProToolsPersistence.isOwned)
+        #expect(!purchase.hasToolkit)
+        #expect(ToolkitPersistence.expiry == nil)
         #expect(purchase.lastError == nil)
-        guard case .buy = purchase.proToolsCardState else { Issue.record("Pro Tools must stay for sale"); return }
+        guard case .forSale = purchase.toolkitOffer else { Issue.record("Toolkit must stay for sale"); return }
     }
 
-    @Test func aStoredPurchaseSurvivesAnEmptyEntitlementList() async {
-        ProToolsPersistence.isOwned = true
+    @Test func aStoredToolkitSurvivesAnEmptyEntitlementList() async {
+        ToolkitPersistence.expiry = Date().addingTimeInterval(3600)
         await purchase.refreshEntitlements()
-        #expect(purchase.hasProTools)
-        ProToolsPersistence.isOwned = false
+        #expect(purchase.hasToolkit)
+        ToolkitPersistence.expiry = nil
         await purchase.refreshEntitlements()
-        #expect(!purchase.hasProTools)
+        #expect(!purchase.hasToolkit)
     }
 
     @Test func subscriberSeesTheirOwnPrice() async throws {

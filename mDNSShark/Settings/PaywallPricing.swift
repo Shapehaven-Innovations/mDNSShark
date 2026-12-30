@@ -2,19 +2,21 @@
 // Pure plan and pricing rules for PaywallView. Prices themselves always come from StoreKit.
 import Foundation
 
-/// What the Pro Tools offer can say to this user.
-enum ProToolsCardState: Equatable {
-    case buy(price: String)
-    /// A running TLS plan already unlocks it.
+/// What the Toolkit offer can say to this user.
+enum ToolkitOffer: Equatable {
+    /// The lowest billed amount with its period.
+    case forSale(from: String)
+    /// A running Pro plan already unlocks it.
     case included
-    case purchased
-    /// The store has not returned the product.
+    case subscribed
+    case paymentIssue
+    /// The store has not returned a product.
     case unavailable
 }
 
 /// Which offer the paywall opens with.
 enum PaywallContext: Hashable, Identifiable {
-    case tls, proTools
+    case tls, toolkit
 
     var id: Self { self }
 }
@@ -55,11 +57,14 @@ enum PaywallPricing {
 
     static func name(of plan: Plan) -> String {
         switch plan {
-        case .yearly:   return "Yearly"
-        case .monthly:  return "Monthly"
+        case .yearly, .toolkitYearly: return "Yearly"
+        case .monthly, .toolkitMonthly: return "Monthly"
         case .lifetime: return "Lifetime"
         }
     }
+
+    /// "Pro Yearly", the same as the plan's name in the App Store.
+    static func fullName(of plan: Plan) -> String { "\(plan.isToolkit ? PlanName.toolkit : PlanName.pro) \(name(of: plan))" }
 
     // MARK: - Current plan
 
@@ -82,19 +87,20 @@ enum PaywallPricing {
     }
 
     /// The plan preselected on open: the default, unless that is the current plan, in
-    /// which case the lifetime upgrade. Never the current plan itself.
-    static func defaultSelection(currentPlan: Plan?) -> Plan {
-        currentPlan == defaultPlan ? .lifetime : defaultPlan
+    /// which case the lifetime upgrade. Never the current plan itself. Toolkit has no lifetime, so monthly stands in.
+    static func defaultSelection(currentPlan: Plan?, context: PaywallContext = .tls) -> Plan {
+        if context == .toolkit { return currentPlan == .toolkitYearly ? .toolkitMonthly : .toolkitYearly }
+        return currentPlan == defaultPlan ? .lifetime : defaultPlan
     }
 
     /// The plan to act on: the user's pick when it is offered and not already theirs,
     /// else the default selection, else the first offered plan that is not theirs.
     /// Falls back to the default selection when nothing is offered yet (no product
     /// loaded), so the disabled button still names a plan.
-    static func effectiveSelection(selected: Plan?, currentPlan: Plan?, available: [Plan]) -> Plan {
+    static func effectiveSelection(selected: Plan?, currentPlan: Plan?, available: [Plan], context: PaywallContext = .tls) -> Plan {
         let purchasable = available.filter { $0 != currentPlan }
         if let selected, purchasable.contains(selected) { return selected }
-        let preferred = defaultSelection(currentPlan: currentPlan)
+        let preferred = defaultSelection(currentPlan: currentPlan, context: context)
         if purchasable.contains(preferred) || purchasable.isEmpty { return preferred }
         return purchasable[0]
     }
@@ -132,7 +138,7 @@ enum PaywallPricing {
     /// Plan row subtitle. The amount always appears, trial wording only when allowed.
     static func rowSubtitle(for plan: Plan, trialText: String?, billed: String?, lifetimePrice: String?) -> String? {
         switch plan {
-        case .yearly, .monthly:
+        case .yearly, .monthly, .toolkitYearly, .toolkitMonthly:
             guard let billed else { return nil }
             if let trialText { return "\(trialText.capitalizedFirst), then \(billed)" }
             return "Billed \(billed)"
@@ -142,40 +148,24 @@ enum PaywallPricing {
         }
     }
 
-    // MARK: - Pro Tools
+    // MARK: - Toolkit
 
-    static func proToolsCardState(owned: Bool, hasTLS: Bool, price: String?) -> ProToolsCardState {
-        if owned { return .purchased }
+    static func toolkitOffer(hasTLS: Bool, subscribed: Bool, paymentIssue: Bool, from: String?) -> ToolkitOffer {
         if hasTLS { return .included }
-        return price.map(ProToolsCardState.buy) ?? .unavailable
+        if paymentIssue { return .paymentIssue }
+        if subscribed { return .subscribed }
+        return from.map(ToolkitOffer.forSale) ?? .unavailable
     }
 
-    /// The offer to show: the TLS plans stand in when Pro Tools cannot be sold, so a locked action never leads to an empty sheet.
-    static func shownContext(_ context: PaywallContext, card: ProToolsCardState, loadFinished: Bool) -> PaywallContext {
-        context == .proTools && card == .unavailable && loadFinished ? .tls : context
-    }
-
-    static func proToolsButtonTitle(_ card: ProToolsCardState) -> String {
-        switch card {
-        case .buy(let price): return "Buy Pro Tools for \(price)"
-        case .included, .purchased: return "You have Pro Tools"
-        case .unavailable: return "Buy Pro Tools"
-        }
-    }
-
-    static func proToolsDisclosure(_ card: ProToolsCardState) -> String {
-        switch card {
-        case .buy, .unavailable:
-            return "Charged to your Apple Account at purchase. Your scans and saved devices stay free. TLS Inspection plans already include Pro Tools."
-        case .included: return "Your TLS Inspection plan includes Pro Tools."
-        case .purchased: return "Pro Tools is already on this Apple Account."
-        }
+    /// The offer to show: the Pro plans stand in when Toolkit cannot be sold, so a locked action never leads to an empty sheet.
+    static func shownContext(_ context: PaywallContext, offer: ToolkitOffer, loadFinished: Bool) -> PaywallContext {
+        context == .toolkit && offer == .unavailable && loadFinished ? .tls : context
     }
 
     /// What Restore found, for the alert after it.
-    static func restoreMessage(hasTLS: Bool, ownsProTools: Bool) -> String {
-        if hasTLS { return "TLS Inspection and Pro Tools are active." }
-        return ownsProTools ? "Pro Tools is active." : "No active purchases were found for this Apple Account."
+    static func restoreMessage(hasTLS: Bool, hasToolkit: Bool) -> String {
+        if hasTLS { return "\(PlanName.pro) is active. It includes TLS Inspection and \(PlanName.toolkit)." }
+        return hasToolkit ? "\(PlanName.toolkit) is active." : "No active purchases were found for this Apple Account."
     }
 
     // MARK: - The subscriber's own price
@@ -188,9 +178,12 @@ enum PaywallPricing {
     /// The store's price is the one for new buyers, so it is only used when the user's own is unknown.
     static func currentPlanPrice(own: SubscriberPrice?, displayPrice: String?) -> String? { own?.text ?? displayPrice }
 
-    /// Settings' line for a running subscription.
-    static func renewalStatus(renews: Date, price: SubscriberPrice?) -> String {
-        "Subscribed. Renews \(renews.formatted(date: .abbreviated, time: .omitted))\(price.map { " at \($0.text)" } ?? "")."
+    /// Settings' line for a running subscription. After a scheduled change the price is the next plan's, so both plans are named.
+    static func renewalStatus(plan: Plan?, next: Plan?, renews: Date, price: SubscriberPrice?) -> String {
+        let name = plan.map(fullName) ?? "Subscription", date = renews.formatted(date: .abbreviated, time: .omitted)
+        let cost = price.map { " at \($0.text)" } ?? ""
+        if let next, let plan, next != plan { return "\(name) ends \(date). \(fullName(of: next)) starts then\(cost)." }
+        return "\(name) renews \(date)\(cost)."
     }
 
     /// The line directly above the primary button (guideline 3.1.2: the billed amount
@@ -201,7 +194,7 @@ enum PaywallPricing {
         switch plan {
         case .lifetime:
             return lifetimePrice.map { "\($0) one-time purchase" }
-        case .yearly, .monthly:
+        case .yearly, .monthly, .toolkitYearly, .toolkitMonthly:
             guard let billed else { return nil }
             if let trialText = Self.trialText(trialText, currentPlan: currentPlan) {
                 return "\(trialText.capitalizedFirst), then \(billed)"
@@ -218,8 +211,8 @@ enum PaywallPricing {
         case .lifetime:
             if let lifetimePrice { return "Buy once for \(lifetimePrice)" }
             return "Buy once"
-        case .yearly, .monthly:
-            if currentPlan != nil { return "Switch to \(name(of: plan))" }
+        case .yearly, .monthly, .toolkitYearly, .toolkitMonthly:
+            if let currentPlan { return "Switch to \(currentPlan.isToolkit == plan.isToolkit ? name(of: plan) : fullName(of: plan))" }
             if let trialText = Self.trialText(trialText, currentPlan: currentPlan) { return "Start \(trialText)" }
             return "Subscribe"
         }
@@ -247,7 +240,7 @@ enum PaywallPricing {
                 text += " Your current subscription keeps renewing until you cancel it in \(manageSubscriptionsPath)."
             }
             return text
-        case .yearly, .monthly:
+        case .yearly, .monthly, .toolkitYearly, .toolkitMonthly:
             var text = ""
             if let billed {
                 text += "\(name(of: plan)): \(billed)\(trialText != nil ? " after the trial" : ""). "

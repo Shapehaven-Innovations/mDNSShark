@@ -59,7 +59,7 @@ struct RequestEditorView: View {
         }
         .alert("Save request", isPresented: $isNaming) {
             TextField("Name", text: $typedName)
-            Button("Save") { if !model.saveNew(name: typedName, hasProTools: purchase.hasProTools) { export.sheet = .proTools } }
+            Button("Save") { if !model.saveNew(name: typedName, hasToolkit: purchase.hasToolkit) { export.sheet = .toolkit } }
             Button("Cancel", role: .cancel) {}
         }
         .exports(kind: "response", state: $export)
@@ -82,12 +82,12 @@ struct RequestEditorView: View {
                     Button("Save changes", systemImage: "square.and.arrow.down") { model.saveChanges() }.disabled(!model.hasUnsavedChanges)
                 }
                 Button(model.savedOriginal == nil ? "Save" : "Save as new", systemImage: "plus.square.on.square") {
-                    guard model.canSaveMore(hasProTools: purchase.hasProTools) else { return export.sheet = .proTools }
+                    guard model.canSaveMore(hasToolkit: purchase.hasToolkit) else { return export.sheet = .toolkit }
                     typedName = model.suggestedName
                     isNaming = true
                 }
                 .disabled(model.isBlank)
-                Button(purchase.hasProTools ? "Copy as cURL" : "Copy as cURL, Pro Tools", systemImage: "doc.on.doc", action: copyCurl)
+                Button(purchase.hasToolkit ? "Copy as cURL" : PlanName.locked("Copy as cURL", by: PlanName.toolkit), systemImage: "doc.on.doc", action: copyCurl)
                     .disabled(model.isBlank)
                 Button("Clear request", systemImage: "trash", role: .destructive) { model.clear() }.disabled(model.isBlank)
             } label: { Image(systemName: "ellipsis.circle").tapTarget() }
@@ -107,7 +107,7 @@ struct RequestEditorView: View {
     }
 
     private func copyCurl() {
-        guard purchase.hasProTools else { return export.sheet = .proTools }
+        guard purchase.hasToolkit else { return export.sheet = .toolkit }
         notice = model.curlCommand.map(ExchangeActions.copyCommand) ?? ExchangeActions.noCommandText
     }
 
@@ -140,8 +140,8 @@ struct RequestEditorView: View {
                 LiteralTextField(label: "URL", text: $model.url, prompt: "https://", takesCommands: true, keyboard: .URL)
             }
             if model.isCurlCommand {
-                Button(purchase.hasProTools ? "Fill from cURL" : "Fill from cURL, Pro Tools", systemImage: "text.badge.checkmark") {
-                    guard purchase.hasProTools else { return export.sheet = .proTools }
+                Button(purchase.hasToolkit ? "Fill from cURL" : PlanName.locked("Fill from cURL", by: PlanName.toolkit), systemImage: "text.badge.checkmark") {
+                    guard purchase.hasToolkit else { return export.sheet = .toolkit }
                     if model.hasHeadersOrBody { isReplacing = true } else { model.fillFromCurl() }
                 }
                 .frame(minHeight: 28)

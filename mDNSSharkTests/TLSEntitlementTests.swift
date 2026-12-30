@@ -87,39 +87,39 @@ struct TLSEntitlementTests {
         #expect(TLSEntitlement.persistedFallback(.distantFuture, now: now, latestLifetimeRevoked: true) == nil)
     }
 
-    // MARK: Pro Tools
+    // MARK: Toolkit
 
-    @Test func proToolsIncludedWithEveryTLSPlan() {
+    private func toolkit(_ entries: [TLSEntitlement.Entry], stored: Date? = nil) -> Date? {
+        ToolkitEntitlement.expiry(from: entries, stored: stored, now: now)
+    }
+
+    @Test func everyProPlanIncludesToolkit() {
         for plan in TLSInspectionProduct.all {
             let expiry = TLSEntitlement.expiry(from: [entry(plan, expires: now.addingTimeInterval(day))])
-            #expect(ProToolsEntitlement.hasAccess(owned: false, tlsExpiry: expiry, now: now), "\(plan)")
+            #expect(ToolkitEntitlement.hasAccess(toolkitExpiry: nil, tlsExpiry: expiry, now: now), "\(plan)")
         }
     }
 
-    @Test func expiredSubscriptionLosesIncludedProTools() {
-        #expect(!ProToolsEntitlement.hasAccess(owned: false, tlsExpiry: now.addingTimeInterval(-1), now: now))
-        #expect(!ProToolsEntitlement.hasAccess(owned: false, tlsExpiry: nil, now: now))
+    @Test func toolkitEndsWithItsSubscription() {
+        #expect(ToolkitEntitlement.hasAccess(toolkitExpiry: now.addingTimeInterval(day), tlsExpiry: nil, now: now))
+        #expect(!ToolkitEntitlement.hasAccess(toolkitExpiry: now.addingTimeInterval(-1), tlsExpiry: now.addingTimeInterval(-1), now: now))
+        #expect(!ToolkitEntitlement.hasAccess(toolkitExpiry: nil, tlsExpiry: nil, now: now))
     }
 
-    @Test func standaloneProToolsSurvivesTLSExpiry() {
-        let entries = [entry(ProToolsProduct.id), entry(TLSInspectionProduct.monthly, expires: now.addingTimeInterval(-day))]
-        #expect(ProToolsEntitlement.hasAccess(owned: ProToolsEntitlement.owned(from: entries), tlsExpiry: TLSEntitlement.expiry(from: entries), now: now))
+    @Test func toolkitNeverUnlocksTLSInspection() {
+        for product in ToolkitProduct.all {
+            #expect(TLSEntitlement.expiry(from: [entry(product, expires: now.addingTimeInterval(day))]) == nil)
+            #expect(toolkit([entry(product, expires: now.addingTimeInterval(day))]) == now.addingTimeInterval(day))
+            #expect(toolkit([entry(product, expires: now.addingTimeInterval(day), revoked: true)]) == nil)
+        }
     }
 
-    @Test func refundedProToolsWithLiveTLSKeepsAccess() {
-        let entries = [entry(ProToolsProduct.id, revoked: true), entry(TLSInspectionProduct.monthly, expires: now.addingTimeInterval(day))]
-        #expect(!ProToolsEntitlement.owned(from: entries))
-        #expect(ProToolsEntitlement.hasAccess(owned: false, tlsExpiry: TLSEntitlement.expiry(from: entries), now: now))
-    }
-
-    @Test func proToolsProductDoesNotSetTLSExpiry() {
-        #expect(TLSEntitlement.expiry(from: [entry(ProToolsProduct.id)]) == nil)
-    }
-
-    @Test func persistedProToolsDroppedOnlyWhenLatestRevoked() {
-        #expect(ProToolsEntitlement.persistedFallback(true, latestRevoked: nil))
-        #expect(ProToolsEntitlement.persistedFallback(true, latestRevoked: false))
-        #expect(!ProToolsEntitlement.persistedFallback(true, latestRevoked: true))
-        #expect(!ProToolsEntitlement.persistedFallback(false, latestRevoked: false))
+    @Test func storedToolkitCountsUntilItsDateOrUntilProReplacesIt() {
+        let later = now.addingTimeInterval(day)
+        #expect(toolkit([], stored: later) == later)
+        #expect(toolkit([], stored: now.addingTimeInterval(-1)) == nil)
+        #expect(toolkit([entry(TLSInspectionProduct.monthly, expires: later)], stored: later) == nil)
+        // Lifetime is outside the group, so a Toolkit subscription runs on beside it.
+        #expect(toolkit([entry(TLSInspectionProduct.lifetime)], stored: later) == later)
     }
 }
