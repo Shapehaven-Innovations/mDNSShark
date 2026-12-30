@@ -81,7 +81,7 @@ import DeviceFingerprint
     }
 
     private func inventory() -> LANInventory {
-        LANInventory(store: LANInventoryStore(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent("list-\(UUID().uuidString)/devices.json")))
+        LANInventory(store: LANInventoryStore(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent("list-\(UUID().uuidString)/devices.json")), defaults: .isolated())
     }
 
     @Test func exportIncludesThisPhone() {

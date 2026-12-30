@@ -15,7 +15,7 @@ struct LANEditTests {
     }
 
     private func inventory(_ dir: URL) -> LANInventory {
-        LANInventory(store: LANInventoryStore(fileURL: dir.appendingPathComponent("devices.json")), debounce: .seconds(60))
+        LANInventory(store: LANInventoryStore(fileURL: dir.appendingPathComponent("devices.json")), debounce: .seconds(60), defaults: .isolated())
     }
 
     private func obs(_ ip: String, host: String? = nil, name: String? = nil, own: Bool = false, row: UUID = UUID()) -> LANObservation {

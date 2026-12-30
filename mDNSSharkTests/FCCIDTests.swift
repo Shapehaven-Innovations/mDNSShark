@@ -65,7 +65,7 @@ struct FCCSavedRecordTests {
         let store = LANInventoryStore(fileURL: url)
         store.load()
         try store.replace(with: [record])
-        return LANInventory(store: LANInventoryStore(fileURL: url), debounce: .seconds(60))
+        return LANInventory(store: LANInventoryStore(fileURL: url), debounce: .seconds(60), defaults: .isolated())
     }
 
     @Test("A record written before FCC IDs still decodes")

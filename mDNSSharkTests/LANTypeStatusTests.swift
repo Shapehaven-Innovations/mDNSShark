@@ -57,7 +57,7 @@ struct LANTypeStatusTests {
     @Test func detectedTypeStoresNoOverride() {
         #expect(LANRecordEditor.typeOverride(choosing: .camera, detected: .camera) == nil)
         let inv = LANInventory(store: LANInventoryStore(fileURL: FileManager.default.temporaryDirectory
-            .appendingPathComponent("lan-ts-\(UUID().uuidString)/devices.json")), debounce: .seconds(60))
+            .appendingPathComponent("lan-ts-\(UUID().uuidString)/devices.json")), debounce: .seconds(60), defaults: .isolated())
         let o = LANObservation(rowID: UUID(), name: nil, ip: "192.168.1.30", ipv4s: ["192.168.1.30"], hostNames: ["tv.local"],
                                settled: true, answered: true, seenAt: t0)
         let input = LANScanInput(observations: [o], network: LANNetwork(subnet: "192.168.1.0/24"), macsHidden: false)
