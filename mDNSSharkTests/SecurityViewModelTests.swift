@@ -50,7 +50,7 @@ struct SecurityViewModelTests {
         #expect(vm.warningFindings.isEmpty)
     }
 
-    @Test("a certificate with a new name or issuer is a warning, a renewed one leaves the device's status alone")
+    @Test("a certificate with a new name or issuer is a warning, a renewed one is informational")
     func certificateChangeSeverity() {
         let vm = makeViewModel()
         let device = DiscoveredDevice(hostname: "nas", ipAddress: "192.168.1.50", probesSettled: true)
@@ -60,7 +60,7 @@ struct SecurityViewModelTests {
         #expect(vm.findings.map(\.severity) == [.informational])
         #expect(vm.findings.first?.description.hasPrefix("Ports 443, 8443: new certificate with the same name and issuer") == true)
         #expect(vm.findings.first?.description.contains("A copied certificate can look the same") == true)
-        #expect(vm.status(of: device) == before)
+        #expect(vm.status(of: device) == .informational && before == .noFindings)
 
         vm.certificateChanges = [device.id: [CertificateChange(port: 443, identityChanged: nil)]]
         #expect(vm.findings.first?.severity == .informational)

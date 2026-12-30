@@ -1,5 +1,6 @@
 // mDNSShark/Security/FindingRowView.swift
 import SwiftUI
+import WidgetSnapshot
 
 /// One finding in a list: what it is, where, and the first thing to do. One text size, with weight and colour for order.
 struct FindingRowView: View {
@@ -50,7 +51,7 @@ extension SecurityFinding {
     }
 
     var statusColor: Color { isQuiet ? .secondary : severity.color }
-    var statusLabel: String { acceptedAt == nil ? label : "Accepted, \(label.lowercased())" }
+    var statusLabel: String { acceptedAt == nil ? label : "\(FindingTerm.accepted.label), \(label.lowercased())" }
 }
 
 /// Minimal left-to-right wrapping row - SwiftUI has no built-in flow

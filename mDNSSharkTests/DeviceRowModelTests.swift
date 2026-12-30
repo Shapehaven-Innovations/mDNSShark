@@ -44,8 +44,8 @@ struct DeviceRowModelTests {
 
     @Test("the badge counts findings and never calls an unchecked device clean") func badge() {
         #expect(model(nas).badge == "No findings")
-        #expect(model(nas, findings: 1).badge == "1 finding")
-        #expect(model(nas, findings: 2).badge == "2 findings")
+        #expect(model(nas, findings: 1).badge == "1 warning")
+        #expect(model(nas, findings: 2).badge == "2 warnings")
         #expect(model(nas, findings: 2).status == .warning)
         var pending = nas
         pending.probesSettled = false
@@ -53,11 +53,24 @@ struct DeviceRowModelTests {
         var away = nas
         away.isOnLocalSubnet = false
         #expect(model(away).badge == "No findings")
-        #expect(model(away).status == .secure)
-        #expect(model(away, findings: 1).badge == "1 finding" && model(away, findings: 1).status == .warning)
+        #expect(model(away).status == .noFindings)
+        #expect(model(away, findings: 1).badge == "1 warning" && model(away, findings: 1).status == .warning)
         var refused = nas
         refused.probeRefused = true
         #expect(model(refused).badge == "Not checked")
+    }
+
+    @Test("the badge names the worst severity and counts only that one") func badgeSeverity() {
+        func badge(_ severities: [Severity], source: FindingSource = .portRule) -> String {
+            let found = severities.map {
+                SecurityFinding(deviceID: nas.id, deviceName: "nas", deviceIcon: "tv", severity: $0, title: "t", description: "d", recommendation: "r", source: source)
+            }
+            return DeviceRowModel(device: nas, findings: found, isOwnPhone: false).badge
+        }
+        #expect(badge([.informational, .informational, .informational]) == "3 informational")
+        #expect(badge([.informational, .warning]) == "1 warning")
+        #expect(badge([.informational, .warning, .critical]) == "1 critical")
+        #expect(badge([.warning], source: .vendorAdvisory) == "1 advisory")
     }
 
     @Test("marks that change how a row is read stay on it") func marks() {
@@ -71,14 +84,14 @@ struct DeviceRowModelTests {
 @Suite("Network line")
 struct NetworkLineTests {
     @Test("network, device count and status counts") func full() {
-        let line = NetworkLine(cidr: "192.168.1.0/24", total: 14, counts: [.secure: 11, .warning: 3], isScanning: false)
+        let line = NetworkLine(cidr: "192.168.1.0/24", total: 14, counts: [.noFindings: 11, .warning: 3], isScanning: false)
         #expect(line.network == "192.168.1.0/24 · 14 devices")
-        #expect(line.statuses.map(\.text) == ["11 secure", "3 warning"])
+        #expect(line.statuses.map(\.text) == ["11 no findings", "3 warning"])
         #expect(line.activity == nil)
-        #expect(line.accessibilityLabel == "192.168.1.0/24 · 14 devices, 11 secure, 3 warning")
+        #expect(line.accessibilityLabel == "192.168.1.0/24 · 14 devices, 11 no findings, 3 warning")
     }
     @Test("a running scan replaces the counts") func scanning() {
-        let line = NetworkLine(cidr: "192.168.1.0/24", total: 1, counts: [.secure: 1], isScanning: true)
+        let line = NetworkLine(cidr: "192.168.1.0/24", total: 1, counts: [.noFindings: 1], isScanning: true)
         #expect(line.network == "192.168.1.0/24 · 1 device")
         #expect(line.statuses.isEmpty)
         #expect(line.activity == "Scanning…")
@@ -87,7 +100,7 @@ struct NetworkLineTests {
         #expect(NetworkLine(cidr: "Unknown", total: 0, counts: [:], isScanning: false).network == "0 devices")
     }
     @Test("devices still being checked are counted as pending") func pending() {
-        let line = NetworkLine(cidr: "10.0.0.0/24", total: 3, counts: [.pending: 2, .secure: 1], isScanning: false)
-        #expect(line.statuses.map(\.text) == ["1 secure", "2 pending"])
+        let line = NetworkLine(cidr: "10.0.0.0/24", total: 3, counts: [.pending: 2, .noFindings: 1], isScanning: false)
+        #expect(line.statuses.map(\.text) == ["1 no findings", "2 pending"])
     }
 }

@@ -30,10 +30,10 @@ struct ScanFinishedEdgeTests {
         let busy = DiscoveredDevice(hostname: "busy", ipAddress: "192.168.1.52", probesSettled: false)
         vm.assess(devices: [ftp, clean, busy])
         #expect(vm.status(of: ftp) == .critical)
-        #expect(vm.status(of: clean) == .secure)
+        #expect(vm.status(of: clean) == .noFindings)
         #expect(vm.status(of: busy) == .pending)
         let counts = vm.statusCounts(among: [ftp, clean, busy])
-        #expect(counts == [.critical: 1, .secure: 1, .pending: 1])
+        #expect(counts == [.critical: 1, .noFindings: 1, .pending: 1])
     }
 
     @Test("scanFinished fires once, after the held-rows block, and not on the initial false or a restart")

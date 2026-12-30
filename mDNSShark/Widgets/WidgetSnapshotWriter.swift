@@ -135,7 +135,7 @@ final class WidgetSnapshotWriter {
         for (device, key) in zip(devices, keys) {
             let status = input.status(device)
             switch status {
-            case .secure: counts.secure += 1
+            case .noFindings, .informational: counts.secure += 1
             case .warning: counts.warning += 1
             case .critical: counts.critical += 1
             case .pending: counts.pending += 1

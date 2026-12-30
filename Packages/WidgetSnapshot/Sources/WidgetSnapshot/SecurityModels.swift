@@ -2,13 +2,13 @@ import Foundation
 
 extension WidgetCopy {
     public static let security = "Security"
-    public static let allClear = "All clear"
+    public static let allClear = FindingTerm.noWarnings.label
     public static let noDevices = "No devices"
-    public static let notChecked = "Not checked"
-    public static let issuesPerScan = "Issues per scan"
-    public static let critical = "Critical"
-    public static let warning = "Warning"
-    public static let secure = "Secure"
+    public static let notChecked = FindingTerm.notChecked.label
+    public static let issuesPerScan = "Warnings per scan"
+    public static let critical = FindingTerm.critical.label
+    public static let warning = FindingTerm.warning.label
+    public static let secure = FindingTerm.noWarnings.label
     public static let latest = "Latest"
     public static let noHistory = "No scan history yet"
 
@@ -16,7 +16,7 @@ extension WidgetCopy {
     public static let captionSeparator = " · "
 
     public static func checking(_ n: Int) -> String { "\(n) checking" }
-    public static func issueUnit(_ n: Int) -> String { n == 1 ? "issue" : "issues" }
+    public static func issueUnit(_ n: Int) -> String { (n == 1 ? FindingTerm.warning.label : FindingTerm.warning.plural).lowercased() }
 }
 
 /// The headline state of the Security widget; pending and not checked never count as secure.
@@ -172,7 +172,7 @@ public struct SecurityAccessoryModel: Equatable, Sendable {
         switch counts.securityVerdict {
         case .issues(let n): return SnapshotFormatting.issuePhrase(n)
         case .allClear: return WidgetCopy.allClear
-        case .accepted(let n): return SnapshotFormatting.issuePhrase(0) + ", \(n) accepted"
+        case .accepted(let n): return SnapshotFormatting.issuePhrase(0) + ", " + FindingTerm.accepted.devices(n)
         case .checking(let p): return SnapshotFormatting.issuePhrase(0) + ", " + WidgetCopy.checking(p)
         case .noDevices: return WidgetCopy.noDevices
         case .notChecked: return WidgetCopy.notChecked

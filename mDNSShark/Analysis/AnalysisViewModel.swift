@@ -65,9 +65,9 @@ final class AnalysisViewModel: ObservableObject {
         if critCount > 0 {
             recs.append(SecurityRecommendation(
                 severity: .critical,
-                title: "Critical Issues on \(critCount) \(critCount == 1 ? "Device" : "Devices")",
+                title: "Critical Findings on \(critCount) \(critCount == 1 ? "Device" : "Devices")",
                 description: "\(critCount) \(critCount == 1 ? "device has" : "devices have") an exposed cleartext-login service (Telnet or FTP) that needs attention.",
-                actionTitle: "View Issues", action: .navigateToSecurity
+                actionTitle: "View Findings", action: .navigateToSecurity
             ))
         }
         // Same rule as the "Devices with warnings" count in Security.

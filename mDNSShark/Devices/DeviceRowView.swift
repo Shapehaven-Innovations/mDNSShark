@@ -1,5 +1,6 @@
 // mDNSShark/Devices/DeviceRowView.swift
 import SwiftUI
+import WidgetSnapshot
 
 /// What one row of the LAN list says; the rest of the device is on its detail screen.
 struct DeviceRowModel: Equatable {
@@ -21,7 +22,7 @@ struct DeviceRowModel: Equatable {
     let status: SecurityStatus
     let badge: String
 
-    static let badgeTexts = ["No findings", "10 findings", SecurityStatus.pending.label, SecurityStatus.notChecked.label]
+    static let badgeTexts = [FindingTerm.informational.count(10), FindingTerm.warning.count(10), FindingTerm.noFindings.label]
 
     init(device: DiscoveredDevice, findings: [SecurityFinding], isOwnPhone: Bool) {
         icon = device.shownIcon
@@ -42,11 +43,21 @@ struct DeviceRowModel: Equatable {
         if device.isOnLocalSubnet == false { marks.append(Mark(text: "Other network", isCritical: false)) }
         self.marks = marks
         status = SecurityStatus.of(findings: findings, coverage: device.probeCoverage)
-        switch findings.count {
-        case 0: badge = status == .pending || status == .notChecked ? status.label : "No findings"
-        case 1: badge = "1 finding"
-        default: badge = "\(findings.count) findings"
-        }
+        badge = Self.badge(findings, status: status)
+    }
+
+    /// Counts the findings of the worst severity, because that one gives the pill its colour.
+    private static func badge(_ findings: [SecurityFinding], status: SecurityStatus) -> String {
+        let own = findings.filter { $0.source != .vendorAdvisory && $0.acceptedAt == nil }
+        func count(_ severity: Severity) -> Int { own.filter { $0.severity == severity }.count }
+        let critical = count(.critical), warnings = count(.warning), info = count(.informational)
+        let accepted = findings.filter { $0.acceptedAt != nil }.count
+        if critical > 0 { return FindingTerm.critical.count(critical) }
+        if warnings > 0 { return FindingTerm.warning.count(warnings) }
+        if accepted > 0 { return FindingTerm.accepted.count(accepted) }
+        if info > 0 { return FindingTerm.informational.count(info) }
+        if !findings.isEmpty { return FindingTerm.advisory.count(findings.count) }
+        return status == .pending || status == .notChecked ? status.label : FindingTerm.noFindings.label
     }
 
     /// The type as it reads after a maker name; types that say nothing are left to the detail screen.

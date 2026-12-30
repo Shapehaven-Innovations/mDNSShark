@@ -1,5 +1,6 @@
 // mDNSShark/Security/SecurityReport.swift
 import Foundation
+import WidgetSnapshot
 
 /// How many devices the findings rest on.
 struct ScanCoverage: Equatable {
@@ -19,7 +20,7 @@ struct ScanCoverage: Equatable {
     }
 
     /// The title of an empty findings list.
-    var emptyTitle: String { checked == 0 ? "Nothing checked" : "No findings" }
+    var emptyTitle: String { checked == 0 ? "Nothing checked" : FindingTerm.noFindings.label }
 
     var text: String {
         func count(_ n: Int) -> String { n == 1 ? "1 device" : "\(n) devices" }
@@ -67,7 +68,7 @@ struct SecurityReport: Equatable {
         let advisories = findings.filter { $0.source == .vendorAdvisory }.count
         var lines = [
             "Total findings: \(findings.count)  |  Devices with warnings: \(vulnerableDevices)",
-            "Critical: \(count(.critical))  |  Warning: \(count(.warning))  |  Informational: \(count(.informational))  |  Vendor advisories: \(advisories)"
+            ([Severity.critical, .warning, .informational].map { "\($0.label): \(count($0))" } + ["\(FindingTerm.advisory.plural): \(advisories)"]).joined(separator: "  |  ")
         ]
         let accepted = findings.filter { $0.acceptedAt != nil }.count
         if accepted > 0 { lines.append("Accepted by the user, not counted above by severity: \(accepted)") }
@@ -79,7 +80,7 @@ struct SecurityReport: Equatable {
     var cleanLine: String? {
         guard findings.allSatisfy({ $0.source == .thisPhone }) else { return nil }
         guard let coverage, coverage.checked > 0 else { return "No devices were checked, so nothing is known about them." }
-        return "No findings on the \(coverage.checked == 1 ? "device" : "\(coverage.checked) devices") checked."
+        return "\(FindingTerm.noFindings.label) on the \(coverage.checked == 1 ? "device" : "\(coverage.checked) devices") checked."
     }
 
     static func date(_ date: Date) -> String {

@@ -121,7 +121,7 @@ struct OffNetworkProbeTests {
 
     @Test("Not checked is offered on the map only when a device has it or it is the active filter")
     func notCheckedChip() {
-        #expect(TopologyView.visibleStatuses(present: [.secure], active: []) == [.pending, .secure, .warning, .critical])
+        #expect(TopologyView.visibleStatuses(present: [.noFindings], active: []) == [.pending, .noFindings, .informational, .warning, .critical])
         #expect(TopologyView.visibleStatuses(present: [.notChecked, .accepted], active: []) == SecurityStatus.allCases)
         #expect(TopologyView.visibleStatuses(present: [], active: [.notChecked, .accepted]) == SecurityStatus.allCases)
     }

@@ -34,7 +34,7 @@ struct WidgetSnapshotWriterTests {
         UserDefaults(suiteName: "WidgetSnapshotWriterTests.\(UUID().uuidString)")!
     }
 
-    private func input(_ devices: [DiscoveredDevice], status: @escaping (DiscoveredDevice) -> SecurityStatus = { _ in .secure },
+    private func input(_ devices: [DiscoveredDevice], status: @escaping (DiscoveredDevice) -> SecurityStatus = { _ in .noFindings },
                        own: Set<String> = [], subnet: String? = nil) -> WidgetSnapshotWriter.Input {
         .init(devices: devices, status: status, ownAddressKeys: own, subnet: subnet)
     }
@@ -59,7 +59,7 @@ struct WidgetSnapshotWriterTests {
     @Test("counts map every SecurityStatus, and pending or not checked is never secure")
     func countsMap() {
         let devices = ["192.168.1.1", "192.168.1.2", "192.168.1.3", "192.168.1.4", "192.168.1.5", "192.168.1.6"].map { device($0) }
-        let statuses: [String: SecurityStatus] = ["192.168.1.1": .secure, "192.168.1.2": .warning, "192.168.1.3": .critical,
+        let statuses: [String: SecurityStatus] = ["192.168.1.1": .noFindings, "192.168.1.2": .warning, "192.168.1.3": .critical,
                                                   "192.168.1.4": .pending, "192.168.1.5": .notChecked, "192.168.1.6": .accepted]
         let result = WidgetSnapshotWriter.makeSnapshot(input: input(devices, status: { statuses[$0.ipAddress]! }),
                                                        previous: nil, seen: [:], now: t0, newScan: true)
@@ -149,7 +149,7 @@ struct WidgetSnapshotWriterTests {
         let writer = makeWriter(store: store, recorder: rec, clock: clock)
         writer.scanDidFinish(input([device("192.168.1.1", settled: false)], status: { _ in .pending }))
         clock.date = t0.addingTimeInterval(30)
-        writer.scheduleRewrite { self.input([self.device("192.168.1.1")], status: { _ in .secure }) }
+        writer.scheduleRewrite { self.input([self.device("192.168.1.1")], status: { _ in .noFindings }) }
         try await Task.sleep(for: .milliseconds(300))
         let snap = loaded(store)
         #expect(snap?.history.count == 1)
@@ -322,7 +322,7 @@ struct WidgetSnapshotWriterTests {
         let rows = [device("192.168.1.1"), device("192.168.1.2")]
         writer.scanDidFinish(input(rows))
         clock.date = t0.addingTimeInterval(600)
-        writer.scheduleRewrite { self.input(rows, status: { $0.ipAddress == "192.168.1.2" ? .critical : .secure }) }
+        writer.scheduleRewrite { self.input(rows, status: { $0.ipAddress == "192.168.1.2" ? .critical : .noFindings }) }
         try await Task.sleep(for: .milliseconds(300))
         let snap = loaded(store)
         #expect(snap?.counts.critical == 1 && snap?.counts.secure == 1)

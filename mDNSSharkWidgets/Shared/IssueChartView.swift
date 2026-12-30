@@ -2,7 +2,7 @@ import SwiftUI
 import WidgetKit
 import WidgetSnapshot
 
-/// The large Security widget's "Issues per scan" stacked bars; hidden from VoiceOver because the parent label speaks the list.
+/// The large Security widget's "Warnings per scan" stacked bars; hidden from VoiceOver because the parent label speaks the list.
 struct IssueChartView: View {
     let chart: IssueChart
     let isStale: Bool

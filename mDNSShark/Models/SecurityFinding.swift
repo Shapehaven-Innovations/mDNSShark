@@ -1,25 +1,21 @@
 // mDNSShark/Models/SecurityFinding.swift
 import Foundation
+import WidgetSnapshot
 
 enum Severity: Int, Comparable, Codable {
     case informational = 0, warning = 1, critical = 2
     static func < (l: Severity, r: Severity) -> Bool { l.rawValue < r.rawValue }
 
-    var label: String {
+    var term: FindingTerm {
         switch self {
-        case .critical:      return "Critical"
-        case .warning:       return "Warning"
-        case .informational: return "Informational"
+        case .critical:      return .critical
+        case .warning:       return .warning
+        case .informational: return .informational
         }
     }
 
-    var exportLabel: String {
-        switch self {
-        case .critical:      return "CRITICAL"
-        case .warning:       return "WARNING"
-        case .informational: return "INFO"
-        }
-    }
+    var label: String { term.label }
+    var exportLabel: String { label.uppercased() }
 }
 
 enum FindingSource: String, Codable {
@@ -156,7 +152,7 @@ extension SecurityFinding {
 
     /// An advisory is about the maker, so it never reads as a warning about this device.
     var label: String { source == .vendorAdvisory ? Self.advisoryLabel : severity.label }
-    var exportLabel: String { source == .vendorAdvisory ? "VENDOR ADVISORY" : (acceptedAt == nil ? "" : "ACCEPTED, ") + severity.exportLabel }
+    var exportLabel: String { source == .vendorAdvisory ? FindingTerm.advisory.label.uppercased() : (acceptedAt == nil ? "" : FindingTerm.accepted.label.uppercased() + ", ") + severity.exportLabel }
 
     /// A device's own critical or warning finding that the user has not accepted.
     var countsAsWarning: Bool { severity >= .warning && source != .vendorAdvisory && source != .thisPhone && acceptedAt == nil }
