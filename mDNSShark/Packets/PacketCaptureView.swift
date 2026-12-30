@@ -11,11 +11,19 @@ struct PacketCaptureView: View {
     }
 }
 
+/// The two halves of the Packets tab.
+enum PacketsSegment: String, CaseIterable, Identifiable {
+    case traffic = "Traffic", requests = "Requests"
+    var id: String { rawValue }
+}
+
 struct PacketCaptureScreen: View {
     @ObservedObject var captureManager: PacketCaptureManager
     @ObservedObject private var exchanges: ExchangeStore
     @StateObject private var actions: ExchangeActions
     private let coordinator: AppCoordinator
+    @State private var segment: PacketsSegment
+    @State private var openRequest: RequestOpening?
     @State private var selectedProtocol: String
     @State private var decryptedOnly: Bool
     @State private var showWarning = false
@@ -24,13 +32,15 @@ struct PacketCaptureScreen: View {
     @State private var showingBluetoothLog = false
     @ObservedObject private var purchase = PurchaseManager.shared
     @State private var showPaywall = false
+    @State private var showProTools = false
     @State private var searchText: String
     @StateObject private var search = TrafficSearch()
     @AppStorage("hideOwnScanTraffic") private var hideOwnScan = false
     private let protocols = PacketCaptureChip.all
 
     init(captureManager: PacketCaptureManager, coordinator: AppCoordinator, chip: String = "All", decryptedOnly: Bool = false,
-         searchText: String = "") {
+         searchText: String = "", segment: PacketsSegment = .traffic) {
+        _segment = State(initialValue: segment)
         _selectedProtocol = State(initialValue: chip)
         _decryptedOnly = State(initialValue: decryptedOnly)
         _searchText = State(initialValue: searchText)
@@ -87,33 +97,20 @@ struct PacketCaptureScreen: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                // Fixed above the list, so Stop stays in reach while packets arrive.
-                captureBar
-                chips
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        TabBannerCards(tab: .packets)
-                        if selectedProtocol == "TCP" {
-                            Picker("TCP entries", selection: $decryptedOnly) {
-                                Text("All TCP").tag(false)
-                                Text("Decrypted").tag(true)
-                            }
-                            .pickerStyle(.segmented)
-                            .padding(.horizontal, 16)
-                        }
-                        if !purchase.hasAccess && !purchase.paywallCardDismissed { paywallCard }
-                        if showsExchanges { exchangeList } else { frames }
-                    }
-                    .padding(.vertical, 8)
+                // Fixed above both lists, so Stop stays in reach while packets arrive.
+                Picker("Show", selection: $segment) {
+                    ForEach(PacketsSegment.allCases) { Text($0.rawValue).tag($0) }
                 }
-                // The keyboard covers the tab bar, so it leaves as soon as the results are read.
-                .scrollDismissesKeyboard(.immediately)
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16).padding(.top, 8)
+                captureBar
+                switch segment {
+                case .traffic: traffic
+                case .requests: requests
+                }
             }
             .background(Color(.systemGroupedBackground))
             .titleRow(.packets)
-            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search traffic")
-            .autocorrectionDisabled()
-            .textInputAutocapitalization(.never)
             .onChange(of: searchKey, initial: true) { startSearch() }
             .sheet(isPresented: $showWarning) {
                 CaptureWarningSheet(
@@ -149,11 +146,51 @@ struct PacketCaptureScreen: View {
             showWarning = false
             showingBluetoothLog = false
             showPaywall = false
+            showProTools = false
         }
         .modifier(ExchangeActionsHost(actions: actions))
+        .sheet(isPresented: $showProTools) { PaywallView(purchase: purchase, context: .proTools) }
         .sheet(isPresented: $showPaywall) {
             PaywallView(purchase: purchase)
         }
+    }
+
+    private var traffic: some View {
+        VStack(spacing: 0) {
+            chips
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    TabBannerCards(tab: .packets)
+                    if selectedProtocol == "TCP" {
+                        Picker("TCP entries", selection: $decryptedOnly) {
+                            Text("All TCP").tag(false)
+                            Text("Decrypted").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .padding(.horizontal, 16)
+                    }
+                    if !purchase.hasAccess && !purchase.paywallCardDismissed { paywallCard }
+                    if showsExchanges { exchangeList } else { frames }
+                }
+                .padding(.vertical, 8)
+            }
+            // The keyboard covers the tab bar, so it leaves as soon as the results are read.
+            .scrollDismissesKeyboard(.immediately)
+        }
+        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search traffic")
+        .autocorrectionDisabled()
+        .textInputAutocapitalization(.never)
+    }
+
+    private var requests: some View {
+        List {
+            TabBanners(tab: .packets)
+            RequestsHomeSections(open: { openRequest = $0 }, showProTools: { showProTools = true })
+        }
+        .listStyle(.insetGrouped)
+        .contentMargins(.top, 8, for: .scrollContent)
+        .listSectionSpacing(.compact)
+        .requestEditor($openRequest)
     }
 
     // MARK: - Fixed controls
@@ -177,8 +214,13 @@ struct PacketCaptureScreen: View {
             .buttonBorderShape(.capsule)
             .tint(captureManager.isCapturing ? AppColors.Badge.critical : AppColors.Badge.info)
             Spacer(minLength: 0)
-            if !captureManager.packets.isEmpty && !showsExchanges { filterMenu }
-            if captureManager.hasCapture && !captureManager.isCapturing {
+            if segment == .requests {
+                Button { openRequest = .new } label: { Image(systemName: "plus.circle.fill").font(.title3).tapTarget() }
+                    .accessibilityLabel("New request")
+            } else if !captureManager.packets.isEmpty && !showsExchanges {
+                filterMenu
+            }
+            if segment == .traffic, captureManager.hasCapture, !captureManager.isCapturing {
                 exportButton
                 Button { showDeleteConfirm = true } label: { Image(systemName: "trash").font(.title3).tapTarget() }
                     .foregroundStyle(captureManager.isTunnelDisconnected ? AppColors.criticalText : .secondary)

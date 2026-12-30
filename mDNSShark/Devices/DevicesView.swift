@@ -25,7 +25,6 @@ struct DevicesView: View {
     @State private var editingDevice: DiscoveredDevice?
     @State private var pendingDelete: PendingDelete?
     @State private var export = ExportState()
-    @State private var openRequest: RequestOpening?
     /// Read here so changing the Settings choice re-sorts the list at once.
     @AppStorage(LANViewOrder.storageKey) private var lanOrderRaw = LANViewOrder.default.rawValue
 
@@ -39,7 +38,6 @@ struct DevicesView: View {
                 switch filter {
                 case .lan: lanList
                 case .bluetooth: bluetoothList
-                case .requests: requestsList
                 }
             }
             .overlay(alignment: .bottomTrailing) {
@@ -149,10 +147,6 @@ struct DevicesView: View {
                 ExportButton(label: "Share device list", title: "Share device list as", formats: ExportFormat.devices, state: $export) { shareDevices(as: $0) }
                     .disabled(scanVM.devices.isEmpty)
                     .accessibilityHint(scanVM.devices.isEmpty ? "Scan first" : "")
-            } else if filter == .requests {
-                Button { openRequest = .new } label: { Image(systemName: "plus.circle.fill").font(.title3).tapTarget() }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("New request")
             }
         }
         .clearListRow()
@@ -247,20 +241,6 @@ struct DevicesView: View {
             onForget: { bluetoothVM.forgetSaved(entry.id) },
             onMerge: { target in bluetoothVM.mergeSaved(entry.id, into: target) })
             .deleteSwipes(delete(entry.displayName, asksFirst: true) { bluetoothVM.forgetSaved(entry.id) })
-    }
-
-    // MARK: Requests
-
-    private var requestsList: some View {
-        List {
-            Section { filterPicker }
-            TabBanners(tab: .devices)
-            RequestsHomeSections(open: { openRequest = $0 }, showProTools: { export.sheet = .proTools })
-        }
-        .listStyle(.insetGrouped)
-        .contentMargins(.top, 8, for: .scrollContent)
-        .listSectionSpacing(.compact)
-        .requestEditor($openRequest)
     }
 
     // MARK: Bluetooth list, status line and prompts
@@ -398,8 +378,6 @@ struct DevicesView: View {
                 Text(bluetoothVM.hasScannedThisSession ? "No Bluetooth devices nearby." : "Tap the Bluetooth button to list nearby devices.")
                     .foregroundColor(.secondary).padding(20)
             }
-        case .requests:
-            EmptyView()
         }
     }
 }
