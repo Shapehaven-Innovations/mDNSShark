@@ -58,7 +58,7 @@ struct LANSavedSectionTests {
         #expect(plan.sections.map(\.title) == ["", DevicesListPlan.savedTitle])
     }
 
-    @Test func otherNetworkRecordsAreShownTaggedAndLast() {
+    @Test func otherNetworkRecordsHaveTheirOwnGroupAtTheEnd() {
         let inv = inventory()
         scan(inv, away, obs("10.9.0.6", host: "y.local"))
         scan(inv, home, obs("192.168.1.11", host: "b.local"))
@@ -69,11 +69,12 @@ struct LANSavedSectionTests {
         #expect(shown.filter { tagged.contains($0.id) }.map(host) == ["b.local"])
         #expect(shown.first { tagged.contains($0.id) }?.subnetsText == "192.168.1.0/24")
         let plan = DevicesListPlan.make(filter: .lan, devices: [], peripherals: [], saved: [], now: t0, savedLAN: shown, otherNetwork: tagged)
-        let rows = plan.sections.last?.rows.compactMap { row -> String? in
-            guard case .savedLAN(let record, _, let other) = row else { return nil }
-            return "\(host(record) ?? "") \(other)"
+        let rows = plan.sections.map { section in
+            section.title + ": " + section.rows.compactMap { row in
+                if case .savedLAN(let record, _, _) = row { host(record) } else { nil }
+            }.joined(separator: " ")
         }
-        #expect(rows == ["y.local false", "b.local true"])
+        #expect(rows == ["Saved: y.local", "Other networks: b.local"])
         // The phone moved without a finished scan: the tags follow its address range, and an unknown range tags nothing.
         #expect(inv.otherNetworkIDs(among: shown, cidr: home.subnet).count == 1)
         #expect(inv.otherNetworkIDs(among: shown, cidr: "Unknown").isEmpty)
