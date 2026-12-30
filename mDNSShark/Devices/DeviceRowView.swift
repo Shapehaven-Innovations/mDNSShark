@@ -46,18 +46,17 @@ struct DeviceRowModel: Equatable {
         badge = Self.badge(findings, status: status)
     }
 
-    /// Counts the findings of the worst severity, because that one gives the pill its colour.
+    /// Counts the findings behind the status, which also gives the pill its colour.
     private static func badge(_ findings: [SecurityFinding], status: SecurityStatus) -> String {
-        let own = findings.filter { $0.source != .vendorAdvisory && $0.acceptedAt == nil }
-        func count(_ severity: Severity) -> Int { own.filter { $0.severity == severity }.count }
-        let critical = count(.critical), warnings = count(.warning), info = count(.informational)
-        let accepted = findings.filter { $0.acceptedAt != nil }.count
-        if critical > 0 { return FindingTerm.critical.count(critical) }
-        if warnings > 0 { return FindingTerm.warning.count(warnings) }
-        if accepted > 0 { return FindingTerm.accepted.count(accepted) }
-        if info > 0 { return FindingTerm.informational.count(info) }
-        if !findings.isEmpty { return FindingTerm.advisory.count(findings.count) }
-        return status == .pending || status == .notChecked ? status.label : FindingTerm.noFindings.label
+        let own = findings.filter { $0.source != .vendorAdvisory }
+        func open(_ severity: Severity) -> Int { own.filter { $0.severity == severity && $0.acceptedAt == nil }.count }
+        switch status {
+        case .critical: return status.term.count(open(.critical))
+        case .warning:  return status.term.count(open(.warning))
+        case .accepted: return status.term.count(own.filter { $0.severity >= .warning && $0.acceptedAt != nil }.count)
+        case .informational: return own.isEmpty ? FindingTerm.advisory.count(findings.count) : status.term.count(own.count)
+        case .noFindings, .pending, .notChecked: return status.label
+        }
     }
 
     /// The type as it reads after a maker name; types that say nothing are left to the detail screen.

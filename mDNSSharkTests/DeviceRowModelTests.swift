@@ -71,6 +71,16 @@ struct DeviceRowModelTests {
         #expect(badge([.informational, .warning]) == "1 warning")
         #expect(badge([.informational, .warning, .critical]) == "1 critical")
         #expect(badge([.warning], source: .vendorAdvisory) == "1 advisory")
+        func accepted(_ severity: Severity, settled: Bool = true) -> DeviceRowModel {
+            var device = nas
+            device.probesSettled = settled
+            var finding = SecurityFinding(deviceID: nas.id, deviceName: "nas", deviceIcon: "tv", severity: severity, title: "t", description: "d", recommendation: "r", source: .portRule)
+            finding.acceptedAt = Date()
+            return DeviceRowModel(device: device, findings: [finding], isOwnPhone: false)
+        }
+        #expect(accepted(.informational).badge == "1 informational" && accepted(.informational).status == .informational)
+        #expect(accepted(.warning).badge == "1 accepted" && accepted(.warning).status == .accepted)
+        #expect(accepted(.warning, settled: false).badge == "Pending")
     }
 
     @Test("marks that change how a row is read stay on it") func marks() {

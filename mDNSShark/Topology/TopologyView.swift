@@ -279,7 +279,7 @@ struct TopologyView: View {
 
     private func secChip(_ status: SecurityStatus?, _ label: String) -> some View {
         let active: Bool = status == nil ? securityFilters.isEmpty : securityFilters.contains(status!)
-        let color: Color = status?.badgeColor ?? AppColors.Badge.info
+        let color: Color = status?.badgeColor ?? AppColors.Badge.neutral
         return Button {
             if let s = status {
                 if securityFilters.contains(s) { securityFilters.remove(s) }
