@@ -280,24 +280,14 @@ struct TopologyView: View {
     private func secChip(_ status: SecurityStatus?, _ label: String) -> some View {
         let active: Bool = status == nil ? securityFilters.isEmpty : securityFilters.contains(status!)
         let color: Color = status?.badgeColor ?? AppColors.Badge.neutral
-        return Button {
+        return FilterChip(title: label, isOn: active, color: color) {
             if let s = status {
                 if securityFilters.contains(s) { securityFilters.remove(s) }
                 else { securityFilters.insert(s) }
             } else {
                 securityFilters.removeAll()
             }
-        } label: {
-            Text(label)
-                .font(.footnote.weight(.medium))
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(active ? color : Color(.tertiarySystemFill))
-                .foregroundColor(active ? .white : .primary)
-                .clipShape(Capsule())
-                .tapTarget()
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     /// Chips for the types present among the devices or currently filtered on, in declaration order.
@@ -308,24 +298,14 @@ struct TopologyView: View {
 
     private func typeChip(_ type: DeviceType?, _ label: String) -> some View {
         let active: Bool = type == nil ? typeFilters.isEmpty : typeFilters.contains(type!)
-        return Button {
+        return FilterChip(title: label, isOn: active) {
             if let t = type {
                 if typeFilters.contains(t) { typeFilters.remove(t) }
                 else { typeFilters.insert(t) }
             } else {
                 typeFilters.removeAll()
             }
-        } label: {
-            Text(label)
-                .font(.footnote.weight(.medium))
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(active ? AppColors.Badge.info : Color(.tertiarySystemFill))
-                .foregroundColor(active ? .white : .primary)
-                .clipShape(Capsule())
-                .tapTarget()
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     // MARK: - Helpers

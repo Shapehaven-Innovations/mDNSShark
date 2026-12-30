@@ -81,6 +81,13 @@ final class LANInventory: ObservableObject {
         return newest
     }
 
+    /// The live rows that the newest scan found for the first time.
+    var newRowIDs: Set<UUID> {
+        let new = Set((latestEntry?.events ?? []).filter { $0.kind == .firstSeen }.map(\.recordID))
+        guard !new.isEmpty else { return [] }
+        return Set(bindings.filter { if case .record(let id) = $0.value { new.contains(id) } else { false } }.keys)
+    }
+
     /// The last recorded change of one device, with the scan it was found in.
     func lastChange(forRecord id: UUID) -> (event: LANChangeEvent, scannedAt: Date)? {
         for entry in historyEntries.reversed() {

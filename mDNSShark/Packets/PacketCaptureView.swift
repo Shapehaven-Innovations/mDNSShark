@@ -257,30 +257,17 @@ struct PacketCaptureScreen: View {
             HStack(spacing: 8) {
                 ForEach(protocols, id: \.self) { name in
                     let active = selectedProtocol == name
-                    chip(active: active) { Text(name) } action: {
+                    FilterChip(title: name, isOn: active) {
                         selectedProtocol = name
                         if name != "TCP" { decryptedOnly = false }
                     }
-                    .accessibilityAddTraits(active ? .isSelected : [])
                 }
                 // Opens the separate advertisement log; it is not a protocol filter.
-                chip(active: false) { Label("Bluetooth", systemImage: BluetoothSymbol.name) } action: { showingBluetoothLog = true }
+                FilterChip(title: "Bluetooth", symbol: BluetoothSymbol.name) { showingBluetoothLog = true }
             }
             .padding(.horizontal, 16)
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-    }
-
-    private func chip(active: Bool, @ViewBuilder label: () -> some View, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            label()
-                .font(.footnote.weight(active ? .semibold : .regular))
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(active ? AppColors.Badge.info : Color(.tertiarySystemFill), in: Capsule())
-                .foregroundStyle(active ? Color.white : .primary)
-                .tapTarget()
-        }
-        .buttonStyle(.plain)
     }
 
     // MARK: - Requests and responses

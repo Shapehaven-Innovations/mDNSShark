@@ -624,15 +624,7 @@ struct SettingsView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(dnsSuggestions, id: \.label) { s in
-                    Button { field.wrappedValue = s.value; save(s.value) } label: {
-                        Text(s.label)
-                            .font(.footnote)
-                            .padding(.horizontal, 12).padding(.vertical, 6)
-                            .background(Color(.tertiarySystemFill))
-                            .clipShape(Capsule())
-                            .tapTarget()
-                    }
-                    .buttonStyle(.borderless)
+                    FilterChip(title: s.label) { field.wrappedValue = s.value; save(s.value) }
                 }
             }
         }
@@ -651,20 +643,10 @@ struct SettingsView: View {
             FlowLayout(spacing: 4) {
                 ForEach(SharedSettings.allProtocols.sorted(), id: \.self) { proto in
                     let on = activeFilters.contains(proto)
-                    Button {
+                    FilterChip(title: proto, isOn: on) {
                         if on { activeFilters.remove(proto) } else { activeFilters.insert(proto) }
                         SharedSettings.captureFilterProtocols = activeFilters
-                    } label: {
-                        Text(proto)
-                            .font(.subheadline)
-                            .padding(.horizontal, 14).padding(.vertical, 7)
-                            .background(on ? AppColors.Badge.info : Color(.tertiarySystemFill))
-                            .foregroundColor(on ? .white : .primary)
-                            .clipShape(Capsule())
-                            .tapTarget()
                     }
-                    .buttonStyle(.borderless)
-                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
             .padding(.vertical, 4)

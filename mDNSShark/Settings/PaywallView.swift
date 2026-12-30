@@ -30,7 +30,7 @@ struct PaywallView: View {
     @ScaledMetric(relativeTo: .body) private var rowVerticalPadding: CGFloat = 12
     /// How far a badge overhangs its row's top edge; the row gets that much extra
     /// room above it so the badge never crowds the row before.
-    @ScaledMetric(relativeTo: .caption2) private var badgeOverhang: CGFloat = 9
+    @ScaledMetric(relativeTo: .footnote) private var badgeOverhang: CGFloat = 13
 
     init(purchase: PurchaseManager, context: PaywallContext = .tls) {
         self.purchase = purchase
@@ -313,21 +313,17 @@ struct PaywallView: View {
     /// otherwise. A lifetime owner sees no best-value badge at all.
     private func badge(for plan: PurchaseManager.Plan) -> AnyView? {
         if plan == currentPlan {
-            return AnyView(badge("CURRENT PLAN", fill: Color(.label).opacity(0.7), text: Color(.systemBackground)))
+            return AnyView(badge("Current plan", fill: Color(.label).opacity(0.7), text: Color(.systemBackground)))
         }
         if plan == PaywallPricing.defaultPlan, !purchasingDisabled {
-            return AnyView(badge("BEST VALUE", fill: AppColors.Badge.info, text: .white))
+            return AnyView(badge("Best value", fill: AppColors.Badge.info, text: .white))
         }
         return nil
     }
 
     private func badge(_ title: String, fill: Color, text: Color) -> some View {
         Text(title)
-            .font(.caption2.weight(.heavy))
-            .foregroundColor(text)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(fill))
+            .pill(fill, text: text)
             .offset(x: 12, y: -badgeOverhang)
     }
 
