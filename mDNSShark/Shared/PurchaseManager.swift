@@ -59,6 +59,8 @@ final class PurchaseManager: ObservableObject {
     @Published private(set) var activePlan: Plan? = SharedSettings.tlsSubscriptionExpiry == .distantFuture ? .lifetime : nil
     /// The plan the group's status is about, also while a payment fails, when `activePlan` is nil.
     @Published private(set) var subscriptionPlan: Plan?
+    /// The plan the next renewal starts, another one than `subscriptionPlan` after a scheduled change.
+    @Published private(set) var renewalPlan: Plan?
     /// End of a Toolkit subscription. Gates ask `hasToolkit`, which also counts a Pro plan.
     @Published private(set) var toolkitExpiry: Date? = ToolkitPersistence.expiry
     /// What the subscriber pays for the plan they are on; the store's display price is the one for new buyers.
@@ -451,7 +453,7 @@ final class PurchaseManager: ObservableObject {
         // Subscription UI state comes from the subscription group only; a
         // lifetime-only owner stays at .none.
         var ui: SubscriptionUIState = .none
-        var subscribedProductID: String?
+        var subscribedProductID: String?, nextPlan: Plan?
         var ownPrice: SubscriberPrice?, nextPrice: SubscriberPrice?
         if let sub = groupSubscription {
             trialEligible = await sub.isEligibleForIntroOffer
@@ -460,6 +462,7 @@ final class PurchaseManager: ObservableObject {
                case .verified(let tx) = status.transaction {
                 let exp = tx.expirationDate ?? .now
                 subscribedProductID = tx.productID
+                nextPlan = info.willAutoRenew ? info.autoRenewPreference.flatMap(Plan.init(productID:)) : nil
                 nextPrice = info.willAutoRenew ? SubscriberPrice(amount: info.renewalPrice, currencyCode: info.currency?.identifier) : nil
                 // A free trial or offer costs something else than the plan, so its price says nothing here.
                 let paid = tx.offerType == nil ? SubscriberPrice(amount: tx.price, currencyCode: tx.currency?.identifier) : nil
@@ -488,6 +491,7 @@ final class PurchaseManager: ObservableObject {
         let statusPlan = subscribedProductID.flatMap(Plan.init(productID:))
         if subscriptionPlan != statusPlan { subscriptionPlan = statusPlan }
         if currentPlanPrice != ownPrice { currentPlanPrice = ownPrice }
+        if renewalPlan != nextPlan { renewalPlan = nextPlan }
         if renewalPrice != nextPrice { renewalPrice = nextPrice }
 
         // An empty currentEntitlements (cold launch, offline) must not clear paid

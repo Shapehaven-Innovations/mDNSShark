@@ -178,9 +178,12 @@ enum PaywallPricing {
     /// The store's price is the one for new buyers, so it is only used when the user's own is unknown.
     static func currentPlanPrice(own: SubscriberPrice?, displayPrice: String?) -> String? { own?.text ?? displayPrice }
 
-    /// Settings' line for a running subscription.
-    static func renewalStatus(plan: Plan?, renews: Date, price: SubscriberPrice?) -> String {
-        "\(plan.map(fullName) ?? "Subscription") renews \(renews.formatted(date: .abbreviated, time: .omitted))\(price.map { " at \($0.text)" } ?? "")."
+    /// Settings' line for a running subscription. After a scheduled change the price is the next plan's, so both plans are named.
+    static func renewalStatus(plan: Plan?, next: Plan?, renews: Date, price: SubscriberPrice?) -> String {
+        let name = plan.map(fullName) ?? "Subscription", date = renews.formatted(date: .abbreviated, time: .omitted)
+        let cost = price.map { " at \($0.text)" } ?? ""
+        if let next, let plan, next != plan { return "\(name) ends \(date). \(fullName(of: next)) starts then\(cost)." }
+        return "\(name) renews \(date)\(cost)."
     }
 
     /// The line directly above the primary button (guideline 3.1.2: the billed amount
