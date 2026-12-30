@@ -39,7 +39,6 @@ struct PacketCaptureScreen: View {
     @State private var searchText: String
     @StateObject private var search = TrafficSearch()
     @AppStorage("hideOwnScanTraffic") private var hideOwnScan = false
-    private let protocols = PacketCaptureChip.all
 
     init(captureManager: PacketCaptureManager, coordinator: AppCoordinator, chip: String = "All", decryptedOnly: Bool = false,
          searchText: String = "", segment: PacketsSegment = .traffic,
@@ -57,7 +56,9 @@ struct PacketCaptureScreen: View {
         _actions = StateObject(wrappedValue: ExchangeActions(store: captureManager.exchanges) { coordinator.noteSuccess(.share) })
     }
 
-    private var listed: (packets: [PacketModel], hiddenScan: Int) {
+    private typealias Listed = (packets: [PacketModel], hiddenScan: Int)
+
+    private var listed: Listed {
         // Empty at once after a delete, while the last result is still there.
         if captureManager.packets.isEmpty { return ([], 0) }
         if listsInBackground {
@@ -102,20 +103,18 @@ struct PacketCaptureScreen: View {
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                // Fixed above both lists, so Stop stays in reach while packets arrive.
-                Picker("Show", selection: $segment) {
-                    ForEach(PacketsSegment.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16).padding(.top, 8)
-                captureBar
+        // Made once per update, because a filter goes through the whole capture.
+        let listed = segment == .traffic && !showsExchanges ? listed : ([], 0)
+        return NavigationStack {
+            Group {
                 switch segment {
-                case .traffic: traffic
+                case .traffic: traffic(listed)
                 case .requests: requests
                 }
             }
+            // Fixed above both lists, so Stop stays in reach while packets arrive. An inset, so the list still reaches the
+            // navigation bar and pulling it down shows the search field.
+            .safeAreaInset(edge: .top, spacing: 0) { controls(listed) }
             .background(Color(.systemGroupedBackground))
             .titleRow(.packets)
             .onChange(of: searchKey, initial: true) { startSearch() }
@@ -168,29 +167,19 @@ struct PacketCaptureScreen: View {
         }
     }
 
-    private var traffic: some View {
-        VStack(spacing: 0) {
-            chips
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    TabBannerCards(tab: .packets)
-                    if selectedProtocol == "TCP" {
-                        Picker("TCP entries", selection: $decryptedOnly) {
-                            Text("All TCP").tag(false)
-                            Text("Decrypted").tag(true)
-                        }
-                        .pickerStyle(.segmented)
-                        .padding(.horizontal, 16)
-                    }
-                    if !purchase.hasAccess && !purchase.paywallCardDismissed { paywallCard }
-                    if showsExchanges { exchangeList } else { frames }
-                }
-                .padding(.vertical, 8)
+    private func traffic(_ listed: Listed) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                TabBannerCards(tab: .packets)
+                if !purchase.hasAccess && !purchase.paywallCardDismissed { paywallCard }
+                if showsExchanges { exchangeList } else { frames(listed) }
             }
-            // The keyboard covers the tab bar, so it leaves as soon as the results are read.
-            .scrollDismissesKeyboard(.immediately)
+            .padding(.vertical, 8)
         }
-        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search traffic")
+        // The keyboard covers the tab bar, so it leaves as soon as the results are read.
+        .scrollDismissesKeyboard(.immediately)
+        // Pulled down when it is empty; a search that is on stays in sight.
+        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: isSearching ? .always : .automatic), prompt: "Search traffic")
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
     }
@@ -207,6 +196,19 @@ struct PacketCaptureScreen: View {
     }
 
     // MARK: - Fixed controls
+
+    private func controls(_ listed: Listed) -> some View {
+        VStack(spacing: 0) {
+            Picker("Show", selection: $segment) {
+                ForEach(PacketsSegment.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 16).padding(.top, 8)
+            captureBar
+            if segment == .traffic { countLine(listed) }
+        }
+        .background(Color(.systemGroupedBackground))
+    }
 
     private var captureBar: some View {
         HStack(spacing: 8) {
@@ -230,16 +232,8 @@ struct PacketCaptureScreen: View {
             if segment == .requests {
                 Button { openRequest = .new } label: { Image(systemName: "plus.circle.fill").font(.title3).tapTarget() }
                     .accessibilityLabel("New request")
-            } else if !captureManager.packets.isEmpty && !showsExchanges {
-                filterMenu
-            }
-            if segment == .traffic, captureManager.hasCapture, !captureManager.isCapturing {
-                exportButton
-                Button { showDeleteConfirm = true } label: { Image(systemName: "trash").font(.title3).tapTarget() }
-                    .foregroundStyle(captureManager.isTunnelDisconnected ? AppColors.criticalText : .secondary)
-                    .accessibilityLabel("Delete Capture")
-                    // Wait for .disconnected so the extension can't rewrite capture-meta.json after deletion.
-                    .disabled(!captureManager.isTunnelDisconnected)
+            } else if !captureManager.packets.isEmpty || canExport {
+                moreMenu
             }
         }
         // The bar never scrolls, so it is capped to leave room for packets.
@@ -247,40 +241,91 @@ struct PacketCaptureScreen: View {
         .padding(.horizontal, 16).padding(.top, 8)
     }
 
-    private var filterMenu: some View {
+    private var canExport: Bool { captureManager.hasCapture && !captureManager.isCapturing }
+
+    private var moreMenu: some View {
         let canHide = ScanTrafficLedger.shared.hasProbes
         return Menu {
-            Toggle("Hide my scan traffic", isOn: $hideOwnScan).disabled(!canHide)
-            // Short sentences, because a menu cuts text after three lines.
-            if canHide {
-                Text("Hides what this app scanned, for \(Int(ScanTrafficFilter.secondsAfterProbe)) seconds after each probe.")
-                Text("Exports stay complete.")
+            if !captureManager.packets.isEmpty, !showsExchanges {
+                Section {
+                    Toggle("Hide my scan traffic", isOn: $hideOwnScan).disabled(!canHide)
+                    // Short sentences, because a menu cuts text after three lines.
+                    if canHide {
+                        Text("Hides what this app scanned, for \(Int(ScanTrafficFilter.secondsAfterProbe)) seconds after each probe.")
+                        Text("Exports stay complete.")
+                    }
+                    // Always shown, because a scan at launch turns the switch on for an older capture too.
+                    Text("Scans from before this launch still show.")
+                }
             }
-            // Always shown, because a scan at launch turns the switch on for an older capture too.
-            Text("Scans from before this launch still show.")
+            if canExport {
+                Section {
+                    Button("Export PCAP", systemImage: "square.and.arrow.up") { exportPCAP() }
+                    if !exchanges.rows.isEmpty {
+                        Button(purchase.hasAccess ? "Export HAR…" : PlanName.locked("Export HAR", by: PlanName.pro), systemImage: "square.and.arrow.up") {
+                            if !purchase.hasAccess { showPaywall = true } else if let harRows { actions.askHAR(harRows, name: "requests") }
+                        }
+                        .disabled(harRows == nil)
+                    }
+                }
+                Section {
+                    Button("Delete Capture", systemImage: "trash", role: .destructive) { showDeleteConfirm = true }
+                        // Wait for .disconnected so the extension can't rewrite capture-meta.json after deletion.
+                        .disabled(!captureManager.isTunnelDisconnected)
+                }
+            }
         } label: {
-            Image(systemName: hidesScan ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle").font(.title3).tapTarget()
+            Image(systemName: "ellipsis.circle").font(.title3).tapTarget()
         }
-        .accessibilityLabel("Filters")
+        .accessibilityLabel("More")
         .accessibilityValue(hidesScan ? "Hiding my scan traffic" : "")
     }
 
-    private var chips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(protocols, id: \.self) { name in
-                    let active = selectedProtocol == name
-                    FilterChip(title: name, isOn: active) {
-                        selectedProtocol = name
-                        if name != "TCP" { decryptedOnly = false }
-                    }
+    /// "3,279 packets" and the protocol menu.
+    private func countLine(_ listed: Listed) -> some View {
+        HStack(spacing: 8) {
+            Text(verbatim: countText(listed)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            Menu {
+                Picker("Protocol", selection: protocolChoice) {
+                    ForEach(PacketCaptureChip.menu, id: \.self) { Text(PacketCaptureChip.title($0)).tag($0) }
                 }
                 // Opens the separate advertisement log; it is not a protocol filter.
-                FilterChip(title: "Bluetooth", symbol: BluetoothSymbol.name) { showingBluetoothLog = true }
+                Section { Button("Bluetooth log") { showingBluetoothLog = true } }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(PacketCaptureChip.title(protocolChoice.wrappedValue))
+                    Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold))
+                }
+                .fixedSize()
+                .tapTarget()
             }
-            .padding(.horizontal, 16)
+            .accessibilityLabel("Protocol")
+            .accessibilityValue(PacketCaptureChip.title(protocolChoice.wrappedValue))
         }
+        .font(.body)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .padding(.horizontal, 20)
+    }
+
+    private var protocolChoice: Binding<String> {
+        Binding {
+            decryptedOnly ? PacketCaptureChip.decrypted : selectedProtocol
+        } set: { name in
+            decryptedOnly = name == PacketCaptureChip.decrypted
+            selectedProtocol = decryptedOnly ? "TCP" : name
+        }
+    }
+
+    /// Empty while there is nothing to count or the first result is not ready.
+    private func countText(_ listed: Listed) -> String {
+        if showsExchanges {
+            return shownExchanges.map { PacketSearch.exchangeCaption(shown: $0.count, of: exchanges.rows.count, isSearching: isSearching) } ?? ""
+        }
+        if captureManager.packets.isEmpty || (listsInBackground && search.shown(for: searchScope) == nil) { return "" }
+        // The empty screen below says it.
+        if listed.packets.isEmpty, listed.hiddenScan == 0, !isSearching { return "" }
+        return PacketListHeader.text(shown: listed.packets.count, decrypted: listed.packets.count(where: \.isDecryptedRequest),
+                                     total: captureManager.packets.count, hiddenScan: listed.hiddenScan, isSearching: isSearching)
     }
 
     // MARK: - Requests and responses
@@ -295,7 +340,6 @@ struct PacketCaptureScreen: View {
 
     private func exchangeList(_ shown: [ExchangeStore.Row]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            caption(PacketSearch.exchangeCaption(shown: shown.count, of: exchanges.rows.count, isSearching: isSearching))
             if shown.isEmpty {
                 ContentUnavailableView("No entries match.", systemImage: "waveform")
             } else {
@@ -313,40 +357,18 @@ struct PacketCaptureScreen: View {
         }
     }
 
-    private func caption(_ text: String) -> some View {
-        Text(verbatim: text).font(.body).foregroundStyle(.secondary).padding(.horizontal, 32)
-    }
-
-    @ViewBuilder private var exportButton: some View {
-        let label = Image(systemName: "square.and.arrow.up").font(.title3).tapTarget()
-        if exchanges.rows.isEmpty {
-            Button { exportPCAP() } label: { label }.accessibilityLabel("Export")
-        } else {
-            Menu {
-                Button("Export PCAP") { exportPCAP() }
-                Button(purchase.hasAccess ? "Export HAR…" : PlanName.locked("Export HAR", by: PlanName.pro)) {
-                    if !purchase.hasAccess { showPaywall = true } else if let harRows { actions.askHAR(harRows, name: "requests") }
-                }
-                .disabled(harRows == nil)
-            } label: { label }
-            .accessibilityLabel("Export")
-        }
-    }
-
     /// What the search found, else everything; nil while the search for the current text still runs.
     private var harRows: [ExchangeStore.Row]? { showsExchanges && isSearching ? search.exact(for: searchScope)?.rows : exchanges.rows }
 
     // MARK: - Packets
 
-    @ViewBuilder private var frames: some View {
-        // Made once per update, because a chip goes through the whole capture.
-        let listed = listed
+    @ViewBuilder private func frames(_ listed: Listed) -> some View {
         if captureManager.isRestoring, captureManager.packets.isEmpty {
             ProgressView("Loading the last capture…").frame(maxWidth: .infinity).padding(.top, 40)
         } else if listsInBackground, !captureManager.packets.isEmpty, search.shown(for: searchScope) == nil {
             searchProgress
         } else if !listed.packets.isEmpty {
-            packetList(listed.packets, hiddenScan: listed.hiddenScan)
+            packetList(listed.packets)
         } else if listed.hiddenScan > 0 {
             onlyScanTraffic(listed.hiddenScan)
         } else if isSearching {
@@ -373,26 +395,21 @@ struct PacketCaptureScreen: View {
         searchText = search
     }
 
-    private func packetList(_ shown: [PacketModel], hiddenScan: Int) -> some View {
+    private func packetList(_ shown: [PacketModel]) -> some View {
         let devices = packetDevices.devices
-        return VStack(alignment: .leading, spacing: 8) {
-            caption(PacketListHeader.text(isCapturing: captureManager.isCapturing, shown: shown.count,
-                                          decrypted: shown.count(where: \.isDecryptedRequest), total: captureManager.packets.count,
-                                          hiddenScan: hiddenScan, isSearching: isSearching))
-            // Lazy, because a capture can hold thousands of packets.
-            LazyVStack(spacing: 0) {
-                ForEach(shown) { packet in
-                    NavigationLink(destination: PacketDetailView(packet: packet, list: shown, names: captureManager.names, devices: devices,
-                                                                 openDevice: coordinator.showDevice, showConnection: showConnection)) {
-                        PacketRowView(packet: packet, name: devices.device(of: packet)?.name ?? captureManager.names.name(of: packet))
-                    }
-                        .buttonStyle(.plain)
-                    Divider().padding(.leading, 16)
+        // Lazy, because a capture can hold thousands of packets.
+        return LazyVStack(spacing: 0) {
+            ForEach(shown) { packet in
+                NavigationLink(destination: PacketDetailView(packet: packet, list: shown, names: captureManager.names, devices: devices,
+                                                             openDevice: coordinator.showDevice, showConnection: showConnection)) {
+                    PacketRowView(packet: packet, name: devices.device(of: packet)?.name ?? captureManager.names.name(of: packet))
                 }
+                .buttonStyle(.plain)
+                Divider().padding(.leading, 16)
             }
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
-            .padding(.horizontal, 16)
         }
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, 16)
     }
 
     private var emptyState: some View {
@@ -495,15 +512,19 @@ struct PacketCaptureScreen: View {
     }
 }
 
-/// Quick-filter chips on the Packet Capture tab, in display order.
+/// The protocol menu of the Packets tab, in display order.
 enum PacketCaptureChip {
     static let all = ["All", "TCP", "UDP", "DNS", "mDNS", "Other"]
+    /// The menu entry that shows only the decrypted requests among the TCP entries.
+    static let decrypted = "Decrypted"
+    static let menu = ["All", "TCP", decrypted, "UDP", "DNS", "mDNS", "Other"]
+    static func title(_ name: String) -> String { name == "All" ? "All protocols" : name }
     static let tcpProtocols: Set<String> = ["TCP", "HTTP", "HTTPS"]
     static let knownProtocols: Set<String> = ["TCP", "UDP", "DNS", "mDNS", "HTTPS", "HTTP", "ICMP"]
 }
 
 extension Array where Element == PacketModel {
-    /// Applies a chip from `PacketCaptureChip.all`; `decryptedOnly` then narrows the result to decrypted HTTPS requests, which only the TCP chip offers.
+    /// Applies a chip from `PacketCaptureChip.all`; `decryptedOnly` then narrows the result to decrypted HTTPS requests, which the menu offers as an entry of its own.
     func filtered(byChip chip: String, decryptedOnly: Bool = false) -> [PacketModel] {
         let byChip: [PacketModel]
         switch chip {

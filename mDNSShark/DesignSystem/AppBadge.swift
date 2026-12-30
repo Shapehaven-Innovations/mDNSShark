@@ -29,18 +29,15 @@ struct AppBadge: View {
 /// A pill that filters or picks a value; the tap area is taller than the pill.
 struct FilterChip: View {
     let title: String
-    var symbol: String?
     var isOn = false
     var color = AppColors.Badge.info
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Group {
-                if let symbol { Label(title, systemImage: symbol) } else { Text(title) }
-            }
-            .pill(isOn ? color : Color(.tertiarySystemFill), text: isOn ? .white : .primary)
-            .tapTarget()
+            Text(title)
+                .pill(isOn ? color : Color(.tertiarySystemFill), text: isOn ? .white : .primary)
+                .tapTarget()
         }
         // Works for several chips in one List row too.
         .buttonStyle(.borderless)
