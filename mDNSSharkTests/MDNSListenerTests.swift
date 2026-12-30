@@ -421,6 +421,15 @@ struct MDNSListenerTests {
         #expect(route?.networkAddress == [192, 168, 8, 0])
     }
 
+    @Test func onlyGatewaysInsideTheSubnetGetARouterRoute() throws {
+        let lan = try #require(LANRouteSelection.route(from: hotspotPhone))
+        #expect(LANRouteSelection.routers(among: ["192.168.8.1"], in: lan) == ["192.168.8.1"])
+        // Another network's gateway, this device, the network address, IPv6 and a repeat are left out.
+        #expect(LANRouteSelection.routers(among: ["10.0.0.1", "192.168.8.123", "192.168.8.0", "fe80::1", "192.168.8.254", "192.168.8.254"], in: lan)
+            == ["192.168.8.254"])
+        #expect(LANRouteSelection.routers(among: [], in: lan).isEmpty)
+    }
+
     @Test func lanRouteSkipsLinkLocalAndAddresslessInterfaces() {
         // Field case: Wi-Fi wins; the USB link's 169.254 address is never a LAN route even when Wi-Fi has no IPv4.
         #expect(LANRouteSelection.route(from: cabledPhone)?.interfaceName == "en0")

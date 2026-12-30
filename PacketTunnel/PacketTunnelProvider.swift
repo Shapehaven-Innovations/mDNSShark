@@ -1,5 +1,6 @@
 // PacketTunnelProvider.swift (compiled into PacketTunnel target)
 import NetworkExtension
+import Network
 import Foundation
 import HTTPExchange
 import Darwin
@@ -80,11 +81,45 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
 
     override func startTunnel(options: [String: NSObject]?,
                               completionHandler: @escaping (Error?) -> Void) {
+        lifecycleQueue.async {
+            guard SharedSettings.includeAllNetworksInCapture else { self.applySettings(gateways: [], completionHandler: completionHandler); return }
+            self.lanRouteStatus = "not added (stopped while reading the router address)"
+            self.readGateways { self.applySettings(gateways: $0, completionHandler: completionHandler) }
+        }
+    }
+
+    /// The IPv4 default gateways iOS reports once one lies in the LAN subnet, empty after one second without any (lifecycleQueue only).
+    private func readGateways(_ done: @escaping ([String]) -> Void) {
+        guard let lan = LANRouteSelection.route(from: BSDMDNSListener.interfaceDescriptors()) else { done([]); return }
+        let monitor = NWPathMonitor()
+        var isDone = false
+        let finish: ([String]) -> Void = { gateways in
+            guard !isDone else { return }
+            isDone = true
+            monitor.pathUpdateHandler = nil
+            monitor.cancel()
+            done(gateways)
+        }
+        monitor.pathUpdateHandler = { path in
+            let gateways: [String] = path.gateways.compactMap { endpoint in
+                guard case .hostPort(.ipv4(let address), _) = endpoint else { return nil }
+                return LANIPv4Route.dotted([UInt8](address.rawValue))
+            }
+            // A path without the router, as during a Wi-Fi change, may be followed by a better one.
+            if !LANRouteSelection.routers(among: gateways, in: lan).isEmpty { finish(gateways) }
+        }
+        monitor.start(queue: lifecycleQueue)
+        lifecycleQueue.asyncAfter(deadline: .now() + 1) { finish([]) }
+    }
+
+    /// Runs on lifecycleQueue.
+    private func applySettings(gateways: [String], completionHandler: @escaping (Error?) -> Void) {
+        guard !stopped else { completionHandler(Self.cancelledError); return }
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
         // 100.64.0.0/10 (RFC 6598 CGNAT range) rarely collides with a real LAN (some guest Wi-Fi uses it), unlike the old 192.168.100.1/24 that matched a tester's Wi-Fi.
         let ipv4 = NEIPv4Settings(addresses: ["100.64.0.1"], subnetMasks: ["255.255.255.0"])
         var includedRoutes = [NEIPv4Route.default()]
-        // Opt-in LAN capture adds the LAN subnet route (recorded in lanRouteStatus), though iOS keeps router traffic on the LAN interface so it is never captured.
+        // Opt-in LAN capture adds the LAN subnet route and one for the router's own address, because the subnet route alone never catches router traffic.
         // The subnet comes from the listener's interface ranking (LANRouteSelection), never from a BSD name such as en0.
         lanSubnet = LANRouteSelection.route(from: BSDMDNSListener.interfaceDescriptors())
         if SharedSettings.includeAllNetworksInCapture {
@@ -92,6 +127,9 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
                 lanInterfaceIPv4 = lan.addressText
                 lanRouteStatus = "added \(lan.networkText)/\(lan.netmaskText) via \(lan.interfaceName)"
                 includedRoutes.append(NEIPv4Route(destinationAddress: lan.networkText, subnetMask: lan.netmaskText))
+                let routers = LANRouteSelection.routers(among: gateways, in: lan)
+                includedRoutes += routers.map { NEIPv4Route(destinationAddress: $0, subnetMask: "255.255.255.255") }
+                lanRouteStatus += routers.isEmpty ? ", no router address reported" : ", router " + routers.joined(separator: ", ")
                 lanRoute = lan
             } else {
                 lanRouteStatus = "not added (no running interface with a routable IPv4 address and netmask)"

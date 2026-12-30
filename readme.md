@@ -92,10 +92,10 @@ Two Settings toggles combine: **Include LAN traffic** and **Enable TLS Inspectio
 | ---- | ---------------- | ----------- | ---------- |
 | LAN off, TLS off | This phone's internet traffic, encrypted | Decrypted HTTPS, LAN traffic | Seeing who the phone talks to (DNS names, IP addresses, ports; SNI is visible when the pcap is opened in Wireshark) |
 | LAN off, TLS on | Same, plus decrypted HTTPS requests and responses. UDP/QUIC on 443 is dropped so apps fall back to TCP | LAN traffic | Reading what apps send over HTTPS |
-| LAN on, TLS off | Adds this phone's traffic to other devices on the Wi-Fi subnet (scan probes appear) | Decrypted HTTPS | Seeing what a LAN scan sends |
+| LAN on, TLS off | Adds this phone's IPv4 traffic to other devices on the Wi-Fi subnet, router included (scan probes appear) | Decrypted HTTPS | Seeing what a LAN scan sends |
 | LAN on, TLS on | Everything above, plus decrypted HTTPS to a LAN host by IP on port 443, with no certificate warning (tested with one self-signed host) | Nothing extra | Inspecting a device's web interface |
 
-In every mode, the router's own traffic and other devices' traffic are never seen.
+Apart from the multicast announcements every device on the Wi-Fi receives, only this phone's own traffic is seen, never what other devices send through the router.
 
 ### Pricing
 
