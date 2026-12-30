@@ -139,10 +139,7 @@ struct TabBanners: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 0) {
                 InfoButton(label: "Technical reason", text: reason, isLiteral: true)
-                Button {
-                    SharedSettings.tlsInterceptorLastError = ""
-                    coordinator.tlsError = ""
-                } label: {
+                Button { coordinator.clearTLSError() } label: {
                     Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).tapTarget()
                 }
                 .buttonStyle(.borderless)

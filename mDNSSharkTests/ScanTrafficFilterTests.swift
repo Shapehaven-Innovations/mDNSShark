@@ -109,6 +109,8 @@ struct ScanTrafficFilterTests {
         #expect(text() == "Capture stopped · 128 packets" && text(shown: 1, capturing: true) == "Capturing · 1 packet")
         #expect(text(shown: 1_333, hidden: 2_302) == "Capture stopped · \(1_333.formatted()) packets · \(2_302.formatted()) hidden (my scan)")
         #expect(text(hidden: 72) == "Capture stopped · 128 packets · 72 hidden (my scan)")
+        #expect(PacketListHeader.text(isCapturing: false, shown: 2_990, decrypted: 41, total: 2_990, hiddenScan: 0, isSearching: false)
+                == "Capture stopped · \(2_949.formatted()) packets · 41 decrypted requests")
         #expect(text(shown: 3, hidden: 72, searching: true) == "3 of 200 entries match · 72 hidden (my scan)")
     }
 }

@@ -302,9 +302,9 @@ final class SecurityViewModel: ObservableObject {
         return SecurityStatus.of(findings: own, coverage: device.probeCoverage)
     }
 
-    /// Devices whose probes ran and that carry no finding of vulnerable severity.
+    /// Devices whose probes ran and that carry no finding of vulnerable severity, accepted or not.
     func secureDeviceCount(among devices: [DiscoveredDevice]) -> Int {
-        devices.filter { $0.probeCoverage == .probed && !vulnerableDeviceIDs.contains($0.id) }.count
+        devices.filter { status(of: $0) == .secure }.count
     }
 
     /// Worst first, and maker advisories last.

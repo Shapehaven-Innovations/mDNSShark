@@ -31,17 +31,20 @@ public struct StatusCounts: Codable, Equatable, Sendable {
     public var pending: Int
     /// Devices that got no probes (another network, or refused).
     public var notChecked: Int
+    /// Devices whose only warnings or critical findings were accepted in the app.
+    public var accepted: Int
 
-    public init(total: Int, secure: Int, warning: Int, critical: Int, pending: Int, notChecked: Int = 0) {
+    public init(total: Int, secure: Int, warning: Int, critical: Int, pending: Int, notChecked: Int = 0, accepted: Int = 0) {
         self.total = total
         self.secure = secure
         self.warning = warning
         self.critical = critical
         self.pending = pending
         self.notChecked = notChecked
+        self.accepted = accepted
     }
 
-    /// `notChecked` is missing from files saved before it existed.
+    /// `notChecked` and `accepted` are missing from files saved before they existed.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         total = try c.decode(Int.self, forKey: .total)
@@ -50,6 +53,7 @@ public struct StatusCounts: Codable, Equatable, Sendable {
         critical = try c.decode(Int.self, forKey: .critical)
         pending = try c.decode(Int.self, forKey: .pending)
         notChecked = try c.decodeIfPresent(Int.self, forKey: .notChecked) ?? 0
+        accepted = try c.decodeIfPresent(Int.self, forKey: .accepted) ?? 0
     }
 
     public static let zero = StatusCounts(total: 0, secure: 0, warning: 0, critical: 0, pending: 0)

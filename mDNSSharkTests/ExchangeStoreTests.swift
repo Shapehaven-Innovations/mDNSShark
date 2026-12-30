@@ -178,6 +178,8 @@ struct ExchangeViewerTests {
     }
 
     @Test func rowTexts() {
+        let evening = Calendar.current.date(bySettingHour: 18, minute: 12, second: 24, of: Date())!
+        #expect(SiteRowModel.time(evening) == "18:12:24")
         let model = ExchangeRowModel(record: Fixture.record(request: Fixture.request("POST", "/v1/login"),
                                                             response: Fixture.response(body: nil, length: 88_000), verified: false))
         #expect(model.address == "api.example.com/v1/login")

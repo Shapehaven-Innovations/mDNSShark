@@ -38,11 +38,12 @@ struct SiteRowModel: Equatable {
 
     static func count(_ connections: Int) -> String { "\(connections) connection\(connections == 1 ? "" : "s")" }
     /// 24 hours, like the packet list.
-    static func time(_ date: Date) -> String {
+    static func time(_ date: Date) -> String { timeFormatter.string(from: date) }
+    private static let timeFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "HH:mm:ss"
-        return formatter.string(from: date)
-    }
+        return formatter
+    }()
     static func size(_ bytes: Int64) -> String { bytes.formatted(.byteCount(style: .file, spellsOutZero: false)) }
 }

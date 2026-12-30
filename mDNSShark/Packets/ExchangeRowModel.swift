@@ -22,7 +22,7 @@ struct ExchangeRowModel: Equatable, Sendable {
         address = url.hasPrefix("https://") ? String(url.dropFirst(8)) : url
         (status, tone) = Self.status(of: record)
         size = record.response.map { BodyPresentation.size($0.bodyLength) }
-        time = record.startedAt.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
+        time = SiteRowModel.time(record.startedAt)
         // A failed connection was never verified either; its status already says so.
         isUnverified = !record.upstreamVerified && record.request != nil
     }

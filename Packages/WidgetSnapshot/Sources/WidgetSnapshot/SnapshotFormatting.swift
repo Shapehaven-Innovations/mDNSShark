@@ -39,10 +39,12 @@ public enum SnapshotFormatting {
         case .notChecked: body = WidgetCopy.notChecked
         case .issues(let n): body = "\(issuePhrase(n)): \(counts.critical) critical, \(counts.warning) warning"
         case .checking(let p): body = "0 issues, \(p) still being checked"
+        case .accepted: body = "0 issues"
         case .allClear: body = WidgetCopy.allClear
         }
         if counts.total > 0 {
             body += ". \(counts.secure) secure"
+            if counts.accepted > 0 { body += ", \(counts.accepted) accepted" }
             if counts.pending > 0 { body += ", \(counts.pending) pending" }
             if counts.notChecked > 0 { body += ", \(counts.notChecked) not checked" }
         }
@@ -98,9 +100,10 @@ public enum SnapshotFormatting {
         return result
     }
 
-    /// Secure, warning and critical always, pending and not checked only when above zero.
+    /// Secure, warning and critical always, the others only when above zero.
     public static func statusPhrases(_ counts: StatusCounts) -> [String] {
         var parts = ["\(counts.secure) secure", "\(counts.warning) warning", "\(counts.critical) critical"]
+        if counts.accepted > 0 { parts.append("\(counts.accepted) accepted") }
         if counts.pending > 0 { parts.append("\(counts.pending) pending") }
         if counts.notChecked > 0 { parts.append("\(counts.notChecked) not checked") }
         return parts

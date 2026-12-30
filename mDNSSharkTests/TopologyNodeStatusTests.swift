@@ -116,6 +116,23 @@ struct TopologyNodeStatusTests {
         #expect(SecurityStatus.of(findings: [f(.warning), f(.critical)], coverage: .probed) == .critical)
     }
 
+    @Test("a device whose warnings were all accepted is accepted, not secure")
+    func acceptedStatus() {
+        func f(_ severity: Severity, accepted: Bool, source: FindingSource = .portRule) -> SecurityFinding {
+            var finding = SecurityFinding(deviceID: UUID(), deviceName: "d", deviceIcon: "tv", severity: severity, title: "t", description: "d",
+                                          recommendation: "r", source: source)
+            finding.acceptedAt = accepted ? Date() : nil
+            return finding
+        }
+        #expect(SecurityStatus.of(findings: [f(.warning, accepted: true)], coverage: .probed) == .accepted)
+        #expect(SecurityStatus.of(findings: [f(.critical, accepted: true), f(.informational, accepted: false)], coverage: .probed) == .accepted)
+        #expect(SecurityStatus.of(findings: [f(.critical, accepted: true), f(.warning, accepted: false)], coverage: .probed) == .warning)
+        #expect(SecurityStatus.of(findings: [f(.informational, accepted: true)], coverage: .probed) == .secure)
+        #expect(SecurityStatus.of(findings: [f(.warning, accepted: true)], coverage: .pending) == .pending)
+        #expect(!TopologyView.visibleStatuses(present: [.secure], active: []).contains(.accepted))
+        #expect(TopologyView.visibleStatuses(present: [.accepted], active: []).contains(.accepted))
+    }
+
     @Test("a device that got no probes is never secure, and a finding still shows")
     func notChecked() {
         let id = UUID()

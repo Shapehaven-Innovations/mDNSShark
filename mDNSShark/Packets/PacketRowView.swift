@@ -12,7 +12,7 @@ struct PacketRowView: View {
                 AppBadge(text: packet.protocolName, color: AppColors.PacketProtocol.color(for: packet.protocolName))
                 if packet.isDecryptedRequest {
                     tag("decrypted", AppColors.secureText)
-                } else if packet.isReconstructed {
+                } else if packet.isReconstructed || packet.hasRelayHeaders {
                     tag("reconstructed", AppColors.warningText)
                 }
             }

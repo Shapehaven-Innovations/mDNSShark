@@ -62,6 +62,9 @@ struct PacketModel: Identifiable, Codable {
     /// True for a DNS reply the tunnel wrote itself (LocalDNSAnswer); no other reconstructed tunnel packet is UDP.
     var isLocalDNSAnswer: Bool { isReconstructed && captureSource == .tunnel && protocolName == "DNS" }
 
+    /// True for a UDP or DNS reply the relay passed on: the payload is the server's, the IP and UDP headers are the relay's.
+    var hasRelayHeaders: Bool { direction == .inbound && captureSource == .tunnel && !isReconstructed && !isDecryptedRequest }
+
     /// "D-12" for a decrypted request, otherwise "#640" matching the pcap frame number.
     var frameLabel: String {
         if let seq = decryptedSequence { return "D-\(seq)" }

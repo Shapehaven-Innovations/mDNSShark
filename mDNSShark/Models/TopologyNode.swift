@@ -5,8 +5,9 @@ import CoreGraphics
 /// The one device status every screen uses (header, Topology, Devices, legend). `pending` is a device whose probes have not settled yet,
 /// `notChecked` one that got none because it has no private address.
 /// Secure means no warning or critical finding about the device itself; informational and vendor-advisory findings never change it.
+/// `accepted` is a device whose only warnings or critical findings were accepted: they are still there, so it is not secure.
 enum SecurityStatus: Hashable, CaseIterable {
-    case pending, notChecked, secure, warning, critical
+    case pending, notChecked, secure, accepted, warning, critical
 
     /// Findings alone never colour a device whose probes are still running.
     static func of(findings: [SecurityFinding], coverage: ProbeCoverage) -> SecurityStatus {
@@ -14,7 +15,9 @@ enum SecurityStatus: Hashable, CaseIterable {
         switch findings.worstDeviceSeverity {
         case .critical: return .critical
         case .warning:  return .warning
-        default:        return coverage == .probed ? .secure : .notChecked
+        default:
+            if findings.contains(where: { $0.acceptedAt != nil && $0.severity >= .warning && $0.source != .vendorAdvisory }) { return .accepted }
+            return coverage == .probed ? .secure : .notChecked
         }
     }
 
@@ -26,6 +29,7 @@ enum SecurityStatus: Hashable, CaseIterable {
         case .pending:       return "pending"
         case .notChecked:    return "not checked"
         case .secure:        return "secure"
+        case .accepted:      return "accepted"
         case .warning:       return "warning"
         case .critical:      return "critical"
         }
