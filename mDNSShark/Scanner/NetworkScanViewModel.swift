@@ -844,6 +844,7 @@ final class NetworkScanViewModel: ObservableObject {
                     let merged = DeviceFingerprint.merge(existing: baseline, incoming: stored)
                     newDevice.macAddress = merged.mac
                     newDevice.manufacturer = merged.manufacturer
+                    newDevice.chipMaker = merged.chipMaker
                     newDevice.inferredOS = merged.inferredOS
                     newDevice.openPorts = merged.openPorts
                     newDevice.httpRedirectByPort = merged.httpRedirectByPort

@@ -66,6 +66,8 @@ public struct DeviceEnrichment {
 public struct EnrichedFields {
     public var mac: String?
     public var manufacturer: String?
+    /// The maker of the network chip, once the device's own description named another manufacturer.
+    public var chipMaker: String?
     public var inferredOS: String?
     public var openPorts: [Int]
     public var httpRedirectByPort: [Int: String]
@@ -98,6 +100,13 @@ public func merge(existing: EnrichedFields, incoming: [DeviceEnrichment]) -> Enr
     if result.mac == nil { result.mac = byStrength.first(where: { $0.mac != nil })?.mac }
     if result.manufacturer == nil { result.manufacturer = byStrength.first(where: { $0.manufacturer != nil })?.manufacturer }
     if result.inferredOS == nil { result.inferredOS = byStrength.first(where: { $0.inferredOS != nil })?.inferredOS }
+
+    // A chip maker's MAC gives way to the manufacturer the device names itself.
+    if let chip = result.manufacturer, MakerTypeHint.isChipMaker(chip),
+       let named = incoming.first(where: { $0.source == .ssdpDescription && $0.manufacturer != nil })?.manufacturer, !MakerTypeHint.isChipMaker(named) {
+        result.chipMaker = chip
+        result.manufacturer = named
+    }
 
     // Deliberately NOT applying `inferredOSFamily`'s manufacturer-based
     // fallback here. `merge()` is called incrementally (each call's

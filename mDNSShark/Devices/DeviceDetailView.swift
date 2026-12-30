@@ -224,6 +224,7 @@ struct DeviceDetailView: View {
                             Text(note).font(.body).foregroundColor(.secondary)
                         }
                         DetailRow(label: "Manufacturer", value: device.manufacturer ?? (device.hasLocallyAdministeredMAC ? "Unknown (private MAC)" : "Unknown"))
+                        if let chip = device.chipMaker { DetailRow(label: "Network chip", value: chip) }
                         if let type = device.typeText { DetailRow(label: "Type", value: type) }
                         if device.isApplianceMaker { Text("Appliance maker (vendor name is on the appliance list)").font(.body).foregroundColor(.secondary) }
                         DetailRow(label: "Inferred OS", value: device.displayInferredOS ?? "Unknown")
