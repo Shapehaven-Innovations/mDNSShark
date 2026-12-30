@@ -333,7 +333,9 @@ class PortScanner {
                 }
             }
 
+            let probe = ScanTrafficLedger.shared.record(ip: ip, port: port)
             connection.stateUpdateHandler = { state in
+                ScanTrafficLedger.shared.setLocalPort(connection.localPort, of: probe)
                 switch state {
                 case .ready:
                     // Do NOT consume `flag` here. For the receive-only ports
@@ -423,7 +425,6 @@ class PortScanner {
                 default: break
                 }
             }
-            ScanTrafficLedger.shared.record(ip: ip, port: port)
             connection.start(queue: queue)
             queue.asyncAfter(deadline: .now() + timeout) {
                 if flag.setCompleted() {

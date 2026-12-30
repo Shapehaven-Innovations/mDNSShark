@@ -146,7 +146,9 @@ class LocalDeviceScanner {
             }
         }
         
+        let probe = ScanTrafficLedger.shared.record(ip: ip, port: Int(port.rawValue))
         connection.stateUpdateHandler = { [weak self] state in
+            ScanTrafficLedger.shared.setLocalPort(connection.localPort, of: probe)
             guard let self = self else { return }
             self.logger.info("NWConnection for \(ip) state: \(String(describing: state))")
             switch state {
@@ -169,7 +171,6 @@ class LocalDeviceScanner {
             }
         }
         
-        ScanTrafficLedger.shared.record(ip: ip, port: Int(port.rawValue))
         connection.start(queue: DispatchQueue.global())
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
             connection.cancel()
