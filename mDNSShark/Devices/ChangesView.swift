@@ -28,9 +28,9 @@ struct ChangeHistoryAccess: Equatable {
     let lockedCount: Int
 
     /// `entries` is oldest first, as stored.
-    init(entries: [LANScanEntry], hasProTools: Bool) {
+    init(entries: [LANScanEntry], hasToolkit: Bool) {
         let changed = entries.reversed().filter { !$0.events.isEmpty }
-        shown = hasProTools ? changed : changed.filter { $0.startedAt == entries.last?.startedAt }
+        shown = hasToolkit ? changed : changed.filter { $0.startedAt == entries.last?.startedAt }
         lockedCount = changed.count - shown.count
     }
 }
@@ -42,7 +42,7 @@ struct ChangesView: View {
     @State private var showPaywall = false
 
     var body: some View {
-        let access = ChangeHistoryAccess(entries: lanInventory.historyEntries, hasProTools: purchase.hasProTools)
+        let access = ChangeHistoryAccess(entries: lanInventory.historyEntries, hasToolkit: purchase.hasToolkit)
         let entries = access.shown
         let newest = lanInventory.latestEntry ?? lanInventory.historyEntries.last
         List {
@@ -91,7 +91,7 @@ struct ChangesView: View {
             if access.lockedCount > 0 { lockedRow(access.lockedCount) }
         }
         .onLinkArrival { showPaywall = false }
-        .sheet(isPresented: $showPaywall) { PaywallView(purchase: purchase, context: .proTools) }
+        .sheet(isPresented: $showPaywall) { PaywallView(purchase: purchase, context: .toolkit) }
         .listStyle(.insetGrouped)
         .detailScreen("Change history")
     }
@@ -102,7 +102,7 @@ struct ChangesView: View {
                 AdaptiveRow(spacing: 12) {
                     Image(systemName: "lock.fill").foregroundStyle(.secondary).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Earlier scans are part of Pro Tools").foregroundStyle(.primary)
+                        Text("Earlier scans are part of \(PlanName.toolkit)").foregroundStyle(.primary)
                         Text(count == 1 ? "1 earlier scan with changes" : "\(count) earlier scans with changes").font(.body).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

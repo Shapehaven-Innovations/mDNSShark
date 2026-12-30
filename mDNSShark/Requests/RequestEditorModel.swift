@@ -228,11 +228,11 @@ final class RequestEditorModel: ObservableObject {
         store(current, id: original.id, name: original.name)
     }
 
-    func canSaveMore(hasProTools: Bool) -> Bool { store.canSaveMore(hasProTools: hasProTools) }
+    func canSaveMore(hasToolkit: Bool) -> Bool { store.canSaveMore(hasToolkit: hasToolkit) }
 
     /// False when the free limit is reached.
-    func saveNew(name: String, hasProTools: Bool) -> Bool {
-        guard store.canSaveMore(hasProTools: hasProTools) else { return false }
+    func saveNew(name: String, hasToolkit: Bool) -> Bool {
+        guard store.canSaveMore(hasToolkit: hasToolkit) else { return false }
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         store(current, id: UUID(), name: name.isEmpty || name == suggestedName ? nil : name)
         return true

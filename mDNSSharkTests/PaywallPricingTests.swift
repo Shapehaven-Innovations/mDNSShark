@@ -301,28 +301,46 @@ struct PaywallPricingTests {
         }
     }
 
-    // MARK: Pro Tools
+    // MARK: Toolkit
 
-    @Test func lifetimeOwnerSeesIncludedNotBuy() {
-        #expect(PaywallPricing.proToolsCardState(owned: false, hasTLS: true, price: "$1.00") == .included)
-        #expect(PaywallPricing.proToolsCardState(owned: true, hasTLS: true, price: "$1.00") == .purchased)
-        #expect(PaywallPricing.proToolsCardState(owned: true, hasTLS: false, price: nil) == .purchased)
-        #expect(PaywallPricing.proToolsCardState(owned: false, hasTLS: false, price: "$1.00") == .buy(price: "$1.00"))
-        #expect(PaywallPricing.proToolsButtonTitle(.buy(price: "$1.00")) == "Buy Pro Tools for $1.00")
-        #expect(!PaywallPricing.proToolsButtonTitle(.included).contains("Buy"))
-    }
-
-    @Test func proToolsCardUnavailableWithoutPrice() {
-        #expect(PaywallPricing.proToolsCardState(owned: false, hasTLS: false, price: nil) == .unavailable)
-    }
-
-    @Test func proToolsContextFallsBackToTLSWithoutProduct() {
-        #expect(PaywallPricing.shownContext(.proTools, card: .unavailable, loadFinished: true) == .tls)
-        #expect(PaywallPricing.shownContext(.proTools, card: .unavailable, loadFinished: false) == .proTools)
-        for card in [ProToolsCardState.buy(price: "$1.00"), .included, .purchased] {
-            #expect(PaywallPricing.shownContext(.proTools, card: card, loadFinished: true) == .proTools)
+    @Test func toolkitOfferPerUser() {
+        func offer(tls: Bool = false, subscribed: Bool = false, issue: Bool = false, from: String? = "$1.00/month") -> ToolkitOffer {
+            PaywallPricing.toolkitOffer(hasTLS: tls, subscribed: subscribed, paymentIssue: issue, from: from)
         }
-        #expect(PaywallPricing.shownContext(.tls, card: .buy(price: "$1.00"), loadFinished: true) == .tls)
+        #expect(offer() == .forSale(from: "$1.00/month"))
+        #expect(offer(from: nil) == .unavailable)
+        #expect(offer(subscribed: true) == .subscribed)
+        #expect(offer(issue: true) == .paymentIssue)
+        // A Pro user is never offered Toolkit.
+        #expect(offer(tls: true, subscribed: true, issue: true) == .included)
+    }
+
+    @Test func toolkitContextFallsBackToProWithoutProduct() {
+        #expect(PaywallPricing.shownContext(.toolkit, offer: .unavailable, loadFinished: true) == .tls)
+        #expect(PaywallPricing.shownContext(.toolkit, offer: .unavailable, loadFinished: false) == .toolkit)
+        for offer in [ToolkitOffer.forSale(from: "$1.00/month"), .included, .subscribed, .paymentIssue] {
+            #expect(PaywallPricing.shownContext(.toolkit, offer: offer, loadFinished: true) == .toolkit)
+        }
+        #expect(PaywallPricing.shownContext(.tls, offer: .forSale(from: "$1.00/month"), loadFinished: true) == .tls)
+    }
+
+    @Test func toolkitSheetOnlySelectsToolkitPlans() {
+        let plans = PurchaseManager.Plan.toolkit
+        for current in PurchaseManager.Plan.allCases.map(Optional.some) + [nil] {
+            for picked in PurchaseManager.Plan.allCases.map(Optional.some) + [nil] {
+                let selection = PaywallPricing.effectiveSelection(selected: picked, currentPlan: current, available: plans, context: .toolkit)
+                #expect(plans.contains(selection) && selection != current)
+            }
+        }
+        #expect(PaywallPricing.effectiveSelection(selected: nil, currentPlan: nil, available: plans, context: .toolkit) == .toolkitYearly)
+    }
+
+    @Test func movingFromToolkitToProNamesThePlan() {
+        func title(_ plan: PurchaseManager.Plan, from current: PurchaseManager.Plan) -> String {
+            PaywallPricing.buttonTitle(for: plan, currentPlan: current, trialText: nil, lifetimePrice: nil)
+        }
+        #expect(title(.yearly, from: .toolkitMonthly) == "Switch to Pro Yearly")
+        #expect(title(.toolkitYearly, from: .toolkitMonthly) == "Switch to Yearly")
     }
 
     @Test func differentTrialTextsPerPlanNeverSwap() {
@@ -334,9 +352,9 @@ struct PaywallPricingTests {
     }
 
     @Test func restoreSaysWhatIsActive() {
-        #expect(PaywallPricing.restoreMessage(hasTLS: true, ownsProTools: false).contains("TLS Inspection and Pro Tools"))
-        #expect(PaywallPricing.restoreMessage(hasTLS: false, ownsProTools: true) == "Pro Tools is active.")
-        #expect(PaywallPricing.restoreMessage(hasTLS: false, ownsProTools: false).hasPrefix("No active purchases"))
+        #expect(PaywallPricing.restoreMessage(hasTLS: true, hasToolkit: false) == "Pro is active. It includes TLS Inspection and Toolkit.")
+        #expect(PaywallPricing.restoreMessage(hasTLS: false, hasToolkit: true) == "Toolkit is active.")
+        #expect(PaywallPricing.restoreMessage(hasTLS: false, hasToolkit: false).hasPrefix("No active purchases"))
     }
 
     // MARK: the subscriber's own price
@@ -362,7 +380,8 @@ struct PaywallPricingTests {
 
     @Test func renewalStatusNamesThePriceOnlyWhenKnown() {
         let date = Date(timeIntervalSince1970: 1_800_000_000)
-        #expect(PaywallPricing.renewalStatus(renews: date, price: dollars("1.50")).hasSuffix(" at \(dollars("1.50").text)."))
-        #expect(!PaywallPricing.renewalStatus(renews: date, price: nil).contains(" at "))
+        #expect(PaywallPricing.renewalStatus(plan: .toolkitYearly, renews: date, price: dollars("1.50")).hasSuffix(" at \(dollars("1.50").text)."))
+        #expect(PaywallPricing.renewalStatus(plan: .toolkitYearly, renews: date, price: nil).hasPrefix("Toolkit Yearly renews "))
+        #expect(!PaywallPricing.renewalStatus(plan: nil, renews: date, price: nil).contains(" at "))
     }
 }

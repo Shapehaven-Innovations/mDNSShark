@@ -166,12 +166,15 @@ struct SettingsView: View {
     // MARK: - Upgrade
 
     private var upgradeSection: some View {
-        let tlsStatus = UpgradeRowModel.tlsStatus(hasAccess: purchase.hasAccess, ownsLifetime: purchase.ownsLifetime, state: purchase.subscriptionState)
+        let tlsStatus = UpgradeRowModel.tlsStatus(hasAccess: purchase.hasAccess, ownsLifetime: purchase.ownsLifetime, state: purchase.subscriptionState,
+                                                  plan: purchase.subscriptionPlan)
         return Section("Upgrade") {
-            ForEach(UpgradeRowModel.rows(proTools: purchase.proToolsCardState, tlsStatus: tlsStatus, tlsFrom: purchase.lowestBilledText)) { row in
+            ForEach(UpgradeRowModel.rows(toolkit: purchase.toolkitOffer, tlsStatus: tlsStatus,
+                                          tlsFrom: purchase.lowestBilledText(in: PurchaseManager.Plan.pro))) { row in
                 Button { activeSheet = .paywall(row.context) } label: { upgradeRow(row) }
                     .buttonStyle(.plain)
             }
+            subscriptionStatusRows
         }
     }
 
@@ -246,7 +249,6 @@ struct SettingsView: View {
                 if !purchase.ownsLifetime {
                     seePlansRow
                 }
-                subscriptionStatusRows
 
                 // "N connection(s) dropped" / "Last: ..." UI disabled
                 // Drop counters are hidden because tlsInterceptorDropCount has no reset path.
@@ -259,23 +261,14 @@ struct SettingsView: View {
                 // }
                 // #endif
             } else {
-                tlsGateView
+                seePlansRow
             }
         } header: {
             Text("TLS Inspection")
         } footer: {
-            Text(purchase.hasAccess ? "Needs a trusted CA certificate. HTTPS is decrypted only while this is on. Recording changes apply from the next capture. With recording off, only request text is logged. Headers and sizes are always recorded; response bodies use more memory during a capture." : "Every TLS plan includes Pro Tools.")
+            Text(purchase.hasAccess ? "Needs a trusted CA certificate. HTTPS is decrypted only while this is on. Recording changes apply from the next capture. With recording off, only request text is logged. Headers and sizes are always recorded; response bodies use more memory during a capture." : "TLS Inspection is part of \(PlanName.pro), which also includes everything in \(PlanName.toolkit).")
                 .font(.caption)
         }
-    }
-
-    /// Locked state: the plans row plus status. Restore is on the paywall sheet and under About.
-    @ViewBuilder
-    private var tlsGateView: some View {
-        seePlansRow
-        // Billing retry drops the entitlement, so the payment-issue hint and Manage
-        // button must also be reachable from the gate.
-        subscriptionStatusRows
     }
 
     /// One row that opens the three-plan paywall sheet (the price detail lives in the sheet).
@@ -285,7 +278,7 @@ struct SettingsView: View {
                 AdaptiveRow(spacing: 8) {
                     Text("See plans")
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    if let billed = purchase.lowestBilledText {
+                    if let billed = purchase.lowestBilledText(in: PurchaseManager.Plan.pro) {
                         Text("from \(billed)")
                             .font(.body)
                             .foregroundColor(.secondary)
@@ -301,36 +294,31 @@ struct SettingsView: View {
         .task { await purchase.loadProducts(reportErrors: false) }
     }
 
-    /// Status line and Manage Subscription, shown whenever StoreKit reports a subscription state.
-    /// Lifetime owners see "Lifetime access" instead; Manage stays only while a subscription
-    /// is still auto-renewing, so they can cancel it.
+    /// Status line and Manage Subscription for either plan, shown whenever StoreKit reports a subscription state.
+    /// A lifetime owner sees them only while a subscription still renews, so they can cancel it.
     @ViewBuilder
     private var subscriptionStatusRows: some View {
-        if purchase.ownsLifetime {
-            Text("Lifetime access.")
-                .font(.body)
-                .foregroundColor(.secondary)
-            if case .active = purchase.subscriptionState {
-                Button("Manage Subscription") { showManageSubscriptions = true }
-                    .font(.body)
-            }
-        } else {
+        if showsSubscriptionStatus {
             if let status = accessStatusText {
                 Text(status)
                     .font(.body)
                     .foregroundColor(purchase.subscriptionState == .billingRetry ? AppColors.warningText : .secondary)
             }
-            if purchase.subscriptionState != .none {
-                Button("Manage Subscription") { showManageSubscriptions = true }
-                    .font(.body)
-            }
+            Button("Manage Subscription") { showManageSubscriptions = true }
+                .font(.body)
         }
+    }
+
+    private var showsSubscriptionStatus: Bool {
+        guard purchase.ownsLifetime else { return purchase.subscriptionState != .none }
+        if case .active = purchase.subscriptionState { return true }
+        return false
     }
 
     private var accessStatusText: String? {
         switch purchase.subscriptionState {
-        case .active(let date):    return PaywallPricing.renewalStatus(renews: date, price: purchase.renewalPrice)
-        case .cancelled(let date): return "Subscription ends \(date.formatted(date: .abbreviated, time: .omitted))."
+        case .active(let date):    return PaywallPricing.renewalStatus(plan: purchase.subscriptionPlan, renews: date, price: purchase.renewalPrice)
+        case .cancelled(let date): return "\(purchase.subscriptionPlan.map(PaywallPricing.fullName) ?? "Subscription") ends \(date.formatted(date: .abbreviated, time: .omitted))."
         case .billingRetry:        return "Payment issue. Update your payment method in Manage Subscription to keep access."
         case .expired, .none:      return nil
         }
@@ -366,7 +354,7 @@ struct SettingsView: View {
                 isRestoring = true
                 Task {
                     if await purchase.restore() {
-                        restoreMessage = PaywallPricing.restoreMessage(hasTLS: purchase.hasAccess, ownsProTools: purchase.proToolsOwned)
+                        restoreMessage = PaywallPricing.restoreMessage(hasTLS: purchase.hasAccess, hasToolkit: purchase.hasToolkit)
                     }
                     isRestoring = false
                 }
@@ -381,7 +369,7 @@ struct SettingsView: View {
             Link(destination: Self.termsURL) { Text("Terms of Use").foregroundStyle(Color.primary) }
             Link(destination: Self.privacyURL) { Text("Privacy Policy").foregroundStyle(Color.primary) }
         } footer: {
-            Text("Restore re-checks your Apple Account for Pro Tools and TLS Inspection.")
+            Text("Restore re-checks your Apple Account for \(PlanName.toolkit) and \(PlanName.pro).")
         }
     }
 

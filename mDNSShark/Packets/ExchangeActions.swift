@@ -46,7 +46,7 @@ final class ExchangeActions: ObservableObject {
     }
 
     func copyCurl(_ row: ExchangeStore.Row) {
-        guard purchase.hasProTools else { paywall = .proTools; return }
+        guard purchase.hasToolkit else { paywall = .toolkit; return }
         Task {
             guard let record = await store.full(row), let command = CurlFormatter.command(for: record) else {
                 notice = Self.noCommandText
@@ -112,9 +112,9 @@ struct ExchangeMenu: View {
 
     var body: some View {
         if row.record.request != nil {
-            Button(purchase.hasAccess ? "Edit and resend" : "Edit and resend, TLS plan", systemImage: "square.and.pencil") { actions.editAndResend(row) }
-            Button(purchase.hasProTools ? "Copy as cURL" : "Copy as cURL, Pro Tools", systemImage: "doc.on.doc") { actions.copyCurl(row) }
-            Button(purchase.hasAccess ? "Export as HAR" : "Export as HAR, TLS plan", systemImage: "square.and.arrow.up") {
+            Button(purchase.hasAccess ? "Edit and resend" : PlanName.locked("Edit and resend", by: PlanName.pro), systemImage: "square.and.pencil") { actions.editAndResend(row) }
+            Button(purchase.hasToolkit ? "Copy as cURL" : PlanName.locked("Copy as cURL", by: PlanName.toolkit), systemImage: "doc.on.doc") { actions.copyCurl(row) }
+            Button(purchase.hasAccess ? "Export as HAR" : PlanName.locked("Export as HAR", by: PlanName.pro), systemImage: "square.and.arrow.up") {
                 actions.askHAR([row], name: row.record.host)
             }
         }

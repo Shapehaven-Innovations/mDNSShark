@@ -1,7 +1,7 @@
 // mDNSShark/Shared/Exports.swift
 import SwiftUI
 
-/// The formats a tab can share. Plain text is free; the others are part of Pro Tools.
+/// The formats a tab can share. Plain text is free; the others are part of Toolkit.
 enum ExportFormat: String, CaseIterable, Identifiable {
     case csv, json, text, pdf
 
@@ -9,7 +9,7 @@ enum ExportFormat: String, CaseIterable, Identifiable {
     static let report: [ExportFormat] = [.text, .pdf]
 
     var id: String { rawValue }
-    var needsProTools: Bool { self != .text }
+    var needsToolkit: Bool { self != .text }
 
     var label: String {
         switch self {
@@ -20,19 +20,19 @@ enum ExportFormat: String, CaseIterable, Identifiable {
         }
     }
 
-    func title(hasProTools: Bool) -> String { needsProTools && !hasProTools ? "\(label), Pro Tools" : label }
+    func title(hasToolkit: Bool) -> String { needsToolkit && !hasToolkit ? PlanName.locked(label, by: PlanName.toolkit) : label }
 }
 
 /// What a tab with exports has open.
 struct ExportState {
     enum Sheet: Identifiable {
         case share(id: UUID, items: [Any], file: URL?)
-        case proTools
+        case toolkit
 
         var id: String {
             switch self {
             case .share(let id, _, _): return id.uuidString
-            case .proTools: return "proTools"
+            case .toolkit: return "toolkit"
             }
         }
     }
@@ -55,7 +55,7 @@ struct ExportState {
 }
 
 extension View {
-    /// The share sheet or the Pro Tools paywall that an `ExportButton` opens.
+    /// The share sheet or the Toolkit paywall that an `ExportButton` opens.
     func exports(kind: String, state: Binding<ExportState>) -> some View {
         modifier(ExportsModifier(kind: kind, state: state))
     }
@@ -76,8 +76,8 @@ private struct ExportsModifier: ViewModifier {
                 case .share(_, let items, let file):
                     ShareSheet(items: items) { if $0 { coordinator.noteSuccess(.share) } }
                         .onAppear { sharedFile = file }
-                case .proTools:
-                    PaywallView(purchase: purchase, context: .proTools)
+                case .toolkit:
+                    PaywallView(purchase: purchase, context: .toolkit)
                 }
             }
             .alert("Export failed", isPresented: $state.failed) {
@@ -109,8 +109,8 @@ struct ExportButton: View {
         Menu {
             Section(title) {
                 ForEach(formats) { format in
-                    Button(format.title(hasProTools: purchase.hasProTools)) {
-                        if format.needsProTools, !purchase.hasProTools { state.sheet = .proTools } else { export(format) }
+                    Button(format.title(hasToolkit: purchase.hasToolkit)) {
+                        if format.needsToolkit, !purchase.hasToolkit { state.sheet = .toolkit } else { export(format) }
                     }
                 }
             }

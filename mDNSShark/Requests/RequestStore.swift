@@ -127,7 +127,7 @@ final class RequestStore: ObservableObject {
 
     // MARK: Saved requests
 
-    func canSaveMore(hasProTools: Bool) -> Bool { hasProTools || saved.count < Self.freeSavedCap }
+    func canSaveMore(hasToolkit: Bool) -> Bool { hasToolkit || saved.count < Self.freeSavedCap }
 
     /// Replaces the saved request with the same id, or adds one.
     func save(_ request: RequestDraft) {

@@ -5,7 +5,7 @@ struct CryptoPaymentView: View {
     private static let steps = [
         "Buy a US Apple gift card with crypto from a third-party seller. Bitrefill is one option.",
         "Redeem it in the App Store. The amount is added to your Apple Account balance.",
-        "Buy Pro Tools or a TLS Inspection plan here as usual. Apple uses your balance first."
+        "Buy \(PlanName.toolkit) or \(PlanName.pro) here as usual. Apple uses your balance first."
     ]
 
     var body: some View {
