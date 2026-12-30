@@ -53,13 +53,13 @@ struct BLEPeripheralRowView: View {
     /// "<company> · <type> · <readings> · -86 dBm · Far", with "Last seen" replacing the proximity when the row is dimmed.
     static func detailLine(company: String?, typeLabel: String, readings: [String] = [], rssi: Int, distance: String, lastSeenSeconds: Int?) -> String {
         let tail = lastSeenSeconds.map { "Last seen \($0)s ago" } ?? distance
-        return ([companyLine(company: company, typeLabel: typeLabel)] + readings + ["\(rssi) dBm", tail]).joined(separator: " · ")
+        return ([companyLine(company: company, typeLabel: typeLabel)].filter { !$0.isEmpty } + readings + ["\(rssi) dBm", tail]).joined(separator: " · ")
     }
 
-    /// "<company> · <type>"; an unknown type is left out when a company is shown, and reads "Unknown type" alone.
+    /// "<company> · <type>"; a type that is not known is left out.
     static func companyLine(company: String?, typeLabel: String) -> String {
         let typeKnown = typeLabel != BLEKind.unknown.label
-        guard let company, !company.isEmpty else { return typeKnown ? typeLabel : "Unknown type" }
+        guard let company, !company.isEmpty else { return typeKnown ? typeLabel : "" }
         return typeKnown ? "\(company) · \(typeLabel)" : company
     }
 }
@@ -88,8 +88,8 @@ struct BLESavedDeviceRowView: View {
                     Image(systemName: BluetoothSymbol.name).font(.caption).foregroundColor(AppColors.info)
                         .accessibilityLabel("Bluetooth")
                 }
-                Text(BLEPeripheralRowView.companyLine(company: device.companyName, typeLabel: device.typeLabel))
-                    .font(.body).foregroundColor(.secondary)
+                let line = BLEPeripheralRowView.companyLine(company: device.companyName, typeLabel: device.typeLabel)
+                if !line.isEmpty { Text(line).font(.body).foregroundColor(.secondary) }
                 Text(Self.notSeenText).font(.body).foregroundColor(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

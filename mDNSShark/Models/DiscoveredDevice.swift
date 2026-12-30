@@ -3,8 +3,8 @@ import Foundation
 import DeviceFingerprint
 
 enum DeviceType: String, Hashable, CaseIterable {
-    /// `apple` is shown as "Other": an Apple device that is not a phone, computer, TV or speaker. The raw value stays "apple" so saved type choices still decode.
-    case router, phone, apple, computer, printer, tv, camera, audio, smartHome, nas, paymentTerminal, unknown
+    /// `apple` is an Apple device that shows nothing but its maker. `unknown` has no evidence at all and is never shown as a type.
+    case router, phone, tablet, watch, apple, computer, printer, tv, camera, audio, smartHome, nas, paymentTerminal, unknown
 
     /// The chip for a catalog kind; `network` has no chip yet, so it returns nil.
     init?(kind: DeviceKind) {
@@ -25,16 +25,18 @@ enum DeviceType: String, Hashable, CaseIterable {
         switch self {
         case .router:   return "Router"
         case .phone:    return "Phone"
-        case .apple:    return "Other"
+        case .tablet:   return "iPad"
+        case .watch:    return "Watch"
+        case .apple:    return "Apple device"
         case .computer: return "Computer"
         case .printer:  return "Printer"
         case .tv:       return "TV"
         case .camera:   return "Camera"
         case .audio:    return "Audio"
-        case .smartHome: return "Smart Home"
+        case .smartHome: return "IoT"
         case .nas:      return "NAS"
         case .paymentTerminal: return "Payment terminal"
-        case .unknown:  return "Unknown"
+        case .unknown:  return "None"
         }
     }
 }
@@ -132,9 +134,11 @@ struct DiscoveredDevice: Identifiable, Equatable {
     var shownName: String { saved?.displayName ?? hostname }
     /// "Espressif device" for a device known only by its address and its maker.
     var makerName: String? {
-        guard shownName == ipAddress, shownType == .unknown else { return nil }
+        guard shownName == ipAddress, shownType == .unknown || shownType == .smartHome && manufacturer.map(MakerTypeHint.isIoTMaker) == true else { return nil }
         return manufacturer.flatMap(BLEDisplayName.shortCompany).map { "\($0) device" }
     }
+    /// The type as text, nil when nothing names one: the row then shows no type.
+    var typeText: String? { shownType == .unknown ? nil : shownType.label }
     /// The name the map and the lists show.
     var listName: String { makerName ?? shownName }
     /// The type the user chose, else the detected one. Probing, camera hints, the gateway rule and deep links keep using `deviceType`.
@@ -224,6 +228,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
         // This phone's own system version is a fact.
         if ownModel != nil { return inferredOS }
         if hasOnlyFamilyOS, let os = OSInference.os(for: osEvidence) { return os }
+        if hasOnlyFamilyOS, hasAppleSyncPort { return "iOS or iPadOS (likely)" }
         // "Apple" alone names the maker; an Apple phone narrows it to iOS, whose version the network does not show.
         if shownType == .phone, manufacturer?.contains("Apple") == true, inferredOS == nil || inferredOS == "Apple" { return "iOS (likely)" }
         return inferredOS ?? manufacturer.flatMap { inferredOSFamily(forManufacturer: $0) }
@@ -242,7 +247,18 @@ struct DiscoveredDevice: Identifiable, Equatable {
                    productNames: facts.filter { $0.label == "Name" }.map(\.value), hostNames: [hostname, routerName].compactMap { $0 })
     }
 
-    private var nameHint: HostNameHint? { HostNameHint(hostname) ?? routerName.flatMap { HostNameHint($0) } }
+    /// The port iPhones and iPads keep open for syncing with a computer; nothing else listens there.
+    private var hasAppleSyncPort: Bool { openPorts.contains(PortScanner.appleSyncPort) }
+
+    /// Read from the host name, then the router's name, then the name the device gives its Continuity service.
+    private var nameHint: HostNameHint? {
+        let own = bonjourServices.filter { $0.serviceType.hasPrefix("_companion-link._tcp") }.map(\.serviceName).sorted()
+        return ([hostname, routerName].compactMap { $0 } + own).lazy.compactMap { HostNameHint($0) }.first
+    }
+
+    private var namesATV: Bool {
+        ([hostname] + facts.filter { ["Name", "Model"].contains($0.label) }.map(\.value)).contains(where: TVHint.isTV)
+    }
 
     /// Every model string the services advertise, so the type is a function of all the evidence and not of which service arrived first.
     private var advertisedModels: [String] {
@@ -286,17 +302,24 @@ struct DiscoveredDevice: Identifiable, Equatable {
     var deviceType: DeviceType {
         let detected = detectedType
         guard detected == .apple || detected == .unknown else { return detected }
-        if advertisedModels.contains(where: { $0.hasPrefix("iPhone") }) { return .phone }
+        let byModel: [(prefix: String, type: DeviceType)] = [("iPhone", .phone), ("iPad", .tablet), ("Watch", .watch), ("AppleTV", .tv)]
+        if let known = byModel.first(where: { entry in advertisedModels.contains { $0.hasPrefix(entry.prefix) } }) { return known.type }
         // A host name the owner or the phone itself set; only consulted when nothing stronger named the type.
         switch nameHint?.device {
         case .phone: return .phone
         case .computer: return .computer
         case .tv: return .tv
         case .speaker: return .audio
-        case .tablet: return nameHint?.isApple == true ? .apple : .phone
-        case .watch: return nameHint?.isApple == true ? .apple : detected
-        case nil: return detected
+        case .tablet: return nameHint?.isApple == true ? .tablet : .phone
+        case .watch: return .watch
+        case nil: break
         }
+        if detected == .unknown, namesATV || facts.contains(where: { $0.source == .samsungTV }) { return .tv }
+        // An iPhone or iPad that does not say which; phones are the common case.
+        if hasAppleSyncPort { return .phone }
+        guard detected == .unknown, let manufacturer else { return detected }
+        if MakerTypeHint.isPCAdapterMaker(manufacturer) { return .computer }
+        return MakerTypeHint.isIoTMaker(manufacturer) ? .smartHome : .unknown
     }
 
     private var detectedType: DeviceType {
@@ -334,26 +357,11 @@ struct DiscoveredDevice: Identifiable, Equatable {
     /// True only when the MAC vendor is exactly on the appliance list; a vendor fact, not proof of the device type.
     var isApplianceMaker: Bool { manufacturer.map(ApplianceVendorHint.isApplianceVendor) ?? false }
 
-    var deviceIcon: String {
-        deviceType == .apple ? (appleModelIcon ?? DeviceType.apple.symbol) : deviceType.symbol
-    }
-
-    /// Phone or tablet glyph only when a service's model string names one; otherwise nil so the generic Apple icon shows.
-    private var appleModelIcon: String? {
-        let models = advertisedModels
-        if models.contains(where: { $0.hasPrefix("iPhone") }) { return "iphone" }
-        if models.contains(where: { $0.hasPrefix("iPad") }) { return "ipad" }
-        guard let nameHint, nameHint.isApple else { return nil }
-        switch nameHint.device {
-        case .tablet: return "ipad"
-        case .watch: return "applewatch"
-        default: return nil
-        }
-    }
+    var deviceIcon: String { deviceType.symbol }
 }
 
 extension DeviceType {
-    /// The SF Symbol for this type; Apple rows may refine it with a model glyph in `deviceIcon`.
+    /// The SF Symbol for this type.
     var symbol: String {
         switch self {
         case .router:   return "wifi.router"
@@ -365,9 +373,11 @@ extension DeviceType {
         case .paymentTerminal: return "creditcard.and.123"
         case .printer:  return "printer"
         case .phone:    return "iphone"
+        case .tablet:   return "ipad"
+        case .watch:    return "applewatch"
         case .apple:    return "laptopcomputer.and.iphone"
         case .computer: return "laptopcomputer"
-        case .unknown:  return "questionmark.circle"
+        case .unknown:  return "network"
         }
     }
 }

@@ -35,12 +35,12 @@ struct DeviceKindClassificationTests {
         #expect(device(services: [service("_airplay._tcp", "TV")]).deviceType == .tv)
     }
 
-    @Test("an Apple HomePod is audio and an Apple TV with Matter and Thread types is Apple")
+    @Test("an Apple HomePod is audio and an Apple TV with Matter and Thread types is a TV")
     func appleRules() {
         let pod = device(manufacturer: "Apple", services: [service("_airplay._tcp", "Pod", ["model": "AudioAccessory1,1"])])
         #expect(pod.deviceType == .audio)
         let tv = device(manufacturer: "Apple", services: [service("_airplay._tcp", "TV", ["model": "AppleTV11,1"]), service("_meshcop._udp"), service("_matter._tcp")])
-        #expect(tv.deviceType == .apple)
+        #expect(tv.deviceType == .tv)
     }
 
     @Test("catalog types give smart home and NAS")
@@ -83,11 +83,11 @@ struct DeviceKindClassificationTests {
         #expect(DeviceType(kind: .nas) == .nas)
     }
 
-    @Test("the chip row shows only present or actively filtered types")
+    @Test("the chip row shows only present or actively filtered types, and none for a device without a type")
     func chipFilter() {
         let devices = [device(services: [service("_hue._tcp")]), device(services: [])]
-        #expect(TopologyView.visibleTypeChips(devices: devices, active: []) == [.smartHome, .unknown])
-        #expect(TopologyView.visibleTypeChips(devices: devices, active: [.nas]) == [.smartHome, .nas, .unknown])
+        #expect(TopologyView.visibleTypeChips(devices: devices, active: []) == [.smartHome])
+        #expect(TopologyView.visibleTypeChips(devices: devices, active: [.nas]) == [.smartHome, .nas])
     }
 
     @Test("the vendor is only the device's own non-empty TXT claim, never a guess from the type name")
@@ -202,7 +202,7 @@ struct DeviceKindClassificationTests {
         #expect(device(services: [service("_sideplay._tcp", "t", ["mdl": "Other"])]).deviceType != .smartHome)
     }
 
-    @Test("an iPhone model or host name makes a Phone, and other Apple devices are labelled Other")
+    @Test("an iPhone model or host name makes a Phone, and no type is called Other or Unknown")
     func phoneType() {
         let companion = service("_companion-link._tcp", "c", ["model": "iPhone15,2"])
         let byModel = device(manufacturer: "Apple", services: [service("_rdlink._tcp"), companion])
@@ -218,8 +218,37 @@ struct DeviceKindClassificationTests {
         var macNamedPhone = device(manufacturer: "Apple", services: [macAirPlay])
         macNamedPhone.hostname = "iphone-backup-mac.local"
         #expect(macNamedPhone.deviceType == .computer)
-        #expect(DeviceType.apple.label == "Other")
+        #expect(DeviceType.allCases.allSatisfy { !["Other", "Unknown"].contains($0.label) })
         #expect(DeviceType(rawValue: "apple") == .apple)
         #expect(DeviceType.phone.label == "Phone")
+    }
+
+    @Test("an open Apple sync port names a silent phone, and stronger evidence still wins")
+    func appleSyncPort() {
+        var silent = device(services: [])
+        silent.openPorts = [PortScanner.appleSyncPort]
+        #expect(silent.deviceType == .phone && silent.displayInferredOS == "iOS or iPadOS (likely)")
+        silent.routerName = "iPad-7.lan"
+        #expect(silent.deviceType == .tablet && silent.deviceIcon == "ipad" && silent.displayInferredOS == "iPadOS (likely)")
+        var tv = device(manufacturer: "Apple", services: [service("_airplay._tcp", "TV", ["model": "AppleTV11,1"])])
+        tv.openPorts = [PortScanner.appleSyncPort]
+        #expect(tv.deviceType == .tv)
+        #expect(PortScanner.ports(cameraHint: false).contains(PortScanner.appleSyncPort) && PortScanner.silentServicePorts.contains(PortScanner.appleSyncPort))
+    }
+
+    @Test("a Samsung TV known by its UPnP name is a TV with Tizen")
+    func samsungByName() {
+        var tv = device(manufacturer: "Samsung Electronics Co.,Ltd", services: [])
+        tv.hostname = "55\" Crystal UHD"
+        #expect(tv.deviceType == .tv && tv.displayInferredOS == "Tizen (Samsung, likely)")
+    }
+
+    @Test("a maker settles the type only when nothing else does, and no evidence shows no type")
+    func makerFallback() {
+        #expect(device(manufacturer: "Espressif Inc.", services: []).deviceType == .smartHome)
+        #expect(device(manufacturer: "Espressif Inc.", services: [service("_axis-video._tcp")]).deviceType == .camera)
+        #expect(device(manufacturer: "Intel Corporate", services: []).deviceType == .computer)
+        #expect(device(services: []).typeText == nil)
+        #expect(DeviceType.smartHome.label == "IoT")
     }
 }

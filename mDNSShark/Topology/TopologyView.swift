@@ -303,7 +303,7 @@ struct TopologyView: View {
     /// Chips for the types present among the devices or currently filtered on, in declaration order.
     static func visibleTypeChips(devices: [DiscoveredDevice], active: Set<DeviceType>) -> [DeviceType] {
         let present = Set(devices.map(\.shownType))
-        return DeviceType.allCases.filter { present.contains($0) || active.contains($0) }
+        return DeviceType.allCases.filter { $0 != .unknown && (present.contains($0) || active.contains($0)) }
     }
 
     private func typeChip(_ type: DeviceType?, _ label: String) -> some View {
@@ -337,7 +337,7 @@ struct TopologyView: View {
             if worst == .critical { return 1 }
             if worst == .warning  { return 2 }
             switch d.shownType {
-            case .phone, .apple: return 3
+            case .phone, .tablet, .watch, .apple: return 3
             case .tv:       return 4
             case .printer:  return 5
             case .camera:   return 6

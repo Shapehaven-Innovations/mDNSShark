@@ -200,6 +200,7 @@ struct BLEPeripheral: Identifiable, Equatable {
     }
     /// The advertised kind, or the kind of an Apple model read from the device when the advertisement named none.
     var kind: BLEKind {
+        if [.unknown, .phone].contains(parsed.kind), let name = parsed.displayName, TVHint.isTV(name) { return .tv }
         if parsed.kind != .unknown { return parsed.kind }
         let model = deviceInfo?.model ?? ""
         if model.hasPrefix("iPhone") || model.hasPrefix("iPad") { return .phone }

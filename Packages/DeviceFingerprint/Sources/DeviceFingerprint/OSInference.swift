@@ -53,6 +53,7 @@ public enum OSInference {
         let types = Set(e.services.map(type))
         let names = e.productNames + e.services.map(\.name) + e.services.compactMap { $0.txt["fn"] }
         if names.contains(where: { $0.contains("webOS TV") }) { return "webOS (LG, Linux-based, likely)" }
+        if e.manufacturer?.lowercased().hasPrefix("samsung") == true, (names + e.hostNames).contains(where: TVHint.isTV) { return "Tizen (Samsung, likely)" }
         if types.contains("_androidtvremote2._tcp") { return "Android TV or Google TV (likely)" }
         if types.contains("_amzn-wplay._tcp") { return "Fire OS (Amazon, likely)" }
         if types.contains("_samsungmsf._tcp") { return "Tizen (Samsung, likely)" }

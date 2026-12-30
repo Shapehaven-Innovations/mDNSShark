@@ -21,12 +21,25 @@ final class LANRedirectBlockingDelegate: NSObject, URLSessionTaskDelegate {
 
 /// One HTTP request of the scanner to a device on the local network.
 enum LANFetch {
+    /// Device descriptions are a few KB; a longer reply is refused instead of filling the memory.
+    static let maxBytes = 262_144
+
     /// Uses its own session, so the connection closes after the reply instead of idling for a minute.
     static func data(for request: URLRequest) async throws -> (Data, URLResponse) {
         try Task.checkCancellation()
         let probe = request.url.flatMap { ScanTrafficLedger.shared.record($0) }
-        let session = URLSession(configuration: .ephemeral)
+        let configuration = URLSessionConfiguration.ephemeral
+        // The request timeout only counts silence, so this ends a reply that never stops.
+        configuration.timeoutIntervalForResource = 15
+        let session = URLSession(configuration: configuration)
         defer { session.finishTasksAndInvalidate() }
-        return try await session.data(for: request, delegate: LANRedirectBlockingDelegate(probe: probe))
+        let (bytes, response) = try await session.bytes(for: request, delegate: LANRedirectBlockingDelegate(probe: probe))
+        guard response.expectedContentLength <= Int64(maxBytes) else { throw URLError(.dataLengthExceedsMaximum) }
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < maxBytes else { throw URLError(.dataLengthExceedsMaximum) }
+            data.append(byte)
+        }
+        return (data, response)
     }
 }

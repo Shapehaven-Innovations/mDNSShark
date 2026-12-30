@@ -135,6 +135,31 @@ struct ScanTrafficFilterTests {
         #expect(try #require(probe.localPort) != port)
     }
 
+    @Test("a device reply is read whole when it is small and refused when it never ends", arguments: [false, true])
+    func deviceRepliesAreCapped(endless: Bool) async throws {
+        let listener = try NWListener(using: .tcp, on: .any)
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: .global())
+            func pour() { connection.send(content: Data(repeating: 65, count: 65_536), completion: .contentProcessed { if $0 == nil { pour() } }) }
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 4_096) { _, _, _, _ in
+                let head = endless ? "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n" : "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"
+                connection.send(content: Data(head.utf8), completion: .contentProcessed { _ in if endless { pour() } })
+            }
+        }
+        await withCheckedContinuation { ready in
+            listener.stateUpdateHandler = { if case .ready = $0 { ready.resume() } }
+            listener.start(queue: .global())
+        }
+        defer { listener.cancel() }
+        let port = try #require(listener.port).rawValue
+        let url = try #require(URL(string: "http://127.0.0.1:\(port)/"))
+        if endless {
+            await #expect(throws: URLError.self) { try await LANFetch.data(for: URLRequest(url: url, timeoutInterval: 5)) }
+        } else {
+            #expect(try await LANFetch.data(for: URLRequest(url: url, timeoutInterval: 5)).0 == Data("hello".utf8))
+        }
+    }
+
     @Test func theListIsFilteredBetweenChipAndSearch() {
         let packets = [packet(), packet(port: 443, name: "HTTPS"), packet(name: "UDP")]
         let all = packets.listed(byChip: "All", hiding: filter)

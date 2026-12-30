@@ -83,7 +83,7 @@ struct PortScannerCameraTests {
     func portListsFollowTheHint() {
         let off = PortScanner.ports(cameraHint: false)
         let on = PortScanner.ports(cameraHint: true)
-        #expect(off == PortScanner.uniFiRelevantPorts + [554, 8000, 21, 139, 445, 3389, 5800, 5900])
+        #expect(off == PortScanner.uniFiRelevantPorts + [554, 8000, 21, 139, 445, 3389, 5800, 5900, 62078])
         #expect(Set(off).count == off.count && Set(PortScanner.silentServicePorts).isSubset(of: off))
         for port in [8554, 37777, 34567, 2020, 9000, 1935, 7441] {
             #expect(!off.contains(port))

@@ -49,7 +49,7 @@ struct BLEPeripheralDetailView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(p.displayName).font(.title2.bold())
                         if let company = p.parsed.companyName { Text(company).foregroundColor(.secondary) }
-                        Text(p.typeLabel).font(.body).foregroundColor(.secondary)
+                        if p.kind != .unknown { Text(p.typeLabel).font(.body).foregroundColor(.secondary) }
                         TimelineView(.periodic(from: .now, by: 1)) { context in
                             if p.lifecycle(now: context.date) != .live || !isLive {
                                 Text("Last seen \(max(0, Int(context.date.timeIntervalSince(p.lastSeen)))) s ago")

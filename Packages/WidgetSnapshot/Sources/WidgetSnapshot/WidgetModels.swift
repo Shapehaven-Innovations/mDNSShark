@@ -90,8 +90,9 @@ public enum TypeSymbol {
     public static let fallback = "questionmark"
 
     static let table: [String: String] = [
+        "iPad": "ipad", "Watch": "applewatch", "Apple device": "laptopcomputer.and.iphone", "IoT": "lightbulb",
         "Router": "wifi.router", "Phone": "iphone", "Other": "laptopcomputer.and.iphone",
-        // Kept for snapshots written before "Other Apple" became "Other".
+        // "Other", "Other Apple", "Smart Home" and "Unknown" are kept for snapshots written by older versions.
         "Other Apple": "laptopcomputer.and.iphone", "Computer": "laptopcomputer",
         "Printer": "printer", "TV": "tv", "Camera": "video", "Audio": "hifispeaker", "Smart Home": "lightbulb",
         "NAS": "externaldrive.connected.to.line.below", "Payment terminal": "creditcard.and.123", "Unknown": "questionmark.circle", TypeBreakdown.otherLabel: other
@@ -114,7 +115,7 @@ public struct TypeRow: Equatable, Sendable {
 
     /// Labels too long for the name column of a row.
     static let shortNames = ["Payment terminal": "Terminal"]
-    static let pluralized: Set<String> = ["Router", "Computer", "Printer", "TV", "Camera", "Payment terminal"]
+    static let pluralized: Set<String> = ["Router", "Computer", "Printer", "TV", "Camera", "Payment terminal", "iPad"]
 
     init(label: String, count: Int, maxCount: Int, isOther: Bool = false) {
         self.label = label
@@ -122,7 +123,7 @@ public struct TypeRow: Equatable, Sendable {
         self.name = (Self.shortNames[label] ?? label) + plural
         // Lowercased for speech except all-caps names such as TV and NAS.
         let spoken = label + plural
-        self.spokenName = spoken == spoken.uppercased() ? spoken : spoken.lowercased()
+        self.spokenName = spoken == spoken.uppercased() || ["IoT", "iPad", "iPads"].contains(spoken) ? spoken : spoken.lowercased()
         self.count = count
         self.fraction = maxCount > 0 ? Double(count) / Double(maxCount) : 0
         self.symbol = TypeSymbol.symbol(for: label)

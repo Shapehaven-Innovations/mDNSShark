@@ -153,15 +153,43 @@ struct OwnDeviceMergeTests {
         #expect(vm.devices.allSatisfy { $0.routerName == nil })
     }
 
-    @Test("an Android tablet or watch is never drawn as an Apple one")
+    @Test("only a Samsung-made device is asked for its TV description, once per scan, and the answer names it")
+    func samsungTV() async throws {
+        let own = try routedPhone()
+        let vm = NetworkScanViewModel(ownAddresses: { own }, probe: { _, _ in })
+        var asked: [String] = []
+        vm.samsungTVSend = { asked.append($0) }
+        try await Task.sleep(for: .milliseconds(350))
+        vm.apply(raw: [sweepRow("192.168.8.45"), sweepRow("192.168.8.46")])
+        try await Task.sleep(for: .milliseconds(200))
+        func maker(_ name: String) -> [DeviceEnrichment] { [DeviceEnrichment(mac: nil, manufacturer: name, inferredOS: nil, openPorts: [], source: .ouiLookup)] }
+        vm.ingestEnrichment(ip: "192.168.8.45", enrichments: maker("Samsung Electronics Co.,Ltd"))
+        vm.ingestEnrichment(ip: "192.168.8.46", enrichments: maker("Acme"))
+        vm.ingestEnrichment(ip: "192.168.8.45", enrichments: [DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: "Tizen (Samsung)", openPorts: [], source: .samsungTV,
+                                                              facts: [DeviceFact(label: "Name", value: "55\" Crystal UHD", source: .samsungTV)].compactMap { $0 })],
+                            completesProbeSet: false, upnpName: "55\" Crystal UHD")
+        #expect(asked == ["192.168.8.45"])
+        // A renamed TV says nothing about being one in its name, and a TTL guess must not hide its system.
+        vm.ingestEnrichment(ip: "192.168.8.46", enrichments: [
+            DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: "Linux/Unix-like (likely)", openPorts: [], source: .ttlGuess),
+            DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: "Tizen (Samsung)", openPorts: [], source: .samsungTV,
+                             facts: [DeviceFact(label: "Name", value: "Living Room", source: .samsungTV)].compactMap { $0 })
+        ], completesProbeSet: false, upnpName: "Living Room")
+        let renamed = vm.devices.first { $0.ipAddress == "192.168.8.46" }
+        #expect(renamed?.deviceType == .tv && renamed?.displayInferredOS == "Tizen (Samsung)")
+        let tv = vm.devices.first { $0.ipAddress == "192.168.8.45" }
+        #expect(tv?.deviceType == .tv && tv?.shownName == "55\" Crystal UHD" && tv?.displayInferredOS?.hasPrefix("Tizen (Samsung") == true)
+    }
+
+    @Test("an Android tablet or watch is never taken for an iPad")
     func androidTabletIsNotAnIPad() {
         var device = viewModel(own: phone).merge(raw: [sweepRow("192.168.8.60")])[0]
         device.routerName = "Galaxy-Tab-S9.lan"
         #expect(device.deviceType == .phone && device.displayInferredOS == "Android (likely)")
         device.routerName = "Galaxy-Watch6.lan"
-        #expect(device.deviceType == .unknown)
+        #expect(device.deviceType == .watch && device.displayInferredOS == "Wear OS (likely)")
         device.routerName = "iPad.lan"
-        #expect(device.deviceType == .apple && device.deviceIcon == "ipad")
+        #expect(device.deviceType == .tablet && device.deviceIcon == "ipad")
         device.inferredOS = "Windows (likely)"
         #expect(device.displayInferredOS == "iPadOS (likely)")
     }

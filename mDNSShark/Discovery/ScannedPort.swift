@@ -133,17 +133,19 @@ class PortScanner {
     /// File sharing and remote control services: 21 FTP and 5900 VNC greet on their own, so their greeting is read.
     static let exposedServicePorts = [21, 139, 445, 3389, 5800, 5900]
     /// NetBIOS, SMB, RDP and the VNC web page wait for the client, so the scanner only connects, sends nothing and closes at once.
-    static let silentServicePorts = [139, 445, 3389, 5800]
+    static let silentServicePorts = [139, 445, 3389, 5800, appleSyncPort]
+    /// iPhones and iPads listen here while awake, which names an Apple device that is otherwise silent.
+    static let appleSyncPort = 62078
 
     /// What usually answers on each port, for the list of checked ports.
     static let serviceNames = [21: "FTP", 22: "SSH", 23: "Telnet", 53: "DNS", 80: "HTTP", 139: "NetBIOS", 443: "HTTPS", 445: "SMB", 554: "RTSP",
                                3389: "RDP", 5800: "VNC web page", 5900: "VNC", 6789: "UniFi speed test", 7442: "UniFi Protect", 7447: "UniFi Protect",
-                               8000: "Hikvision control", 8080: "HTTP alternate", 8443: "HTTPS alternate"]
+                               8000: "Hikvision control", 8080: "HTTP alternate", 8443: "HTTPS alternate", appleSyncPort: "Apple device sync"]
 
     /// The ports for one host: the always set, plus the connect-only camera ports (no bytes written) only when the host already
     /// looks like a camera. Every other host is never scanned on those ports.
     static func ports(cameraHint: Bool) -> [Int] {
-        uniFiRelevantPorts + cameraProbePorts + exposedServicePorts + (cameraHint ? CameraPortBanner.connectOnlyPorts : [])
+        uniFiRelevantPorts + cameraProbePorts + exposedServicePorts + [appleSyncPort] + (cameraHint ? CameraPortBanner.connectOnlyPorts : [])
     }
 
     private let sshPort: Int

@@ -5,12 +5,12 @@ import WidgetSnapshot
 enum WidgetSamples {
     static let counts = StatusCounts(total: 14, secure: 9, warning: 2, critical: 1, pending: 0)
 
-    static let sixTypes = ["Smart Home": 4, "Camera": 3, "TV": 2, "Computer": 2, "NAS": 1, "Unknown": 2]
-    static let tenTypeCounts = ["Smart Home": 3, "Camera": 2, "TV": 2, "Computer": 1, "NAS": 1, "Unknown": 1, "Router": 1,
-                                "Printer": 1, "Audio": 1, "Other": 1]
+    static let sixTypes = ["IoT": 4, "Camera": 3, "TV": 2, "Computer": 2, "NAS": 1, "iPad": 2]
+    static let tenTypeCounts = ["IoT": 3, "Camera": 2, "TV": 2, "Computer": 1, "NAS": 1, "iPad": 1, "Router": 1,
+                                "Printer": 1, "Audio": 1, "Watch": 1]
     /// Fourteen labels, past the twelve-row limit, so the More roll-up shows.
-    static let fourteenTypeCounts = ["Smart Home": 4, "Camera": 3, "TV": 2, "Computer": 1, "NAS": 1, "Unknown": 1, "Router": 1,
-                                     "Printer": 1, "Audio": 1, "Other": 1, "Doorbell": 1, "Thermostat": 1, "Lock": 1,
+    static let fourteenTypeCounts = ["IoT": 4, "Camera": 3, "TV": 2, "Computer": 1, "NAS": 1, "iPad": 1, "Router": 1,
+                                     "Printer": 1, "Audio": 1, "Watch": 1, "Doorbell": 1, "Thermostat": 1, "Lock": 1,
                                      "Sensor": 1]
 
     /// Counts only, dated `ago` seconds before now.

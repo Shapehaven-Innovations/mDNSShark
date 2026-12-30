@@ -20,6 +20,7 @@ enum ReceivedDetails {
         case .asusDiscovery: return "ASUS \(fact.label)"
         case .jnapHnapDiscovery: return "Router \(fact.label)"
         case .googleWifiDiscovery: return "Google Wifi \(fact.label)"
+        case .samsungTV: return "Samsung TV \(fact.label)"
         case .arpTableLookup, .ouiLookup, .portBanner, .ttlGuess: return fact.label
         }
     }

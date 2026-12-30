@@ -379,9 +379,10 @@ enum LANMatcher {
     }
 
     /// Nil for the types that say too little to contradict another one. A payment terminal is known by its maker, so its
-    /// services may have given an older record another type.
+    /// services may have given an older record another type. An iPad can be read as a phone until it gives its name.
     private static func tellingType(_ type: String?) -> String? {
-        let weak: [DeviceType] = [.unknown, .apple, .paymentTerminal]
+        let weak: [DeviceType] = [.unknown, .apple, .watch, .paymentTerminal]
+        if type == DeviceType.tablet.rawValue { return DeviceType.phone.rawValue }
         return weak.contains { $0.rawValue == type } ? nil : type
     }
 

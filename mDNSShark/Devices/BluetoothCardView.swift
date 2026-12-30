@@ -83,7 +83,7 @@ struct BluetoothCardView: View {
 
     @ViewBuilder private func inferred(_ p: BLEPeripheral) -> some View {
         Text("Inferred").font(.body.weight(.semibold)).accessibilityAddTraits(.isHeader)
-        inferredRow("Type guess: \(p.typeLabel)", detail: p.parsed.kindReason)
+        if p.kind != .unknown { inferredRow("Type guess: \(p.typeLabel)", detail: p.parsed.kindReason) }
         if !p.parsed.continuity.isEmpty {
             let labels = p.parsed.continuity.map { $0.type?.label ?? String(format: "Type 0x%02X", $0.rawType) }
             inferredRow("Apple Continuity: \(labels.joined(separator: ", "))", detail: nil)

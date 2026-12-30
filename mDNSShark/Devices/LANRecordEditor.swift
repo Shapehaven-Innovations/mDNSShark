@@ -201,7 +201,7 @@ struct LANRecordEditor: View {
         override.flatMap(DeviceType.init(rawValue:)) ?? detected
     }
 
-    /// Every type, with Unknown only when it is what the scan detects.
+    /// Every type, with None only when it is what the scan detects.
     static func typeChoices(detected: DeviceType, override: String?) -> [DeviceType] {
         let current = chosenType(override: override, detected: detected)
         return DeviceType.allCases.filter { $0 != .unknown || detected == .unknown || current == .unknown }

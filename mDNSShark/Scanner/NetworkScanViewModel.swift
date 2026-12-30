@@ -114,6 +114,9 @@ final class NetworkScanViewModel: ObservableObject {
     private var fetchedDescriptionIPs = Set<String>()
     // One Google Wifi probe per IP per scan.
     private var fetchedGoogleWifiIPs = Set<String>()
+    /// Asks a Samsung-made device whether it is a TV, once per address and scan; nil sends nothing.
+    var samsungTVSend: ((String) -> Void)?
+    private var askedSamsungIPs = Set<String>()
     // Separate from `knownIDs` so a re-scan gives every device a fresh enrichment pass.
     private var enrichedIPsThisScan = Set<String>()
     // Addresses whose first row already shows camera evidence; only these get the connect-only camera ports scanned.
@@ -183,6 +186,8 @@ final class NetworkScanViewModel: ObservableObject {
         if probe == nil {
             let pacer = UDPSendPacer(minimumSpacing: .milliseconds(15))
             routerNameLookup = { await RouterNameProbe.lookup(ip: $0, router: $1, pacer: pacer) }
+            let coordinator = enrichmentCoordinator
+            samsungTVSend = { coordinator.enrichSamsungTV(ip: $0) }
         }
         // At most one merge per 250 ms while resolves stream in; the scan-ending sink below applies the final list, so nothing is lost.
         scanner.$devices
@@ -278,6 +283,7 @@ final class NetworkScanViewModel: ObservableObject {
         fetchedDescriptionIPs.removeAll()
         fetchedGoogleWifiIPs.removeAll()
         askedRouterNames.removeAll()
+        askedSamsungIPs.removeAll()
         routerNameQueue.removeAll()
         routerNamesInFlight = 0
         routerNamesChanged = false
@@ -840,6 +846,7 @@ final class NetworkScanViewModel: ObservableObject {
                     newDevice.certificatesByPort = merged.certificatesByPort
                 }
                 byIP[ip] = newDevice
+                if let onSubnetIP, newDevice.manufacturer?.lowercased().hasPrefix("samsung") == true { askSamsungTV(ip: onSubnetIP) }
                 dispatchDescriptionFetchIfNeeded(ip: ip, locationURL: device.locationURL, pinHost: onLocalSubnet == false)
                 dispatchGoogleWifiIfNeeded(ip: ip, serviceType: device.serviceType)
             }
@@ -984,6 +991,12 @@ final class NetworkScanViewModel: ObservableObject {
         }
         routerNameMisses = 0
         if routerNameByIP[ip]?.value != old { routerNamesChanged = true }
+    }
+
+    /// Waits for the address's ARP gate like every other probe; the merge after the gate passes asks again.
+    private func askSamsungTV(ip: String) {
+        guard let samsungTVSend, !ip.contains(":"), arpGateByIP[probeTargetByIP[ip] ?? ip] == .passed, askedSamsungIPs.insert(ip).inserted else { return }
+        samsungTVSend(ip)
     }
 
     /// Fires the Google Wifi probe only for hosts that advertise `_googlecast._tcp`, never blindly, and only once the ARP gate has passed.
