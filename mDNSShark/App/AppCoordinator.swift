@@ -86,6 +86,12 @@ final class AppCoordinator: ObservableObject {
         tlsError = SharedSettings.userFacingTLSDropMessage(reason) == nil ? "" : reason
     }
 
+    /// Dismissed, or a new capture starts: the reason belongs to the capture before.
+    func clearTLSError() {
+        SharedSettings.tlsInterceptorLastError = ""
+        tlsError = ""
+    }
+
     let networkScanViewModel: NetworkScanViewModel
     let securityViewModel: SecurityViewModel
     let packetCaptureManager: PacketCaptureManager
@@ -243,7 +249,7 @@ final class AppCoordinator: ObservableObject {
 
         packetCaptureManager.$packets
             .sink { [weak self] packets in
-                self?.analysisViewModel.ingest(packets: packets)
+                self?.analysisViewModel.ingest(packets: packets, ownScan: ScanTrafficLedger.shared.hasProbes ? ScanTrafficLedger.shared.filter() : nil)
             }
             .store(in: &cancellables)
 

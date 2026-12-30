@@ -140,6 +140,7 @@ final class WidgetSnapshotWriter {
             case .critical: counts.critical += 1
             case .pending: counts.pending += 1
             case .notChecked: counts.notChecked += 1
+            case .accepted: counts.accepted += 1
             }
             typeCounts[device.shownType.label, default: 0] += 1
             briefs.append(DeviceBrief(key: key, name: device.shownName, ip: device.ipAddress, typeLabel: device.shownType.label,

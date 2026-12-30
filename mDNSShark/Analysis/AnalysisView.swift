@@ -9,10 +9,16 @@ struct AnalysisView: View {
         NavigationStack {
             List {
                 SitesSectionView(store: captureManager.sites, isCapturing: captureManager.isCapturing)
-                Section("Network traffic") {
+                Section {
                     trafficRow("Inbound", analysisVM.inboundBytes)
                     trafficRow("Outbound", analysisVM.outboundBytes)
-                    DetailRow(label: "Total packets", value: "\(analysisVM.totalPackets)")
+                    DetailRow(label: "Total packets", value: analysisVM.totalPackets.formatted())
+                    if analysisVM.ownScanPackets > 0 { DetailRow(label: "Own scan packets", value: analysisVM.ownScanPackets.formatted()) }
+                    if analysisVM.decryptedRequests > 0 { DetailRow(label: "Decrypted requests", value: analysisVM.decryptedRequests.formatted()) }
+                } header: {
+                    Text("Network traffic")
+                } footer: {
+                    if analysisVM.ownScanPackets > 0 { Text("Inbound, outbound and protocols leave out this app's own scan.") }
                 }
                 Section("Protocols") {
                     if analysisVM.protocolDistribution.isEmpty {

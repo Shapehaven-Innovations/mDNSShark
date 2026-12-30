@@ -269,9 +269,9 @@ struct TopologyView: View {
         Self.visibleStatuses(present: Set(scanVM.devices.map(securityVM.status(of:))), active: securityFilters)
     }
 
-    /// "Not checked" is offered only when a device has it, because nearly every device is checked.
+    /// "Not checked" and "Accepted" are offered only when a device has them, because most devices never do.
     static func visibleStatuses(present: Set<SecurityStatus>, active: Set<SecurityStatus>) -> [SecurityStatus] {
-        SecurityStatus.allCases.filter { $0 != .notChecked || present.contains($0) || active.contains($0) }
+        SecurityStatus.allCases.filter { ($0 != .notChecked && $0 != .accepted) || present.contains($0) || active.contains($0) }
     }
 
     private func secChip(_ status: SecurityStatus?, _ label: String) -> some View {

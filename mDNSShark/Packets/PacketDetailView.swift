@@ -4,6 +4,10 @@ import SwiftUI
 struct PacketDetailView: View {
     let packet: PacketModel
 
+    static let proxiedNote = "The payload is what the server sent. Headers, sequence numbers, window size and timing are the relay's (stream-proxied, not wire-captured)."
+    /// The packet itself does not record whether its connection was inspected.
+    static let inspectedNote = "Stream-proxied, not wire-captured. If TLS Inspection was on, mDNSShark answered this handshake and encrypted these bytes itself, so they are not the server's; the decrypted request shows what the server sent. Without it, the payload is the server's."
+
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
@@ -28,7 +32,7 @@ struct PacketDetailView: View {
                         row("Protocol",    packet.protocolName)
                         row("Length",      "\(packet.length) bytes")
                         if !packet.info.isEmpty { row("Info", packet.info) }
-                        if packet.isReconstructed && !packet.isDecryptedRequest {
+                        if (packet.isReconstructed || packet.hasRelayHeaders) && !packet.isDecryptedRequest {
                             VStack(alignment: .leading, spacing: 4) {
                                 if packet.captureSource == .mdnsListener {
                                     Label("Headers Reconstructed", systemImage: "info.circle")
@@ -44,11 +48,18 @@ struct PacketDetailView: View {
                                     Text("This is a reverse lookup of a private address. mDNSShark answered it, so the DNS server above never received the question.")
                                         .font(.caption)
                                         .foregroundColor(.secondary)
+                                } else if packet.hasRelayHeaders {
+                                    Label("Headers Reconstructed", systemImage: "info.circle")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundColor(AppColors.warningText)
+                                    Text("The payload is what the server sent. mDNSShark wrote the IP and UDP headers, so TTL and identification are not from the wire.")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
                                 } else {
                                     Label("Reconstructed Inbound", systemImage: "info.circle")
                                         .font(.caption.weight(.semibold))
                                         .foregroundColor(AppColors.warningText)
-                                    Text("Inbound TCP payload is accurate. Sequence numbers and window size are approximate (stream-proxied, not wire-captured).")
+                                    Text(packet.sourcePort == 443 ? Self.inspectedNote : Self.proxiedNote)
                                         .font(.caption)
                                         .foregroundColor(.secondary)
                                 }

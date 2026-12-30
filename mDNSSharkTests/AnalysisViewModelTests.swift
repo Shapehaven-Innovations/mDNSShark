@@ -56,6 +56,22 @@ struct AnalysisViewModelTests {
         #expect(step.totalPackets == 4)
     }
 
+    @Test("own scan packets and decrypted requests are counted apart from the phone's traffic")
+    func ownScanIsLeftOut() {
+        let at = Date()
+        func http(_ ip: String, _ info: String = "") -> PacketModel {
+            PacketModel(frameNumber: 1, timestamp: at, sourceIP: "100.64.0.1", destinationIP: ip, sourcePort: 5000, destinationPort: 80,
+                        protocolName: "HTTP", length: 60, info: info, hexDump: "", direction: .outbound)
+        }
+        let scan = ScanTrafficFilter(probes: [.init(ip: "192.168.1.5", port: 80, at: at)])
+        let vm = AnalysisViewModel()
+        vm.ingest(packets: [http("192.168.1.5"), http("93.184.216.34"), pkt("TCP", 40), http("1.1.1.1", PacketModel.tlsDecryptedInfo)], ownScan: scan)
+        #expect(vm.totalPackets == 3 && vm.ownScanPackets == 1 && vm.decryptedRequests == 1)
+        #expect(vm.protocolDistribution == ["HTTP": 50, "TCP": 50] && vm.outboundBytes == 100)
+        vm.ingest(packets: [], ownScan: scan)
+        #expect(vm.ownScanPackets == 0 && vm.decryptedRequests == 0)
+    }
+
     @Test("an emptied capture clears the totals and the protocol percentages")
     func resetClearsDistribution() {
         let vm = AnalysisViewModel()

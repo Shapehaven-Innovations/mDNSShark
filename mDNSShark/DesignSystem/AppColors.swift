@@ -5,7 +5,7 @@ extension SecurityStatus {
     /// The plain status colour for symbols, dots and borders; text and badges use `textColor` and `badgeColor`.
     var color: Color {
         switch self {
-        case .pending, .notChecked: return AppColors.pending
+        case .pending, .notChecked, .accepted: return AppColors.pending
         case .secure:   return AppColors.secure
         case .warning:  return AppColors.warning
         case .critical: return AppColors.critical
@@ -14,7 +14,7 @@ extension SecurityStatus {
 
     var textColor: Color {
         switch self {
-        case .pending, .notChecked: return AppColors.pendingText
+        case .pending, .notChecked, .accepted: return AppColors.pendingText
         case .secure:   return AppColors.secureText
         case .warning:  return AppColors.warningText
         case .critical: return AppColors.criticalText
@@ -23,7 +23,7 @@ extension SecurityStatus {
 
     var badgeColor: Color {
         switch self {
-        case .pending, .notChecked: return AppColors.Badge.neutral
+        case .pending, .notChecked, .accepted: return AppColors.Badge.neutral
         case .secure:   return AppColors.Badge.secure
         case .warning:  return AppColors.Badge.warning
         case .critical: return AppColors.Badge.critical

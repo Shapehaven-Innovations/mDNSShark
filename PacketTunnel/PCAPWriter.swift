@@ -104,7 +104,7 @@ final class PCAPWriter {
             "reconstructedPackets": result.reconstructed,
             "decryptedRequests": decryptedRequests,
             "clampedTimestamps": result.clampedTimestamps,
-            "disclaimer": "Inbound TCP packets are stream-proxied. Payload bytes are accurate. TCP sequence numbers and window sizes are approximate, so the Wireshark filter !tcp.analysis.flags can hide false warnings. This phone appears as the tunnelIP address, not its Wi-Fi IP."
+            "disclaimer": "Inbound packets are stream-proxied: their headers and handshake timing are the relay's. Payload bytes are the server's, except on TCP 443 with TLS Inspection on, where mDNSShark answers the handshake and encrypts the bytes itself. TCP sequence numbers and window sizes are approximate, so the Wireshark filter !tcp.analysis.flags can hide false warnings. This phone appears as the tunnelIP address, not its Wi-Fi IP."
         ]
         let failed = queue.sync { failedWrites }
         if failed > 0 { meta["failedPacketWrites"] = failed }

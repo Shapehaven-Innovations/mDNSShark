@@ -115,7 +115,10 @@ struct PacketCaptureScreen: View {
             .onChange(of: searchKey, initial: true) { startSearch() }
             .sheet(isPresented: $showWarning) {
                 CaptureWarningSheet(
-                    onConfirm: { captureManager.startCapture() },
+                    onConfirm: {
+                        coordinator.clearTLSError()
+                        captureManager.startCapture()
+                    },
                     isPresented: $showWarning
                 )
                 .presentationDetents([PresentationDetent.medium])
@@ -321,7 +324,8 @@ struct PacketCaptureScreen: View {
 
     private func packetList(_ shown: [PacketModel], hiddenScan: Int) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            caption(PacketListHeader.text(isCapturing: captureManager.isCapturing, shown: shown.count, total: captureManager.packets.count,
+            caption(PacketListHeader.text(isCapturing: captureManager.isCapturing, shown: shown.count,
+                                          decrypted: shown.count(where: \.isDecryptedRequest), total: captureManager.packets.count,
                                           hiddenScan: hiddenScan, isSearching: isSearching))
             // Lazy, because a capture can hold thousands of packets.
             LazyVStack(spacing: 0) {

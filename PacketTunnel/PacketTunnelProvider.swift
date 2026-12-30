@@ -189,7 +189,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             // Only packets written to the pcap consume a frame number, so app frame N is Wireshark frame N.
             self.sequence.recordFrame()
             self.packetLog.append(packet)
-            self.pcapWriter.appendPacket(rawIP, at: packet.timestamp, isReconstructed: isReconstructed)
+            // Every inbound packet has headers the relay wrote, UDP replies too.
+            self.pcapWriter.appendPacket(rawIP, at: packet.timestamp, isReconstructed: isReconstructed || direction == .inbound)
         }
     }
 

@@ -40,6 +40,17 @@ struct SecurityBasicsTests {
         #expect(some.securityVerdict == .allClear)
     }
 
+    @Test("accepted findings are never All clear")
+    func accepted() {
+        let counts = StatusCounts(total: 3, secure: 2, warning: 0, critical: 0, pending: 0, accepted: 1)
+        #expect(counts.securityVerdict == .accepted(1) && counts.securityVerdict.hero == .count(0, unit: "issues"))
+        #expect(SecurityAccessoryModel.inlineText(counts, stale: false) == "0 issues, 1 accepted")
+        #expect(SnapshotFormatting.securityAccessibilityLabel(counts: counts, scannedAt: t, now: t, isStale: false, isScanRunning: false)
+                == "0 issues. 2 secure, 1 accepted, scanned just now")
+        let open = StatusCounts(total: 2, secure: 0, warning: 1, critical: 0, pending: 0, accepted: 1)
+        #expect(open.securityVerdict == .issues(1))
+    }
+
     @Test("counts saved before not checked existed still load")
     func oldCounts() throws {
         let old = Data(#"{"total":3,"secure":2,"warning":1,"critical":0,"pending":0}"#.utf8)

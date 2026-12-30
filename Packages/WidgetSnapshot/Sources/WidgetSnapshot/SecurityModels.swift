@@ -26,6 +26,8 @@ public enum SecurityVerdict: Equatable, Sendable {
     case notChecked
     case issues(Int)
     case checking(pending: Int)
+    /// Nothing open, but some findings were accepted, so it is not all clear.
+    case accepted(Int)
     case allClear
 }
 
@@ -34,6 +36,7 @@ extension StatusCounts {
         if total == 0 { return .noDevices }
         if issues > 0 { return .issues(issues) }
         if pending > 0 { return .checking(pending: pending) }
+        if accepted > 0 { return .accepted(accepted) }
         return secure == 0 ? .notChecked : .allClear
     }
 
@@ -59,7 +62,7 @@ extension SecurityVerdict {
     var hero: SecurityHero {
         switch self {
         case .issues(let n): .count(n, unit: WidgetCopy.issueUnit(n))
-        case .checking: .count(0, unit: WidgetCopy.issueUnit(0))
+        case .checking, .accepted: .count(0, unit: WidgetCopy.issueUnit(0))
         case .allClear: .title(WidgetCopy.allClear)
         case .noDevices: .title(WidgetCopy.noDevices)
         case .notChecked: .title(WidgetCopy.notChecked)
@@ -71,7 +74,7 @@ extension SecurityVerdict {
         if isStale { return "clock" }
         switch self {
         case .issues: return "exclamationmark.shield"
-        case .allClear: return "checkmark.shield"
+        case .allClear, .accepted: return "checkmark.shield"
         case .checking: return "hourglass"
         case .noDevices, .notChecked: return "questionmark.circle"
         }
@@ -126,7 +129,7 @@ public struct SecurityWidgetModel: Equatable, Sendable {
 
 /// The lock screen Security shapes (circular, rectangular, inline); they carry status by symbol and position only.
 public struct SecurityAccessoryModel: Equatable, Sendable {
-    /// Secure over all devices (secure, warning, critical, pending), or 0 when there are none.
+    /// Secure over all devices (secure, accepted, warning, critical, pending), or 0 when there are none.
     public var gaugeFraction: Double
     public var gaugeValue: Int
     public var stateSymbol: String
@@ -144,7 +147,7 @@ public struct SecurityAccessoryModel: Equatable, Sendable {
         .from(result) { s in
             let counts = s.counts, verdict = counts.securityVerdict
             let stale = !Staleness.isFresh(scannedAt: s.scannedAt, now: now)
-            let probed = counts.secure + counts.issues + counts.pending
+            let probed = counts.secure + counts.accepted + counts.issues + counts.pending
             var secondary = [CapsuleSegment(kind: .secure, count: counts.secure)]
             if counts.pending > 0 { secondary.append(CapsuleSegment(kind: .pending, count: counts.pending)) }
             let symbol = verdict.stateSymbol(isStale: stale)
@@ -169,6 +172,7 @@ public struct SecurityAccessoryModel: Equatable, Sendable {
         switch counts.securityVerdict {
         case .issues(let n): return SnapshotFormatting.issuePhrase(n)
         case .allClear: return WidgetCopy.allClear
+        case .accepted(let n): return SnapshotFormatting.issuePhrase(0) + ", \(n) accepted"
         case .checking(let p): return SnapshotFormatting.issuePhrase(0) + ", " + WidgetCopy.checking(p)
         case .noDevices: return WidgetCopy.noDevices
         case .notChecked: return WidgetCopy.notChecked

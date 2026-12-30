@@ -79,6 +79,8 @@ struct LocalDNSAnswerTests {
         }
         #expect(packet("DNS", reconstructed: true).isLocalDNSAnswer)
         #expect(!packet("DNS", reconstructed: false).isLocalDNSAnswer)
+        #expect(packet("DNS", reconstructed: false).hasRelayHeaders && packet("UDP", reconstructed: false).hasRelayHeaders)
+        #expect(!packet("DNS", reconstructed: true).hasRelayHeaders && !packet("TCP", reconstructed: true).hasRelayHeaders)
         #expect(!packet("TCP", reconstructed: true).isLocalDNSAnswer)
         #expect(!packet("mDNS", reconstructed: true, source: .mdnsListener).isLocalDNSAnswer)
     }
