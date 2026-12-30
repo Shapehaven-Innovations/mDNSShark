@@ -16,6 +16,13 @@ struct NetworksSheet: View {
                         VStack(alignment: .leading, spacing: 6) {
                             lines("Networks", scanVM.ownSubnetCIDRs)
                             lines("Gateways", scanVM.gatewaysIPv4)
+                            if let wifi = scanVM.wifiThisScan {
+                                DetailRow(label: "Wi-Fi", value: wifi.ssid, selectable: true)
+                                DetailRow(label: "Wi-Fi security", value: wifi.security?.label ?? "Unknown")
+                            } else if !scanVM.isScanning {
+                                Text("Wi-Fi name and security need a scan on Wi-Fi and packet capture set up once, which iOS requires.")
+                                    .font(.subheadline).foregroundColor(.secondary)
+                            }
                         }
                     }
                     TitledCard(title: "Devices outside this phone's network") {

@@ -42,6 +42,8 @@ struct PortScanResult {
     var refused: [Int] = []
     /// Ports that never answered, as behind a firewall that drops connections.
     var timedOut: [Int] = []
+    /// The fastest answer to a connection attempt, in seconds: an accept or a refusal, whichever came first.
+    var replyTime: TimeInterval?
 }
 
 // A simple port scanner that uses NWConnection to check TCP ports and grab banner info.
@@ -303,6 +305,7 @@ class PortScanner {
     func scan(ip: String, ports: [Int], timeout: TimeInterval, completion: @escaping (PortScanResult) -> Void) {
         var results: [ScannedPort] = []
         var refused: [Int] = [], timedOut: [Int] = []
+        var replyTime: TimeInterval?
         let resultsQueue = DispatchQueue(label: "PortScanner.results")
         let group = DispatchGroup()
         let queue = DispatchQueue.global(qos: .userInitiated)
@@ -336,6 +339,12 @@ class PortScanner {
             }
 
             let probe = ScanTrafficLedger.shared.record(ip: ip, port: port)
+            let isTLS = tlsPorts.contains(port)
+            let started = DispatchTime.now().uptimeNanoseconds
+            func noteReply() {
+                let elapsed = Double(DispatchTime.now().uptimeNanoseconds - started) / 1_000_000_000
+                resultsQueue.sync { replyTime = min(replyTime ?? elapsed, elapsed) }
+            }
             connection.stateUpdateHandler = { state in
                 ScanTrafficLedger.shared.setLocalPort(connection.localPort, of: probe)
                 switch state {
@@ -350,6 +359,8 @@ class PortScanner {
                     // closure below of its only chance to ever resolve this
                     // port.
                     readyTracker.markReady()
+                    // A TLS port is ready only after its handshake, which is not the network's delay.
+                    if !isTLS { noteReply() }
 
                     if isConnectOnly {
                         // Presence only: nothing is written or read, so the open port is recorded and the connection closed.
@@ -418,6 +429,7 @@ class PortScanner {
                     // port, even though it was TCP-reachable. See the
                     // TLS-min-version comment in connectionParameters(tls:ip:)
                     // for why this is intentionally not fixed here.
+                    if case .posix(.ECONNREFUSED) = error { noteReply() }
                     if flag.setCompleted() {
                         if let greeting, readyTracker.wasReady() { resultsQueue.sync { results.append(greeting.result(port: port)) } }
                         if case .posix(.ECONNREFUSED) = error { resultsQueue.sync { refused.append(port) } }
@@ -446,7 +458,7 @@ class PortScanner {
         }
 
         group.notify(queue: .main) {
-            resultsQueue.sync { completion(PortScanResult(open: results, refused: refused.sorted(), timedOut: timedOut.sorted())) }
+            resultsQueue.sync { completion(PortScanResult(open: results, refused: refused.sorted(), timedOut: timedOut.sorted(), replyTime: replyTime)) }
         }
     }
 }

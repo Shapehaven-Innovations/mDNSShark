@@ -36,6 +36,20 @@ struct SecurityViewModelTests {
                                  osVersion: osVersion, isPad: false, machine: "iPhone12,1")
     }
 
+    @Test("Wi-Fi without real encryption is a warning on the router only", arguments: [WiFiSecurity.open, .wep, .personal, .enterprise, nil])
+    func wifiSecurity(_ security: WiFiSecurity?) {
+        let vm = makeViewModel()
+        var router = DiscoveredDevice(hostname: "router", ipAddress: "192.168.1.1", probesSettled: true)
+        router.isDefaultGateway = true
+        vm.assess(devices: [router, DiscoveredDevice(hostname: "nas", ipAddress: "192.168.1.50", probesSettled: true)])
+        vm.wifi = WiFiNetwork(ssid: "Example", security: security)
+        let weak = security == .open || security == .wep
+        #expect(vm.warningFindings.map(\.deviceID) == (weak ? [router.id] : []))
+        #expect(vm.warningFindings.allSatisfy { $0.source == .wifi && $0.description.contains("Example") })
+        vm.wifi = nil
+        #expect(vm.warningFindings.isEmpty)
+    }
+
     @Test("a certificate with a new name or issuer is a warning, a renewed one leaves the device's status alone")
     func certificateChangeSeverity() {
         let vm = makeViewModel()

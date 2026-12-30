@@ -40,6 +40,8 @@ final class DeviceEnrichmentCoordinator {
         var upnpName: String? = nil
         /// The TCP ports that were not open, nil when this probe set did not scan ports.
         var unopened: UnopenedPorts?
+        /// How fast the device answered the port scan, nil when it did not.
+        var replyTime: TimeInterval?
     }
 
     let results = PassthroughSubject<Result, Never>()
@@ -187,7 +189,7 @@ final class DeviceEnrichmentCoordinator {
             // A scan restart cancels this task; its late answer must not land in the new scan's state.
             guard !Task.isCancelled else { return }
             results.send(Result(ip: ip, enrichments: enrichments, completesProbeSet: true, upnpName: upnpName,
-                                unopened: UnopenedPorts(refused: scan.refused, timedOut: scan.timedOut)))
+                                unopened: UnopenedPorts(refused: scan.refused, timedOut: scan.timedOut), replyTime: scan.replyTime))
         }
         activeTasks[taskID] = task
     }

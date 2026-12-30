@@ -128,9 +128,10 @@ struct ScanTrafficFilterTests {
         }
         defer { listener.cancel() }
         let port = Int(try #require(listener.port).rawValue)
-        _ = await withCheckedContinuation { done in
+        let result = await withCheckedContinuation { done in
             PortScanner().scan(ip: "127.0.0.1", ports: [port], timeout: 1) { done.resume(returning: $0) }
         }
+        #expect(try #require(result.replyTime) < 1)
         let probe = try #require(ScanTrafficLedger.shared.probes().last { $0.ip == "127.0.0.1" && $0.port == port })
         #expect(try #require(probe.localPort) != port)
     }

@@ -21,6 +21,8 @@ struct DeviceRowModel: Equatable {
     let status: SecurityStatus
     let badge: String
 
+    static let badgeTexts = ["No findings", "10 findings", SecurityStatus.pending.label, SecurityStatus.notChecked.label]
+
     init(device: DiscoveredDevice, findings: [SecurityFinding], isOwnPhone: Bool) {
         icon = device.shownIcon
         title = device.listName
@@ -84,7 +86,7 @@ struct DeviceRowView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            AppBadge(text: model.badge, color: model.status.badgeColor).fixedSize()
+            AppBadge(text: model.badge, color: model.status.badgeColor, sizedFor: DeviceRowModel.badgeTexts).fixedSize()
         }
         .padding(.vertical, 4)
         .frame(minHeight: 44)

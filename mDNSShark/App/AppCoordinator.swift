@@ -247,6 +247,10 @@ final class AppCoordinator: ObservableObject {
             }
             .store(in: &cancellables)
 
+        networkScanViewModel.$wifiThisScan
+            .sink { [weak self] in self?.securityViewModel.wifi = $0 }
+            .store(in: &cancellables)
+
         packetCaptureManager.$packets
             .sink { [weak self] packets in
                 self?.analysisViewModel.ingest(packets: packets, ownScan: ScanTrafficLedger.shared.hasProbes ? ScanTrafficLedger.shared.filter() : nil)

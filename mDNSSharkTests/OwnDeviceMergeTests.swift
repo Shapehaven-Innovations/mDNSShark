@@ -153,6 +153,23 @@ struct OwnDeviceMergeTests {
         #expect(vm.devices.allSatisfy { $0.routerName == nil })
     }
 
+    @Test("the reply time of this scan is shown, and a later silent check of the ports clears it")
+    func replyTime() throws {
+        let own = try routedPhone()
+        let vm = NetworkScanViewModel(ownAddresses: { own }, probe: { _, _ in })
+        vm.apply(raw: [sweepRow("192.168.8.45")])
+        func text() -> String? { vm.devices.first { $0.ipAddress == "192.168.8.45" }?.replyTimeText }
+        #expect(text() == nil)
+        vm.ingestEnrichment(ip: "192.168.8.45", enrichments: [], replyTime: 0.0042)
+        #expect(text() == "4 ms")
+        vm.ingestEnrichment(ip: "192.168.8.45", enrichments: [], completesProbeSet: false)
+        #expect(text() == "4 ms")
+        vm.ingestEnrichment(ip: "192.168.8.45", enrichments: [], replyTime: 0.0004)
+        #expect(text() == "Under 1 ms")
+        vm.ingestEnrichment(ip: "192.168.8.45", enrichments: [])
+        #expect(text() == nil)
+    }
+
     @Test("only a Samsung-made device is asked for its TV description, once per scan, and the answer names it")
     func samsungTV() async throws {
         let own = try routedPhone()

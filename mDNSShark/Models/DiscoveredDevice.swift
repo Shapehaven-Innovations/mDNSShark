@@ -82,6 +82,8 @@ struct DiscoveredDevice: Identifiable, Equatable {
     var ssdpServer: String?
     /// The name the router's DNS gives for this address, as received.
     var routerName: String?
+    /// Seconds until the fastest answer to this scan's connection attempts.
+    var replyTime: TimeInterval?
     /// False when every IPv4 address is outside the networks this phone or Mac is connected to (a reflected advertisement from another VLAN), nil when unknown.
     var isOnLocalSubnet: Bool?
     /// For a web port that answered with a redirect, the `Location` it sent, as received. Ports with no entry were not seen redirecting.
@@ -127,7 +129,12 @@ struct DiscoveredDevice: Identifiable, Equatable {
             && l.probeRefused == r.probeRefused
             && l.sweepOpenPorts == r.sweepOpenPorts && l.sweepRefusedPorts == r.sweepRefusedPorts
             && l.heardSSDP == r.heardSSDP && l.isAssumedGateway == r.isAssumedGateway && l.saved == r.saved
-            && l.ownModel == r.ownModel && l.routerName == r.routerName
+            && l.ownModel == r.ownModel && l.routerName == r.routerName && l.replyTime == r.replyTime
+    }
+
+    /// "4 ms", or "Under 1 ms".
+    var replyTimeText: String? {
+        replyTime.map { $0 < 0.001 ? "Under 1 ms" : "\(Int(($0 * 1_000).rounded())) ms" }
     }
 
     /// The saved name (with "(by address)" for an address-only entry) or the raw name.
