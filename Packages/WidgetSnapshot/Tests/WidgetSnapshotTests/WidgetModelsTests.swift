@@ -32,7 +32,7 @@ struct WidgetModelsTests {
         guard case .loaded(let m) = DevicesWidgetModel.make(.loaded(snapshot()), now: scan.addingTimeInterval(720), isScanRunning: false) else { Issue.record("not loaded"); return }
         #expect(m.total == 14 && m.unit == "devices" && !m.isStale)
         #expect(m.ageText == "Scanned 12 minutes ago")
-        #expect(m.accessibilityLabel == "14 devices, 9 secure, 2 warning, 1 critical, scanned 12 minutes ago")
+        #expect(m.accessibilityLabel == "14 devices, 9 no warnings, 2 warning, 1 critical, scanned 12 minutes ago")
     }
 
     @Test("one device is singular")
@@ -56,7 +56,7 @@ struct WidgetModelsTests {
         #expect(abs(m.ringFraction - 0.8) < 1e-9)
         #expect(m.ringValue == 12 && m.ringUnit == "min")
         #expect(m.title == "Last scan" && m.smallCaption == "devices" && m.mediumCaption == "192.168.1.0/24")
-        #expect(m.accessibilityLabel == "Last scan 12 minutes ago, 14 devices, 9 secure, 2 warning, 1 critical, 192.168.1.0/24")
+        #expect(m.accessibilityLabel == "Last scan 12 minutes ago, 14 devices, 9 no warnings, 2 warning, 1 critical, 192.168.1.0/24")
     }
 
     @Test("scan now small caption is singular for one device")
@@ -80,7 +80,7 @@ struct WidgetModelsTests {
         #expect(m.isStale && m.ringFraction == 0.08)
         #expect(m.ringValue == 3 && m.ringUnit == "hr")
         #expect(m.title == "Out of date" && m.smallCaption == "may differ" && m.mediumCaption == "Network may have changed")
-        #expect(m.accessibilityLabel == "Out of date, scanned 3 hours ago, 14 devices, 9 secure, 2 warning, 1 critical, may differ")
+        #expect(m.accessibilityLabel == "Out of date, scanned 3 hours ago, 14 devices, 9 no warnings, 2 warning, 1 critical, may differ")
     }
 
     @Test("ring age units", arguments: [(0.0, 0, "min"), (59, 0, "min"), (60, 1, "min"), (720, 12, "min"), (3600, 1, "hr"), (86_399, 23, "hr"), (172_800, 2, "d")])
@@ -93,7 +93,7 @@ struct WidgetModelsTests {
     func nilSubnet() {
         guard case .loaded(let m) = ScanNowWidgetModel.make(.loaded(snapshot(subnet: nil)), now: scan, isScanRunning: false) else { Issue.record("not loaded"); return }
         #expect(m.mediumCaption == "Subnet unknown")
-        #expect(m.accessibilityLabel == "Last scan just now, 14 devices, 9 secure, 2 warning, 1 critical")
+        #expect(m.accessibilityLabel == "Last scan just now, 14 devices, 9 no warnings, 2 warning, 1 critical")
     }
 
     func devicesModel(_ typeCounts: [String: Int], now: Date? = nil, running: Bool = false) -> DevicesWidgetModel? {
@@ -195,9 +195,9 @@ struct WidgetModelsTests {
     @Test("medium VoiceOver label is count, subnet, status counts, age, then the type breakdown")
     func mediumLabel() {
         let m = devicesModel(["Smart Home": 4, "Camera": 3, "TV": 1], now: scan.addingTimeInterval(720))
-        #expect(m?.mediumAccessibilityLabel == "14 devices, 192.168.1.0/24, 9 secure, 2 warning, 1 critical, scanned 12 minutes ago. By device type: 4 smart home, 3 cameras, 1 TV")
+        #expect(m?.mediumAccessibilityLabel == "14 devices, 192.168.1.0/24, 9 no warnings, 2 warning, 1 critical, scanned 12 minutes ago. By device type: 4 smart home, 3 cameras, 1 TV")
         let none = devicesModel([:], running: true)
-        #expect(none?.mediumAccessibilityLabel == "14 devices, 192.168.1.0/24, 9 secure, 2 warning, 1 critical, scanned just now. No type data, scan running")
+        #expect(none?.mediumAccessibilityLabel == "14 devices, 192.168.1.0/24, 9 no warnings, 2 warning, 1 critical, scanned just now. No type data, scan running")
         let stale = devicesModel(["TV": 2], now: scan.addingTimeInterval(3 * 3600))
         #expect(stale?.mediumAccessibilityLabel.hasPrefix("Out of date. 14 devices, 192.168.1.0/24") == true)
         #expect(stale?.isStale == true)
@@ -208,12 +208,12 @@ struct WidgetModelsTests {
         var s = snapshot(subnet: nil)
         s.typeCounts = ["TV": 2]
         guard case .loaded(let m) = DevicesWidgetModel.make(.loaded(s), now: scan, isScanRunning: false) else { Issue.record("not loaded"); return }
-        #expect(m.mediumAccessibilityLabel.hasPrefix("14 devices, 9 secure"))
+        #expect(m.mediumAccessibilityLabel.hasPrefix("14 devices, 9 no warnings"))
     }
 
     @Test("the small widget label is unchanged")
     func smallLabelUnchanged() {
-        #expect(devicesModel(["TV": 2])?.accessibilityLabel == "14 devices, 9 secure, 2 warning, 1 critical, scanned just now")
+        #expect(devicesModel(["TV": 2])?.accessibilityLabel == "14 devices, 9 no warnings, 2 warning, 1 critical, scanned just now")
     }
 
     func withBluetooth(ago: Double = 120) -> WidgetSnapshot {
@@ -227,8 +227,8 @@ struct WidgetModelsTests {
     func devicesSmallAndMediumLabelsInsertClauseBeforeRunning() {
         guard case .loaded(let m) = DevicesWidgetModel.make(.loaded(withBluetooth()), now: scan.addingTimeInterval(720), isScanRunning: true) else { Issue.record("not loaded"); return }
         #expect(m.bluetooth?.nearby == 7)
-        #expect(m.accessibilityLabel == "14 devices, 9 secure, 2 warning, 1 critical, scanned 12 minutes ago. " + clause + ", scan running")
-        #expect(m.mediumAccessibilityLabel == "14 devices, 192.168.1.0/24, 9 secure, 2 warning, 1 critical, scanned 12 minutes ago. No type data. " + clause + ", scan running")
+        #expect(m.accessibilityLabel == "14 devices, 9 no warnings, 2 warning, 1 critical, scanned 12 minutes ago. " + clause + ", scan running")
+        #expect(m.mediumAccessibilityLabel == "14 devices, 192.168.1.0/24, 9 no warnings, 2 warning, 1 critical, scanned 12 minutes ago. No type data. " + clause + ", scan running")
         guard case .loaded(let idle) = DevicesWidgetModel.make(.loaded(withBluetooth()), now: scan.addingTimeInterval(720), isScanRunning: false) else { Issue.record("not loaded"); return }
         #expect(idle.accessibilityLabel.hasSuffix(". " + clause))
         #expect(devicesModel([:])?.bluetooth == nil)
@@ -237,11 +237,11 @@ struct WidgetModelsTests {
     @Test("scan now fresh and stale labels insert the Bluetooth clause before scan running")
     func scanNowFreshAndStaleInsertClause() {
         guard case .loaded(let fresh) = ScanNowWidgetModel.make(.loaded(withBluetooth()), now: scan.addingTimeInterval(720), isScanRunning: true) else { Issue.record("not loaded"); return }
-        #expect(fresh.accessibilityLabel == "Last scan 12 minutes ago, 14 devices, 9 secure, 2 warning, 1 critical, 192.168.1.0/24. " + clause + ", scan running")
+        #expect(fresh.accessibilityLabel == "Last scan 12 minutes ago, 14 devices, 9 no warnings, 2 warning, 1 critical, 192.168.1.0/24. " + clause + ", scan running")
         var s = snapshot()
         s.bluetooth = BluetoothSummary(scannedAt: scan.addingTimeInterval(3 * 3600 - 600), nearby: 7)
         guard case .loaded(let stale) = ScanNowWidgetModel.make(.loaded(s), now: scan.addingTimeInterval(3 * 3600 + 5), isScanRunning: false) else { Issue.record("not loaded"); return }
         #expect(stale.isStale && stale.bluetooth?.isStale == false)
-        #expect(stale.accessibilityLabel == "Out of date, scanned 3 hours ago, 14 devices, 9 secure, 2 warning, 1 critical, may differ. 7 Bluetooth devices nearby, Bluetooth scanned 10 minutes ago")
+        #expect(stale.accessibilityLabel == "Out of date, scanned 3 hours ago, 14 devices, 9 no warnings, 2 warning, 1 critical, may differ. 7 Bluetooth devices nearby, Bluetooth scanned 10 minutes ago")
     }
 }

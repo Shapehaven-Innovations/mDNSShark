@@ -46,7 +46,7 @@ struct IssueChartTests {
     func allZero() {
         let chart = IssueChart.make(h(Array(repeating: (0, 0), count: 5)))
         #expect(chart.yMax == 3 && chart.slots.compactMap { $0 }.allSatisfy { $0.total == 0 })
-        #expect(chart.note == "No issues in the last 5 scans")
+        #expect(chart.note == "No warnings in the last 5 scans")
     }
 
     @Test("empty history has no bars and the no-history note")
@@ -64,8 +64,8 @@ struct IssueChartTests {
     @Test("VoiceOver lists every scan oldest to latest and the latest split")
     func spoken() {
         #expect(IssueChart.make(h(mockup)).accessibilityLabel ==
-                "Issues per scan, oldest to latest: 1, 1, 2, 3, 2, 2, 1, 2, 3, 3, 3, 3. Latest scan 3 issues: 1 critical, 2 warning")
-        #expect(IssueChart.make(h([(0, 0)])).accessibilityLabel == "Issues per scan: 1 of 12 scans so far. Latest scan 0 issues")
+                "Warnings per scan, oldest to latest: 1, 1, 2, 3, 2, 2, 1, 2, 3, 3, 3, 3. Latest scan 3 warnings: 1 critical, 2 warning")
+        #expect(IssueChart.make(h([(0, 0)])).accessibilityLabel == "Warnings per scan: 1 of 12 scans so far. Latest scan 0 warnings")
         #expect(IssueChart.make([]).accessibilityLabel == WidgetCopy.noHistory)
     }
 }

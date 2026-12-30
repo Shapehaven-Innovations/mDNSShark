@@ -9,7 +9,7 @@ struct SecurityBasicsTests {
         StatusCounts(total: s + w + cr + p, secure: s, warning: w, critical: cr, pending: p)
     }
 
-    @Test("All clear needs a secure device, no issues and nothing pending")
+    @Test("No warnings needs a secure device, no warnings and nothing pending")
     func allClearNeedsSecure() {
         #expect(c(2, 0, 0, 0).isAllClear)
         #expect(!c(4, 0, 0, 1).isAllClear)
@@ -17,7 +17,7 @@ struct SecurityBasicsTests {
         #expect(!StatusCounts.zero.isAllClear)
     }
 
-    @Test("verdicts follow issues, then pending, then secure")
+    @Test("verdicts follow warnings, then pending, then secure")
     func verdicts() {
         #expect(StatusCounts.zero.securityVerdict == .noDevices)
         #expect(c(9, 2, 1, 0).securityVerdict == .issues(3))
@@ -26,7 +26,7 @@ struct SecurityBasicsTests {
         #expect(c(12, 0, 0, 0).securityVerdict == .allClear)
     }
 
-    @Test("a scan that checked nothing is never All clear")
+    @Test("a scan that checked nothing is never No warnings")
     func notChecked() {
         let none = StatusCounts(total: 4, secure: 0, warning: 0, critical: 0, pending: 0, notChecked: 4)
         #expect(none.securityVerdict != .allClear)
@@ -34,19 +34,19 @@ struct SecurityBasicsTests {
         #expect(none.securityVerdict.hero == .title("Not checked"))
         #expect(none.securityVerdict.stateSymbol(isStale: false) == "questionmark.circle")
         #expect(SnapshotFormatting.securityAccessibilityLabel(counts: none, scannedAt: t, now: t, isStale: false, isScanRunning: false)
-                == "Not checked. 0 secure, 4 not checked, scanned just now")
+                == "Not checked. 0 no warnings, 4 not checked, scanned just now")
         #expect(SnapshotFormatting.statusPhrases(none).last == "4 not checked")
         let some = StatusCounts(total: 4, secure: 1, warning: 0, critical: 0, pending: 0, notChecked: 3)
         #expect(some.securityVerdict == .allClear)
     }
 
-    @Test("accepted findings are never All clear")
+    @Test("accepted findings are never No warnings")
     func accepted() {
         let counts = StatusCounts(total: 3, secure: 2, warning: 0, critical: 0, pending: 0, accepted: 1)
-        #expect(counts.securityVerdict == .accepted(1) && counts.securityVerdict.hero == .count(0, unit: "issues"))
-        #expect(SecurityAccessoryModel.inlineText(counts, stale: false) == "0 issues, 1 accepted")
+        #expect(counts.securityVerdict == .accepted(1) && counts.securityVerdict.hero == .count(0, unit: "warnings"))
+        #expect(SecurityAccessoryModel.inlineText(counts, stale: false) == "0 warnings, 1 accepted")
         #expect(SnapshotFormatting.securityAccessibilityLabel(counts: counts, scannedAt: t, now: t, isStale: false, isScanRunning: false)
-                == "0 issues. 2 secure, 1 accepted, scanned just now")
+                == "0 warnings. 2 no warnings, 1 accepted, scanned just now")
         let open = StatusCounts(total: 2, secure: 0, warning: 1, critical: 0, pending: 0, accepted: 1)
         #expect(open.securityVerdict == .issues(1))
     }
@@ -78,11 +78,11 @@ struct SecurityBasicsTests {
         #expect(SnapshotFormatting.shortAge(since: t, now: t.addingTimeInterval(seconds)) == text)
     }
 
-    @Test("issue phrase is singular only for one")
+    @Test("warning phrase is singular only for one")
     func issuePhrase() {
-        #expect(SnapshotFormatting.issuePhrase(0) == "0 issues")
-        #expect(SnapshotFormatting.issuePhrase(1) == "1 issue")
-        #expect(SnapshotFormatting.issuePhrase(3) == "3 issues")
+        #expect(SnapshotFormatting.issuePhrase(0) == "0 warnings")
+        #expect(SnapshotFormatting.issuePhrase(1) == "1 warning")
+        #expect(SnapshotFormatting.issuePhrase(3) == "3 warnings")
     }
 
     @Test("the security link opens the Security tab")
@@ -94,11 +94,11 @@ struct SecurityBasicsTests {
             SnapshotFormatting.securityAccessibilityLabel(counts: counts, scannedAt: t, now: t.addingTimeInterval(120),
                                                           isStale: stale, isScanRunning: running)
         }
-        #expect(l(c(9, 2, 1, 0)) == "3 issues: 1 critical, 2 warning. 9 secure, scanned 2 minutes ago")
-        #expect(l(c(12, 0, 0, 0)) == "All clear. 12 secure, scanned 2 minutes ago")
-        #expect(l(c(9, 0, 0, 2)) == "0 issues, 2 still being checked. 9 secure, 2 pending, scanned 2 minutes ago")
+        #expect(l(c(9, 2, 1, 0)) == "3 warnings: 1 critical, 2 warning. 9 no warnings, scanned 2 minutes ago")
+        #expect(l(c(12, 0, 0, 0)) == "No warnings. 12 no warnings, scanned 2 minutes ago")
+        #expect(l(c(9, 0, 0, 2)) == "0 warnings, 2 still being checked. 9 no warnings, 2 pending, scanned 2 minutes ago")
         #expect(l(.zero) == "No devices found, scanned 2 minutes ago")
-        #expect(l(c(9, 2, 1, 0), stale: true, running: true).hasPrefix("Out of date. 3 issues"))
+        #expect(l(c(9, 2, 1, 0), stale: true, running: true).hasPrefix("Out of date. 3 warnings"))
         #expect(l(c(9, 2, 1, 0), stale: true, running: true).hasSuffix("scanned 2 minutes ago, scan running"))
     }
 }

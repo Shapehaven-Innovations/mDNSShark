@@ -11,7 +11,7 @@ struct SecurityWidget: Widget {
             SecurityWidgetView(entry: entry)
         }
         .configurationDisplayName("Security at a Glance")
-        .description("Issues found by your last scan, including devices not probed.")
+        .description("Warnings from your last scan, including devices not probed.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge,
                             .accessoryCircular, .accessoryRectangular, .accessoryInline])
     }

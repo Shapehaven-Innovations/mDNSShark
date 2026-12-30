@@ -1,13 +1,14 @@
 // mDNSShark/Models/TopologyNode.swift
 import Foundation
 import CoreGraphics
+import WidgetSnapshot
 
 /// The one device status every screen uses (header, Topology, Devices, legend). `pending` is a device whose probes have not settled yet,
 /// `notChecked` one that got none because it has no private address.
-/// Secure means no warning or critical finding about the device itself; informational and vendor-advisory findings never change it.
-/// `accepted` is a device whose only warnings or critical findings were accepted: they are still there, so it is not secure.
+/// The worst finding names the status; vendor advisories count as informational, since they are about the maker.
+/// `accepted` is a device whose only warnings or critical findings were accepted: they are still there, so it is not free of findings.
 enum SecurityStatus: Hashable, CaseIterable {
-    case pending, notChecked, secure, accepted, warning, critical
+    case pending, notChecked, noFindings, informational, accepted, warning, critical
 
     /// Findings alone never colour a device whose probes are still running.
     static func of(findings: [SecurityFinding], coverage: ProbeCoverage) -> SecurityStatus {
@@ -17,21 +18,25 @@ enum SecurityStatus: Hashable, CaseIterable {
         case .warning:  return .warning
         default:
             if findings.contains(where: { $0.acceptedAt != nil && $0.severity >= .warning && $0.source != .vendorAdvisory }) { return .accepted }
-            return coverage == .probed ? .secure : .notChecked
+            guard coverage == .probed else { return .notChecked }
+            return findings.isEmpty ? .noFindings : .informational
         }
     }
 
-    var label: String { accessibilityName.prefix(1).uppercased() + accessibilityName.dropFirst() }
+    var label: String { term.label }
 
     /// Spoken form for VoiceOver, since the UI otherwise conveys the status by border colour alone.
-    var accessibilityName: String {
+    var accessibilityName: String { term.word }
+
+    var term: FindingTerm {
         switch self {
-        case .pending:       return "pending"
-        case .notChecked:    return "not checked"
-        case .secure:        return "secure"
-        case .accepted:      return "accepted"
-        case .warning:       return "warning"
-        case .critical:      return "critical"
+        case .pending:       return .pending
+        case .notChecked:    return .notChecked
+        case .noFindings:    return .noFindings
+        case .informational: return .informational
+        case .accepted:      return .accepted
+        case .warning:       return .warning
+        case .critical:      return .critical
         }
     }
 }

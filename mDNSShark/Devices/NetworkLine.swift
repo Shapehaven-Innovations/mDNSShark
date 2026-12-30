@@ -1,5 +1,6 @@
 // mDNSShark/Devices/NetworkLine.swift
 import SwiftUI
+import WidgetSnapshot
 
 /// The line above the device list: the network, how many devices, and how many are in each status.
 struct NetworkLine: Equatable {
@@ -7,7 +8,7 @@ struct NetworkLine: Equatable {
         let status: SecurityStatus
         let count: Int
         var id: SecurityStatus { status }
-        var text: String { "\(count) \(status.accessibilityName)" }
+        var text: String { status.term.devices(count) }
     }
 
     let network: String
@@ -20,7 +21,7 @@ struct NetworkLine: Equatable {
         let devices = "\(total) \(total == 1 ? "device" : "devices")"
         network = cidr == "Unknown" || cidr.isEmpty ? devices : "\(cidr) · \(devices)"
         activity = isScanning ? "Scanning…" : nil
-        statuses = isScanning ? [] : [SecurityStatus.secure, .accepted, .warning, .critical, .pending, .notChecked].compactMap { status in
+        statuses = isScanning ? [] : [SecurityStatus.noFindings, .informational, .accepted, .warning, .critical, .pending, .notChecked].compactMap { status in
             guard let count = counts[status], count > 0 else { return nil }
             return StatusCount(status: status, count: count)
         }

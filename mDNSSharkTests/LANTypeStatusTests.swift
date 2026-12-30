@@ -214,7 +214,7 @@ struct LANTypeStatusTests {
 
     @Test func widgetUsesCustomNameAndOverride() {
         let d = device("raw-host", "192.168.1.60", saved: record(name: "Den TV", type: .printer))
-        let input = WidgetSnapshotWriter.Input(devices: [d], status: { _ in .secure }, ownAddressKeys: [], subnet: nil)
+        let input = WidgetSnapshotWriter.Input(devices: [d], status: { _ in .noFindings }, ownAddressKeys: [], subnet: nil)
         let snap = WidgetSnapshotWriter.makeSnapshot(input: input, previous: nil, seen: [:], now: t0, newScan: true).snapshot
         let brief = snap.topology.first
         #expect(brief?.name == "Den TV")

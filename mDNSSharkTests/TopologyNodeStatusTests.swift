@@ -24,7 +24,7 @@ struct TopologyNodeStatusTests {
     func settledWithNoFindingsIsSecure() {
         var device = DiscoveredDevice(hostname: "mac", ipAddress: "192.168.1.10")
         device.probesSettled = true
-        #expect(TopologyNode(device: device).securityStatus == .secure)
+        #expect(TopologyNode(device: device).securityStatus == .noFindings)
     }
 
     @Test("a settled device takes the colour of its worst finding")
@@ -46,17 +46,17 @@ struct TopologyNodeStatusTests {
     func pendingChipShowsPendingOnly() {
         #expect(TopologyNode.matchesFilters(.pending, [.pending]))
         #expect(TopologyNode.matchesFilters(.pending, [.pending, .critical]))
-        #expect(!TopologyNode.matchesFilters(.pending, [.secure]))
-        #expect(!TopologyNode.matchesFilters(.pending, [.secure, .warning, .critical]))
-        #expect(!TopologyNode.matchesFilters(.secure, [.pending]))
+        #expect(!TopologyNode.matchesFilters(.pending, [.noFindings]))
+        #expect(!TopologyNode.matchesFilters(.pending, [.noFindings, .warning, .critical]))
+        #expect(!TopologyNode.matchesFilters(.noFindings, [.pending]))
     }
 
     @Test("each chip shows only its own status")
     func eachChipShowsOnlyItsOwnStatus() {
-        #expect(TopologyNode.matchesFilters(.secure, [.secure]))
+        #expect(TopologyNode.matchesFilters(.noFindings, [.noFindings]))
         #expect(TopologyNode.matchesFilters(.warning, [.warning]))
         #expect(!TopologyNode.matchesFilters(.warning, [.critical]))
-        #expect(!TopologyNode.matchesFilters(.critical, [.secure, .warning]))
+        #expect(!TopologyNode.matchesFilters(.critical, [.noFindings, .warning]))
     }
 
     @Test("the node's VoiceOver label names the host, address and status")
@@ -72,7 +72,7 @@ struct TopologyNodeStatusTests {
 
         var secure = DiscoveredDevice(hostname: "mac", ipAddress: "192.168.1.10")
         secure.probesSettled = true
-        #expect(TopologyNode(device: secure).accessibilityLabel == "mac, 192.168.1.10, secure")
+        #expect(TopologyNode(device: secure).accessibilityLabel == "mac, 192.168.1.10, no findings")
     }
 
     @Test("a vendor advisory is spoken because its badge is otherwise only an icon")
@@ -81,8 +81,8 @@ struct TopologyNodeStatusTests {
         device.probesSettled = true
         device.securityFindings = [SecurityFinding(deviceID: device.id, deviceName: "tv", deviceIcon: "tv", severity: .informational,
                                                    title: "t", description: "d", recommendation: "r", source: .vendorAdvisory)]
-        // A vendor advisory flags the manufacturer, not the device, so it never changes the status itself.
-        #expect(TopologyNode(device: device).accessibilityLabel == "tv, 192.168.1.30, secure, vendor advisory")
+        // A vendor advisory is about the maker, so whatever its severity it only makes the device informational.
+        #expect(TopologyNode(device: device).accessibilityLabel == "tv, 192.168.1.30, informational, vendor advisory")
     }
 
     @Test("off-network is spoken last")
@@ -101,7 +101,7 @@ struct TopologyNodeStatusTests {
         #expect(ServicesGroupNodeView.accessibilityLabel(count: 3) == "3 services without a device")
     }
 
-    @Test("the one status rule: unsettled is pending, worst device finding wins, info and vendor findings stay secure")
+    @Test("the one status rule: unsettled is pending, worst device finding wins, info and vendor findings are informational")
     func statusRule() {
         let id = UUID()
         func f(_ severity: Severity, vendor: Bool = false) -> SecurityFinding {
@@ -109,9 +109,9 @@ struct TopologyNodeStatusTests {
                             recommendation: "r", source: vendor ? .vendorAdvisory : .portRule)
         }
         #expect(SecurityStatus.of(findings: [f(.critical)], coverage: .pending) == .pending)
-        #expect(SecurityStatus.of(findings: [], coverage: .probed) == .secure)
-        #expect(SecurityStatus.of(findings: [f(.informational)], coverage: .probed) == .secure)
-        #expect(SecurityStatus.of(findings: [f(.warning, vendor: true)], coverage: .probed) == .secure)
+        #expect(SecurityStatus.of(findings: [], coverage: .probed) == .noFindings)
+        #expect(SecurityStatus.of(findings: [f(.informational)], coverage: .probed) == .informational)
+        #expect(SecurityStatus.of(findings: [f(.warning, vendor: true)], coverage: .probed) == .informational)
         #expect(SecurityStatus.of(findings: [f(.warning), f(.informational)], coverage: .probed) == .warning)
         #expect(SecurityStatus.of(findings: [f(.warning), f(.critical)], coverage: .probed) == .critical)
     }
@@ -127,9 +127,9 @@ struct TopologyNodeStatusTests {
         #expect(SecurityStatus.of(findings: [f(.warning, accepted: true)], coverage: .probed) == .accepted)
         #expect(SecurityStatus.of(findings: [f(.critical, accepted: true), f(.informational, accepted: false)], coverage: .probed) == .accepted)
         #expect(SecurityStatus.of(findings: [f(.critical, accepted: true), f(.warning, accepted: false)], coverage: .probed) == .warning)
-        #expect(SecurityStatus.of(findings: [f(.informational, accepted: true)], coverage: .probed) == .secure)
+        #expect(SecurityStatus.of(findings: [f(.informational, accepted: true)], coverage: .probed) == .informational)
         #expect(SecurityStatus.of(findings: [f(.warning, accepted: true)], coverage: .pending) == .pending)
-        #expect(!TopologyView.visibleStatuses(present: [.secure], active: []).contains(.accepted))
+        #expect(!TopologyView.visibleStatuses(present: [.noFindings], active: []).contains(.accepted))
         #expect(TopologyView.visibleStatuses(present: [.accepted], active: []).contains(.accepted))
     }
 

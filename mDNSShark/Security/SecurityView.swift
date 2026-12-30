@@ -1,5 +1,6 @@
 // mDNSShark/Security/SecurityView.swift
 import SwiftUI
+import WidgetSnapshot
 
 struct SecurityView: View {
     @EnvironmentObject var securityVM: SecurityViewModel
@@ -26,7 +27,7 @@ struct SecurityView: View {
                     scopeSection
                 } else {
                     ScanEmptyState(symbol: vm.coverage == nil ? "checkmark.shield" : "questionmark.circle",
-                                   title: vm.coverage?.emptyTitle ?? "No findings", text: vm.coverage?.text ?? "Run a scan to assess your network.")
+                                   title: vm.coverage?.emptyTitle ?? FindingTerm.noFindings.label, text: vm.coverage?.text ?? "Run a scan to assess your network.")
                         .clearListRow()
                 }
                 refreshSection
@@ -74,7 +75,7 @@ struct SecurityView: View {
 
     private var tabPicker: some View {
         Picker("Findings", selection: $tab) {
-            ForEach(SecurityTab.allCases) { Text("\($0.rawValue) \(findings(in: $0).count)").tag($0) }
+            ForEach(SecurityTab.allCases) { Text("\($0.label) \(findings(in: $0).count)").tag($0) }
         }
         .pickerStyle(.segmented)
         .clearListRow()
@@ -193,14 +194,22 @@ struct SecurityView: View {
     }
 }
 
-enum SecurityTab: String, CaseIterable, Identifiable {
-    case warnings = "Warnings", info = "Info", accepted = "Accepted"
-    var id: String { rawValue }
+enum SecurityTab: CaseIterable, Identifiable {
+    case warnings, info, accepted
+    var id: Self { self }
+
+    var label: String {
+        switch self {
+        case .warnings: return FindingTerm.warning.plural
+        case .info: return FindingTerm.informational.plural
+        case .accepted: return FindingTerm.accepted.plural
+        }
+    }
 
     var emptyText: String {
         switch self {
-        case .warnings: return "No warnings on the checked ports."
-        case .info: return "No notes."
+        case .warnings: return "\(FindingTerm.noWarnings.label) on the checked ports."
+        case .info: return "No \(FindingTerm.informational.word) findings."
         case .accepted: return "Findings you accept are listed here."
         }
     }
@@ -209,8 +218,8 @@ enum SecurityTab: String, CaseIterable, Identifiable {
 enum SecurityHeadline {
     /// Never says all is fine when nothing was checked.
     static func text(critical: Int, warnings: Int, coverage: ScanCoverage?) -> String {
-        let parts = [critical > 0 ? "\(critical) critical" : nil, warnings > 0 ? "\(warnings) \(warnings == 1 ? "warning" : "warnings")" : nil].compactMap { $0 }
+        let parts = [critical > 0 ? FindingTerm.critical.count(critical) : nil, warnings > 0 ? FindingTerm.warning.count(warnings) : nil].compactMap { $0 }
         if !parts.isEmpty { return parts.joined(separator: ", ") }
-        return coverage.map { $0.checked == 0 ? $0.emptyTitle : "No warnings" } ?? "No findings"
+        return coverage.map { $0.checked == 0 ? $0.emptyTitle : FindingTerm.noWarnings.label } ?? FindingTerm.noFindings.label
     }
 }

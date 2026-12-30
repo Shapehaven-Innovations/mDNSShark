@@ -28,10 +28,10 @@ struct SecurityWidgetModelTests {
         #expect(SecurityAccessoryModel.make(.newer(version: 2), now: scan, isScanRunning: false) == .needsUpdate)
     }
 
-    @Test("issues: hero count, worst symbol, literal grid and captions")
+    @Test("warnings: hero count, worst symbol, literal grid and captions")
     func issuesHome() {
         let m = home(c(9, 2, 1, 0))!
-        #expect(m.hero == .count(3, unit: "issues") && m.headerSymbol == .critical)
+        #expect(m.hero == .count(3, unit: "warnings") && m.headerSymbol == .critical)
         #expect(m.grid.map(\.count) == [9, 2, 1] && m.grid.map(\.kind) == [.secure, .warning, .critical])
         #expect(m.smallCaption == "2 min ago" && m.ageText == "Scanned 2 min ago")
         #expect(m.largeCaption == "Scanned 2 min ago" && m.checkingNote == nil)
@@ -40,14 +40,14 @@ struct SecurityWidgetModelTests {
     @Test("all clear shows the title")
     func allClearSmall() {
         let m = home(c(12, 0, 0, 0))!
-        #expect(m.hero == .title("All clear") && m.headerSymbol == .secure)
+        #expect(m.hero == .title("No warnings") && m.headerSymbol == .secure)
         #expect(m.smallCaption == "2 min ago")
     }
 
     @Test("pending blocks all clear and adds a checking note")
     func pendingBlocks() {
         let m = home(c(9, 0, 0, 2))!
-        #expect(m.hero == .count(0, unit: "issues") && m.checkingNote == "2 checking" && m.headerSymbol == .pending)
+        #expect(m.hero == .count(0, unit: "warnings") && m.checkingNote == "2 checking" && m.headerSymbol == .pending)
     }
 
     @Test("stale is flagged and prefixed in every label")
@@ -56,7 +56,7 @@ struct SecurityWidgetModelTests {
         #expect(m.isStale && m.accessibilityLabel.hasPrefix("Out of date. "))
         let a = lock(c(12, 0, 0, 0), after: 3 * 3600)!
         #expect(a.isStale && a.stateSymbol == "clock" && a.rectTitle == "Out of date")
-        #expect(a.inlineText == "Out of date, 0 issues" && a.inlineSymbol == "clock")
+        #expect(a.inlineText == "Out of date, 0 warnings" && a.inlineSymbol == "clock")
     }
 
     @Test("gauge is secure over total, pending counted as not secure")
@@ -68,12 +68,12 @@ struct SecurityWidgetModelTests {
 
     @Test("inline texts per verdict")
     func inlineTexts() {
-        #expect(lock(c(9, 2, 1, 0))!.inlineText == "3 issues")
-        #expect(lock(c(12, 0, 0, 0))!.inlineText == "All clear")
-        #expect(lock(c(9, 0, 0, 2))!.inlineText == "0 issues, 2 checking")
+        #expect(lock(c(9, 2, 1, 0))!.inlineText == "3 warnings")
+        #expect(lock(c(12, 0, 0, 0))!.inlineText == "No warnings")
+        #expect(lock(c(9, 0, 0, 2))!.inlineText == "0 warnings, 2 checking")
     }
 
-    @Test("rectangular rows: issues first, then secure, pending appended")
+    @Test("rectangular rows: warnings first, then secure, pending appended")
     func rows() {
         let a = lock(c(9, 2, 1, 1))!
         #expect(a.primaryRow.map(\.kind) == [.critical, .warning] && a.primaryRow.map(\.count) == [1, 2])
@@ -96,7 +96,7 @@ struct SecurityWidgetModelTests {
         let m = home(c(9, 2, 1, 0), running: true)!
         #expect(m.accessibilityLabel.hasSuffix(", scan running"))
         #expect(m.largeAccessibilityLabel.hasSuffix(m.chart.accessibilityLabel + ", scan running"))
-        #expect(!m.largeAccessibilityLabel.contains("scan running. Issues per scan"))
+        #expect(!m.largeAccessibilityLabel.contains("scan running. Warnings per scan"))
     }
 
     func btSnap(_ counts: StatusCounts) -> SnapshotDecodeResult<WidgetSnapshot> {

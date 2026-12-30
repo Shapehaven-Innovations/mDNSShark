@@ -58,6 +58,6 @@ struct SecureCountTests {
         let all = [away, refused, device("c", ip: "192.168.1.12", settled: true)]
         vm.assess(devices: all)
         #expect(vm.secureDeviceCount(among: all) == 2)
-        #expect(vm.statusCounts(among: all)[.secure] == 2)
+        #expect(vm.statusCounts(among: all)[.noFindings] == 2)
     }
 }

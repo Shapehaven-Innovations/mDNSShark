@@ -9,7 +9,7 @@ extension StatusKind {
         case .secure: WidgetCopy.secure
         case .warning: WidgetCopy.warning
         case .critical: WidgetCopy.critical
-        case .pending: "Pending"
+        case .pending: FindingTerm.pending.label
         }
     }
 }

@@ -6,7 +6,8 @@ extension SecurityStatus {
     var color: Color {
         switch self {
         case .pending, .notChecked, .accepted: return AppColors.pending
-        case .secure:   return AppColors.secure
+        case .noFindings: return AppColors.secure
+        case .informational: return AppColors.info
         case .warning:  return AppColors.warning
         case .critical: return AppColors.critical
         }
@@ -15,7 +16,8 @@ extension SecurityStatus {
     var textColor: Color {
         switch self {
         case .pending, .notChecked, .accepted: return AppColors.pendingText
-        case .secure:   return AppColors.secureText
+        case .noFindings: return AppColors.secureText
+        case .informational: return AppColors.infoText
         case .warning:  return AppColors.warningText
         case .critical: return AppColors.criticalText
         }
@@ -24,7 +26,8 @@ extension SecurityStatus {
     var badgeColor: Color {
         switch self {
         case .pending, .notChecked, .accepted: return AppColors.Badge.neutral
-        case .secure:   return AppColors.Badge.secure
+        case .noFindings: return AppColors.Badge.secure
+        case .informational: return AppColors.Badge.info
         case .warning:  return AppColors.Badge.warning
         case .critical: return AppColors.Badge.critical
         }

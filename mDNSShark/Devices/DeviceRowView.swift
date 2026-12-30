@@ -1,5 +1,6 @@
 // mDNSShark/Devices/DeviceRowView.swift
 import SwiftUI
+import WidgetSnapshot
 
 /// What one row of the LAN list says; the rest of the device is on its detail screen.
 struct DeviceRowModel: Equatable {
@@ -21,7 +22,7 @@ struct DeviceRowModel: Equatable {
     let status: SecurityStatus
     let badge: String
 
-    static let badgeTexts = ["No findings", "10 findings", SecurityStatus.pending.label, SecurityStatus.notChecked.label]
+    static let badgeTexts = [FindingTerm.informational.count(10), FindingTerm.warning.count(10), FindingTerm.noFindings.label]
 
     init(device: DiscoveredDevice, findings: [SecurityFinding], isOwnPhone: Bool) {
         icon = device.shownIcon
@@ -42,10 +43,19 @@ struct DeviceRowModel: Equatable {
         if device.isOnLocalSubnet == false { marks.append(Mark(text: "Other network", isCritical: false)) }
         self.marks = marks
         status = SecurityStatus.of(findings: findings, coverage: device.probeCoverage)
-        switch findings.count {
-        case 0: badge = status == .pending || status == .notChecked ? status.label : "No findings"
-        case 1: badge = "1 finding"
-        default: badge = "\(findings.count) findings"
+        badge = Self.badge(findings, status: status)
+    }
+
+    /// Counts the findings behind the status, which also gives the pill its colour.
+    private static func badge(_ findings: [SecurityFinding], status: SecurityStatus) -> String {
+        let own = findings.filter { $0.source != .vendorAdvisory }
+        func open(_ severity: Severity) -> Int { own.filter { $0.severity == severity && $0.acceptedAt == nil }.count }
+        switch status {
+        case .critical: return status.term.count(open(.critical))
+        case .warning:  return status.term.count(open(.warning))
+        case .accepted: return status.term.count(own.filter { $0.severity >= .warning && $0.acceptedAt != nil }.count)
+        case .informational: return own.isEmpty ? FindingTerm.advisory.count(findings.count) : status.term.count(own.count)
+        case .noFindings, .pending, .notChecked: return status.label
         }
     }
 

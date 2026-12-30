@@ -10,7 +10,7 @@ public struct IssueBar: Equatable, Sendable {
     public var warningFraction: Double
 }
 
-/// The large Security widget's "Issues per scan" chart, decided apart from the views.
+/// The large Security widget's "Warnings per scan" chart, decided apart from the views.
 public struct IssueChart: Equatable, Sendable {
     public static let slotCount = 12
     public static let ladder = [3, 6, 12, 30, 60, 120, 300, 600]
@@ -42,7 +42,7 @@ public struct IssueChart: Equatable, Sendable {
         let slots: [IssueBar?] = Array(repeating: nil, count: slotCount - n) + bars
         let note: String? = n == 0 ? WidgetCopy.noHistory
             : n < 3 ? "\(n) of \(slotCount) scans so far"
-            : bars.allSatisfy({ $0.total == 0 }) ? "No issues in the last \(n) scans" : nil
+            : bars.allSatisfy({ $0.total == 0 }) ? "\(FindingTerm.noWarnings.label) in the last \(n) scans" : nil
         return IssueChart(
             slots: slots, yMax: yMax, ticks: [0, yMax / 3, 2 * yMax / 3, yMax], sampleCount: n,
             leftLabel: n < 2 ? nil : "\(n - 1) scan\(n - 1 == 1 ? "" : "s") ago", rightLabel: WidgetCopy.latest,
@@ -55,7 +55,7 @@ public struct IssueChart: Equatable, Sendable {
             ? WidgetCopy.issuesPerScan + ", oldest to latest: " + bars.map { "\($0.total)" }.joined(separator: ", ")
             : WidgetCopy.issuesPerScan + ": " + (note ?? "")
         text += ". Latest scan " + SnapshotFormatting.issuePhrase(latest.total)
-        if latest.total > 0 { text += ": \(latest.critical) critical, \(latest.warning) warning" }
+        if latest.total > 0 { text += ": \(FindingTerm.critical.devices(latest.critical)), \(FindingTerm.warning.devices(latest.warning))" }
         return text
     }
 }
