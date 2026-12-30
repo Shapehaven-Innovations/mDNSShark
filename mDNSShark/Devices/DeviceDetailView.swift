@@ -366,10 +366,10 @@ struct DeviceDetailView: View {
                         AdaptiveRow(spacing: 8) {
                             // The button takes the place of "Open Port", which it implies; stacked there is room for both.
                             portLine(row, showsState: dynamicTypeSize.isAccessibilitySize)
-                            Button("Send request") { openRequest = .prepared(draft, note: nil) }
+                            Button("New request") { openRequest = .prepared(draft, note: nil) }
                                 .font(.body.weight(.semibold)).buttonStyle(.borderless).fixedSize(horizontal: false, vertical: true)
                                 .frame(minHeight: 44)
-                                .accessibilityLabel("Send request to open port \(String(row.port ?? 0))")
+                                .accessibilityLabel("New request to open port \(String(row.port ?? 0))")
                         }
                     } else {
                         portLine(row)

@@ -1,7 +1,7 @@
 // mDNSShark/Requests/DevicePortRequest.swift
 import Foundation
 
-/// The request that "Send request" on a device's port opens with.
+/// The request that "New request" on a device's port opens with.
 enum DevicePortRequest {
     private static let httpsPorts: Set<Int> = [443, 7443, 8443]
     private static let httpPorts: Set<Int> = [80, 5000, 8000, 8008, 8080, 8880, 9000]

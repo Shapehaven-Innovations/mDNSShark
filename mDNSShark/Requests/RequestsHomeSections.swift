@@ -42,7 +42,7 @@ private struct RequestEditorPresenter: ViewModifier {
     }
 }
 
-/// The Requests segment of Devices, as sections for its list.
+/// The Requests segment of Packets, as sections for its list.
 struct RequestsHomeSections: View {
     @EnvironmentObject private var store: RequestStore
     @ObservedObject private var purchase = PurchaseManager.shared

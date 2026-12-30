@@ -84,9 +84,6 @@ struct DevicesListPlan: Equatable {
                 Section(title: "", rows: live.filter { $0.savedID == nil }.map(Row.peripheral)),
                 Section(title: savedTitle, rows: live.filter { $0.savedID != nil }.map(Row.peripheral) + savedOnly.map(Row.saved)),
             ])
-        case .requests:
-            // `RequestsHomeSections` draws that segment.
-            return DevicesListPlan(sections: [])
         }
     }
 }
