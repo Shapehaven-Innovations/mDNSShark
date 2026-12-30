@@ -5,7 +5,9 @@ import WidgetSnapshot
 struct SecurityView: View {
     @EnvironmentObject var securityVM: SecurityViewModel
     @EnvironmentObject var captureManager: PacketCaptureManager
-    @State private var tab: SecurityTab = .warnings
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var filter: SecurityFilter = .all
+    @State private var byDevice = false
     @State private var opened: OpenFindings?
     @State private var showAdvisory = false
     @State private var export = ExportState()
@@ -17,12 +19,12 @@ struct SecurityView: View {
         NavigationStack {
             List {
                 TabBanners(tab: .security)
-                if vm.coverage != nil { headline }
+                if vm.coverage != nil { summary }
                 if let advisory = vm.osAdvisory {
                     Section { OSAdvisoryRow(advisory: advisory) { showAdvisory = true } }
                 }
                 if let coverage = vm.coverage, coverage.checked > 0 || !vm.onScreenFindings.isEmpty {
-                    tabPicker
+                    listMenu
                     findingsSection
                     scopeSection
                 } else {
@@ -50,12 +52,26 @@ struct SecurityView: View {
 
     // MARK: - Subviews
 
-    /// The answer first: how many critical findings and warnings, and what that rests on.
-    private var headline: some View {
+    /// What the counts below rest on: devices, ports, when, and what is new.
+    private var summary: some View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(SecurityHeadline.text(critical: vm.criticalFindings.count, warnings: vm.warningFindings.count, coverage: vm.coverage)).fontWeight(.bold).accessibilityAddTraits(.isHeader)
-                if let coverage = vm.coverage { Text(coverage.text).foregroundStyle(.secondary) }
+                if let coverage = vm.coverage { Text(coverage.text).fontWeight(.semibold).accessibilityAddTraits(.isHeader) }
+                if let scanned = SecurityListText.scanned(at: vm.scannedAt, new: vm.openFindings.filter(\.isNew).count) {
+                    Text(scanned).foregroundStyle(.secondary)
+                }
+                // Stacked at accessibility sizes, where one count fills the line and may have to shrink.
+                let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(FlowLayout(spacing: 12))
+                layout {
+                    ForEach(Severity.worstFirst.filter { !vm.findings($0).isEmpty }, id: \.self) { severity in
+                        HStack(spacing: 4) {
+                            Circle().fill(severity.color).frame(width: 8, height: 8).accessibilityHidden(true)
+                            Text(severity.term.count(vm.findings(severity).count)).foregroundStyle(.secondary)
+                                .lineLimit(1).minimumScaleFactor(0.6)
+                        }
+                    }
+                }
+                .accessibilityElement(children: .combine)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             ExportButton(label: "Share report", title: "Share report as", formats: ExportFormat.report, state: $export) { shareReport(as: $0) }
@@ -73,32 +89,52 @@ struct SecurityView: View {
         }
     }
 
-    private var tabPicker: some View {
-        Picker("Findings", selection: $tab) {
-            ForEach(SecurityTab.allCases) { Text("\($0.label) \(findings(in: $0).count)").tag($0) }
+    /// What is listed and how it is grouped, in the same kind of menu as the order in Devices.
+    private var listMenu: some View {
+        let text = byDevice ? "\(filter.label), by device" : filter.label
+        return Menu {
+            Picker("Show", selection: $filter) {
+                ForEach(SecurityFilter.allCases) { Text($0.label).tag($0) }
+            }
+            Picker("Group", selection: $byDevice) {
+                Text("By finding").tag(false)
+                Text("By device").tag(true)
+            }
+        } label: {
+            Label(text, systemImage: "line.3.horizontal.decrease").tapTarget()
+                // The whole line opens the menu, not only the words.
+                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         }
-        .pickerStyle(.segmented)
+        .accessibilityLabel("Show: \(text)")
+        .padding(.horizontal, 4)
         .clearListRow()
     }
 
-    private func findings(in tab: SecurityTab) -> [SecurityFinding] {
-        switch tab {
-        case .warnings: return vm.vulnerableFindings
-        case .info: return vm.informationalFindings
+    private var shown: [SecurityFinding] {
+        switch filter {
+        case .all: return vm.openFindings
+        case .only(let severity): return vm.openFindings.filter { $0.severity == severity }
         case .accepted: return vm.acceptedFindings
         }
     }
 
-    /// A finding on one device opens its page; the same one on several opens the list of those devices.
+    /// A finding on one device opens its page; the same one on several, or several on one device, open a list.
     private var findingsSection: some View {
-        let groups = SecurityViewModel.groupedByTitle(findings(in: tab))
+        let shown = shown
         return Section {
-            if groups.isEmpty { Text(tab.emptyText).foregroundStyle(.secondary) }
-            ForEach(groups, id: \.title) { group in
-                Button { opened = OpenFindings(findings: group.findings) } label: {
-                    FindingRowView(finding: group.findings[0], deviceCount: group.findings.count, showStep: tab == .warnings)
+            if shown.isEmpty { Text(filter.emptyText(vm.coverage)).foregroundStyle(.secondary) }
+            if byDevice {
+                ForEach(SecurityViewModel.groupedByDeviceID(shown), id: \.id) { group in
+                    Button { opened = OpenFindings(findings: group.findings) } label: { DeviceFindingsRow(findings: group.findings) }
+                        .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
+            } else {
+                ForEach(SecurityViewModel.groupedByTitle(shown), id: \.title) { group in
+                    Button { opened = OpenFindings(findings: group.findings) } label: {
+                        FindingRowView(finding: group.findings[0], group: group.findings, showStep: group.findings[0].countsAsWarning)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
         }
     }
@@ -110,7 +146,7 @@ struct SecurityView: View {
             Section {
                 ForEach(advisories, id: \.title) { group in
                     Button { opened = OpenFindings(findings: group.findings) } label: {
-                        FindingRowView(finding: group.findings[0], deviceCount: group.findings.count, showStep: false)
+                        FindingRowView(finding: group.findings[0], group: group.findings, showStep: false)
                     }
                     .buttonStyle(.plain)
                 }
@@ -191,35 +227,5 @@ struct SecurityView: View {
         case .saveFailed:
             return "Couldn't save the update. Your existing threat data was kept."
         }
-    }
-}
-
-enum SecurityTab: CaseIterable, Identifiable {
-    case warnings, info, accepted
-    var id: Self { self }
-
-    var label: String {
-        switch self {
-        case .warnings: return FindingTerm.warning.plural
-        case .info: return FindingTerm.informational.plural
-        case .accepted: return FindingTerm.accepted.plural
-        }
-    }
-
-    var emptyText: String {
-        switch self {
-        case .warnings: return "\(FindingTerm.noWarnings.label) on the checked ports."
-        case .info: return "No \(FindingTerm.informational.word) findings."
-        case .accepted: return "Findings you accept are listed here."
-        }
-    }
-}
-
-enum SecurityHeadline {
-    /// Never says all is fine when nothing was checked.
-    static func text(critical: Int, warnings: Int, coverage: ScanCoverage?) -> String {
-        let parts = [critical > 0 ? FindingTerm.critical.count(critical) : nil, warnings > 0 ? FindingTerm.warning.count(warnings) : nil].compactMap { $0 }
-        if !parts.isEmpty { return parts.joined(separator: ", ") }
-        return coverage.map { $0.checked == 0 ? $0.emptyTitle : FindingTerm.noWarnings.label } ?? FindingTerm.noFindings.label
     }
 }

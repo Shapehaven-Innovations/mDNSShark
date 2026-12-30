@@ -6,8 +6,8 @@ import WidgetSnapshot
 struct FindingRowView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let finding: SecurityFinding
-    /// How many devices share it, when the row stands for all of them.
-    var deviceCount = 1
+    /// All findings with this title, when the row stands for several devices.
+    var group: [SecurityFinding] = []
     var showDeviceName = true
     var showStep = true
 
@@ -16,7 +16,7 @@ struct FindingRowView: View {
             Image(systemName: finding.statusSymbol).foregroundStyle(finding.statusColor).frame(minWidth: 28).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: finding.title).fontWeight(.semibold).foregroundStyle(.primary)
-                if finding.isNew { Text("New since the scan before").fontWeight(.semibold).foregroundStyle(.secondary) }
+                if isNew { Text(SecurityListText.new).fontWeight(.semibold).foregroundStyle(.secondary) }
                 if let place { Text(verbatim: place).foregroundStyle(.secondary) }
                 if showStep, let step = finding.steps.first { Text(verbatim: step.text).foregroundStyle(.primary) }
             }
@@ -30,11 +30,17 @@ struct FindingRowView: View {
         .padding(.vertical, 4)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(verbatim: ([finding.statusLabel, finding.title, finding.isNew ? "New since the scan before" : nil, place] + [showStep ? finding.steps.first?.text : nil]).compactMap { $0 }.joined(separator: ", ")))
+        .accessibilityLabel(Text(verbatim: ([finding.statusLabel, finding.title, isNew ? SecurityListText.new : nil, place] + [showStep ? finding.steps.first?.text : nil]).compactMap { $0 }.joined(separator: ", ")))
     }
 
+    private var isNew: Bool { finding.isNew || group.contains(where: \.isNew) }
+
     private var place: String? {
-        if deviceCount > 1 { return "\(deviceCount) devices" }
+        if group.count > 1 {
+            let ports = Set(group.compactMap(\.port)).sorted().map(String.init)
+            let devices = Set(group.map(\.deviceID)).count
+            return ([devices == 1 ? "1 device" : "\(devices) devices"] + (ports.isEmpty ? [] : ["\(ports.count == 1 ? "port" : "ports") \(ports.joined(separator: ", "))"])).joined(separator: " · ")
+        }
         let parts = [showDeviceName ? finding.deviceName : nil, finding.port.map { "port \($0)" }].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -50,7 +56,7 @@ extension SecurityFinding {
         return severity == .critical ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill"
     }
 
-    var statusColor: Color { isQuiet ? .secondary : severity.color }
+    var statusColor: Color { source == .vendorAdvisory || acceptedAt != nil ? .secondary : severity.color }
     var statusLabel: String { acceptedAt == nil ? label : "\(FindingTerm.accepted.label), \(label.lowercased())" }
 }
 

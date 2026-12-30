@@ -6,6 +6,8 @@ enum Severity: Int, Comparable, Codable {
     case informational = 0, warning = 1, critical = 2
     static func < (l: Severity, r: Severity) -> Bool { l.rawValue < r.rawValue }
 
+    static let worstFirst: [Severity] = [.critical, .warning, .informational]
+
     var term: FindingTerm {
         switch self {
         case .critical:      return .critical

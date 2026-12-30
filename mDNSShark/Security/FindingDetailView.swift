@@ -239,25 +239,38 @@ private struct CVETierSection: View {
     }
 }
 
-/// The same finding on several devices, or a maker's advisory and its devices.
+/// The same finding on several devices, a maker's advisory and its devices, or all findings of one device.
 struct FindingDevicesView: View {
     let findings: [SecurityFinding]
+    /// The port tells apart two findings that share a title and a device.
+    private func text(_ name: String, _ finding: SecurityFinding) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: name)
+            if let port = finding.port { Text(verbatim: "port \(port)").foregroundStyle(.secondary) }
+        }
+    }
+
+    private var isOneDevice: Bool { Set(findings.map(\.deviceID)).count == 1 }
 
     var body: some View {
         List {
             Section {
                 ForEach(findings) { finding in
                     NavigationLink { FindingDetailView(finding) } label: {
-                        Label { Text(verbatim: finding.deviceName) } icon: { Image(systemName: finding.deviceIcon).foregroundStyle(.secondary) }
+                        if isOneDevice {
+                            Label { text(finding.title, finding) } icon: { Image(systemName: finding.statusSymbol).foregroundStyle(finding.statusColor) }
+                        } else {
+                            Label { text(finding.deviceName, finding) } icon: { Image(systemName: finding.deviceIcon).foregroundStyle(.secondary) }
+                        }
                     }
                 }
             } footer: {
-                if let first = findings.first { Text(first.source == .vendorAdvisory ? SecurityFinding.advisoryNote : first.description) }
+                if let first = findings.first, !isOneDevice { Text(first.source == .vendorAdvisory ? SecurityFinding.advisoryNote : first.description) }
             }
         }
         .font(.body)
         .listStyle(.insetGrouped)
-        .detailScreen(findings.first?.title ?? "Finding")
+        .detailScreen((isOneDevice ? findings.first?.deviceName : findings.first?.title) ?? "Finding")
     }
 }
 

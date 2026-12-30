@@ -325,6 +325,18 @@ final class SecurityViewModel: ObservableObject {
     var acceptedFindings: [SecurityFinding] { onScreenFindings.filter { $0.acceptedAt != nil }.sorted(by: Self.isWorse) }
     var advisoryFindings: [SecurityFinding] { onScreenFindings.filter { $0.source == .vendorAdvisory } }
 
+    /// Every open finding about a device, worst first.
+    var openFindings: [SecurityFinding] { Severity.worstFirst.flatMap(findings).sorted(by: Self.isWorse) }
+
+    /// Devices in the order of their worst finding, given findings that are worst first; then those with more of them.
+    nonisolated static func groupedByDeviceID(_ findings: [SecurityFinding]) -> [(id: UUID, findings: [SecurityFinding])] {
+        func worstCount(_ group: [SecurityFinding]) -> Int { group.filter { $0.severity == group[0].severity }.count }
+        return Dictionary(grouping: findings, by: \.deviceID).map { (id: $0.key, findings: $0.value) }.sorted { a, b in
+            let x = a.findings[0], y = b.findings[0]
+            return (x.severity.rawValue, worstCount(a.findings), y.deviceName, y.deviceID.uuidString) > (y.severity.rawValue, worstCount(b.findings), x.deviceName, x.deviceID.uuidString)
+        }
+    }
+
     /// The same finding on several devices, in the order each title first appears.
     nonisolated static func groupedByTitle(_ findings: [SecurityFinding]) -> [(title: String, findings: [SecurityFinding])] {
         var order: [String] = [], groups: [String: [SecurityFinding]] = [:]
