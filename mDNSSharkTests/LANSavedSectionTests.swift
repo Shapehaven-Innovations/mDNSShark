@@ -13,7 +13,10 @@ struct LANSavedSectionTests {
 
     private func inventory() -> LANInventory {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("lan-saved-\(UUID().uuidString)/devices.json")
-        return LANInventory(store: LANInventoryStore(fileURL: url), debounce: .seconds(60))
+        guard let defaults = UserDefaults(suiteName: "lan-saved-tests") else { preconditionFailure("no test defaults") }
+        // Its own defaults, so the app's map pins on this device are never touched.
+        return LANInventory(store: LANInventoryStore(fileURL: url), debounce: .seconds(60),
+                            defaults: defaults)
     }
 
     private func obs(_ ip: String, host: String, own: Bool = false) -> LANObservation {
@@ -55,12 +58,44 @@ struct LANSavedSectionTests {
         #expect(plan.sections.map(\.title) == ["", DevicesListPlan.savedTitle])
     }
 
-    @Test func otherNetworkUneditedIsHidden() {
+    @Test func otherNetworkRecordsAreShownTaggedAndLast() {
         let inv = inventory()
+        scan(inv, away, obs("10.9.0.6", host: "y.local"))
         scan(inv, home, obs("192.168.1.11", host: "b.local"))
         let x = obs("10.9.0.5", host: "x.local")
         scan(inv, away, x)
-        #expect(offline(inv, live: [x]).isEmpty)
+        let shown = offline(inv, live: [x])
+        let tagged = inv.otherNetworkIDs(among: shown, cidr: away.subnet)
+        #expect(shown.filter { tagged.contains($0.id) }.map(host) == ["b.local"])
+        #expect(shown.first { tagged.contains($0.id) }?.subnetsText == "192.168.1.0/24")
+        let plan = DevicesListPlan.make(filter: .lan, devices: [], peripherals: [], saved: [], now: t0, savedLAN: shown, otherNetwork: tagged)
+        let rows = plan.sections.last?.rows.compactMap { row -> String? in
+            guard case .savedLAN(let record, _, let other) = row else { return nil }
+            return "\(host(record) ?? "") \(other)"
+        }
+        #expect(rows == ["y.local false", "b.local true"])
+        // The phone moved without a finished scan: the tags follow its address range, and an unknown range tags nothing.
+        #expect(inv.otherNetworkIDs(among: shown, cidr: home.subnet).count == 1)
+        #expect(inv.otherNetworkIDs(among: shown, cidr: "Unknown").isEmpty)
+    }
+
+    @Test func twoRoutersWithOneNameStayApart() {
+        let mac = { (value: String, net: LANNetwork) in LANIdentifier(kind: .mac, value: value, network: net) }
+        let a = LANRecord(firstSeen: t0, lastSeen: t0, identifiers: [mac("3c:a6:2f:00:00:01", home)])
+        let b = LANRecord(firstSeen: t0, lastSeen: t0, identifiers: [mac("3c:a6:2f:00:00:02", away)])
+        #expect(!LANMatcher.mayBeSame(a, b))
+        #expect(LANMatcher.mayBeSame(a, LANRecord(firstSeen: t0, lastSeen: t0)))
+    }
+
+    @Test func aDeviceThatMovedNetworksIsNotCalledAbsent() {
+        let inv = inventory()
+        scan(inv, home, obs("192.168.1.11", host: "den-mac.local"), obs("192.168.1.12", host: "android.local"))
+        let laptop = obs("10.9.0.5", host: "den-mac.local"), android = obs("10.9.0.6", host: "android.local")
+        scan(inv, away, laptop, android)
+        let shown = offline(inv, live: [laptop, android])
+        #expect(shown.count == 2)
+        let maybe = inv.possiblyLiveRecordIDs(liveRowIDs: [laptop.rowID, android.rowID])
+        #expect(shown.filter { maybe.contains($0.id) }.map(host) == ["den-mac.local"])
     }
 
     @Test func otherNetworkEditedIsShown() {
@@ -77,7 +112,9 @@ struct LANSavedSectionTests {
         let inv = inventory()
         scan(inv, away, obs("10.9.0.5", host: "x.local"))
         scan(inv, home, obs("192.168.1.11", host: "b.local"))
-        #expect(offline(inv, live: []).count == 1)
+        let known = offline(inv, live: [])
+        #expect(known.count == 2)
+        #expect(inv.otherNetworkIDs(among: known, cidr: home.subnet).count == 1)
         scan(inv, nil)
         #expect(offline(inv, live: []).count == 2)
     }

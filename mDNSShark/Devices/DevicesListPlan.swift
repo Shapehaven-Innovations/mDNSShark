@@ -8,7 +8,7 @@ struct DevicesListPlan: Equatable {
         case peripheral(BLEPeripheral)
         case saved(BLESavedDevice)
         /// A saved LAN device that is not in the current scan.
-        case savedLAN(LANRecord, maybeLive: Bool)
+        case savedLAN(LANRecord, maybeLive: Bool, otherNetwork: Bool)
         /// Something the latest scan found different.
         case change(LANChangeEvent)
 
@@ -16,7 +16,7 @@ struct DevicesListPlan: Equatable {
         var id: String {
             switch self {
             case .change(let e): return "change-\(e.id.uuidString)"
-            case .savedLAN(let r, _): return "savedlan-\(r.id.uuidString)"
+            case .savedLAN(let r, _, _): return "savedlan-\(r.id.uuidString)"
             case .lan(let d): return "lan-\(d.id.uuidString)"
             case .peripheral(let p): return "ble-\(p.id.uuidString)"
             case .saved(let s): return "saved-\(s.id.uuidString)"
@@ -48,11 +48,11 @@ struct DevicesListPlan: Equatable {
 
     /// Same grouping as the live rows, then most recently seen first.
     static func savedLANSorted(_ records: [LANRecord], order: LANViewOrder) -> [LANRecord] {
-        records.sorted { a, b in
-            let ra = order.rank(for: LANSaved(record: a)), rb = order.rank(for: LANSaved(record: b))
-            if ra != rb { return ra < rb }
-            return a.lastSeen != b.lastSeen ? a.lastSeen > b.lastSeen : a.id.uuidString < b.id.uuidString
+        records.map { (rank: order.rank(for: LANSaved(record: $0)), record: $0) }.sorted { a, b in
+            if a.rank != b.rank { return a.rank < b.rank }
+            return a.record.lastSeen != b.record.lastSeen ? a.record.lastSeen > b.record.lastSeen : a.record.id.uuidString < b.record.id.uuidString
         }
+        .map(\.record)
     }
 
     var sections: [Section]
@@ -61,7 +61,7 @@ struct DevicesListPlan: Equatable {
 
     static func make(filter: DevicesFilter, devices: [DiscoveredDevice], peripherals: [BLEPeripheral],
                      saved: [BLESavedDevice], now: Date, lanOrder: LANViewOrder = .default,
-                     savedLAN: [LANRecord] = [], maybeLive: Set<UUID> = [], changes: [LANChangeEvent] = []) -> DevicesListPlan {
+                     savedLAN: [LANRecord] = [], maybeLive: Set<UUID> = [], otherNetwork: Set<UUID> = [], changes: [LANChangeEvent] = []) -> DevicesListPlan {
         let live = peripherals.filter { $0.lifecycle(now: now) != .expired }
         // A saved entry whose live row is still listed is drawn once, as that live row.
         let savedOnly = saved.filter { entry in !live.contains { $0.savedID == entry.id } }
@@ -69,7 +69,10 @@ struct DevicesListPlan: Equatable {
 
         switch filter {
         case .lan:
-            let offline = savedLANSorted(savedLAN, order: lanOrder).map { Row.savedLAN($0, maybeLive: maybeLive.contains($0.id)) }
+            // Devices of the current network come first.
+            let sorted = savedLANSorted(savedLAN, order: lanOrder)
+            let offline = (sorted.filter { !otherNetwork.contains($0.id) } + sorted.filter { otherNetwork.contains($0.id) })
+                .map { Row.savedLAN($0, maybeLive: maybeLive.contains($0.id), otherNetwork: otherNetwork.contains($0.id)) }
             let changed = changes.prefix(shownChanges).map(Row.change)
             return DevicesListPlan(sections: (changed.isEmpty ? [] : [Section(title: changesTitle, rows: changed)])
                                    + (lanRows.isEmpty ? [] : [Section(title: "", rows: lanRows)])
