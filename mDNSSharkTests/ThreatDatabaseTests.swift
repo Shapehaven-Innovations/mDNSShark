@@ -372,6 +372,13 @@ struct BundledResourcesConsistencyTests {
         return try JSONDecoder().decode(NistCPEMap.self, from: Data(contentsOf: url))
     }
 
+    /// The MAC registry lists MikroTik under its board name.
+    @Test func aMikroTikMACGetsTheMikroTikAdvisory() throws {
+        let maker = try #require(OUIDatabase.shared.manufacturer(for: "04f41c"))
+        #expect(maker == "Routerboard.com")
+        #expect(try ThreatSnapshot(vendorAdvisories: loadBundledMap().vendorAdvisories, kev: [:], nvdByVendor: [:]).resolveVendor(forManufacturer: maker)?.key == "mikrotik")
+    }
+
     // 19. Real-bundle consistency
     @Test("every bundled snapshot CVE is vendor-claimed (catches orphans)")
     func noOrphanedSnapshotEntries() throws {

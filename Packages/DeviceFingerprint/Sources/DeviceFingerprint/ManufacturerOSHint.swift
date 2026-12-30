@@ -20,7 +20,8 @@ public func inferredOSFamily(forManufacturer manufacturer: String) -> String? {
     if lower.contains("synology") {
         return "DSM (Synology, Linux-based, likely)"
     }
-    if lower.contains("mikrotik") {
+    // The MAC address registry lists MikroTik as "Routerboard.com".
+    if lower.contains("mikrotik") || lower.contains("routerboard") {
         return "RouterOS (MikroTik, Linux-based, likely)"
     }
     if lower.contains("espressif") {

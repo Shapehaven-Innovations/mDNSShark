@@ -72,7 +72,8 @@
     "mikrotik": {
       "displayName": "MikroTik",
       "manufacturerAliases": [
-        "mikrotik"
+        "mikrotik",
+        "routerboard"
       ],
       "kevVendorProjects": [
         "MikroTik"
