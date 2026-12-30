@@ -32,8 +32,18 @@ public func inferredOSFamily(forManufacturer manufacturer: String) -> String? {
         return "webOS (LG, Linux-based, likely)"
     }
 
+    if lower.contains("clover network") {
+        return "Android (Clover, likely)"
+    }
+    if lower.hasPrefix("nintendo") {
+        return "Nintendo system software (likely)"
+    }
+    if lower.hasPrefix("sony interactive entertainment") {
+        return "PlayStation system software (likely)"
+    }
+
     let genericEmbeddedLinuxVendors = [
-        "ubiquiti", "linksys", "tp-link", "tplink", "gl.inet", "gl-inet", "netgear", "asus", "amcrest"
+        "ubiquiti", "linksys", "tp-link", "tplink", "gl.inet", "gl-inet", "netgear", "asus", "amcrest", "dahua", "hikvision"
     ]
     if genericEmbeddedLinuxVendors.contains(where: lower.contains) {
         return "Linux (embedded, likely)"

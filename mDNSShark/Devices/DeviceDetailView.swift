@@ -227,6 +227,7 @@ struct DeviceDetailView: View {
                         DetailRow(label: "Type", value: device.shownType.label)
                         if device.isApplianceMaker { AppBadge(text: "Appliance maker (vendor name is on the appliance list)", color: AppColors.Badge.neutral) }
                         DetailRow(label: "Inferred OS", value: device.displayInferredOS ?? "Unknown")
+                        if let name = device.routerName { DetailRow(label: "Router DNS name", value: name, selectable: true) }
                         if let server = device.ssdpServer { DetailRow(label: "Server header", value: server, selectable: true) }
                     }
                 }

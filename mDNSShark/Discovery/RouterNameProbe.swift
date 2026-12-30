@@ -1,0 +1,38 @@
+import Foundation
+import DeviceFingerprint
+
+/// Asks the router, by plain DNS, which name it has for an address on this network. Many routers know the name a phone gave when it joined.
+enum RouterNameProbe {
+    static func lookup(ip: String, router: String, pacer: UDPSendPacer, timeout: TimeInterval = 1.5) async -> ReverseDNSPacket.Answer? {
+        let id = UInt16.random(in: 1...UInt16.max)
+        guard let payload = ReverseDNSPacket.query(ipv4: ip, id: id) else { return nil }
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = UInt16(53).bigEndian
+        guard inet_pton(AF_INET, router, &address.sin_addr) == 1 else { return nil }
+        await pacer.waitTurn()
+        guard !Task.isCancelled else { return nil }
+
+        let sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+        guard sock >= 0 else { return nil }
+        defer { close(sock) }
+        // Connected, so the system drops replies from any other address.
+        let connected = withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(sock, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        }
+        guard connected == 0 else { return nil }
+        // With the local port, so "hide own scan" never hides the user's own lookups at this router.
+        let probe = ScanTrafficLedger.shared.record(ip: router, port: 53)
+        var local = sockaddr_in(), length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let named = withUnsafeMutablePointer(to: &local) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(sock, $0, &length) }
+        }
+        if named == 0 { ScanTrafficLedger.shared.setLocalPort(Int(UInt16(bigEndian: local.sin_port)), of: probe) }
+        guard payload.withUnsafeBytes({ send(sock, $0.baseAddress, $0.count, 0) }) == payload.count,
+              await SocketWait.readable(sock, timeout: timeout) else { return nil }
+        var buffer = [UInt8](repeating: 0, count: 1024)
+        let received = recv(sock, &buffer, buffer.count, MSG_DONTWAIT)
+        guard received > 0 else { return nil }
+        return ReverseDNSPacket.answer(from: Data(buffer[0..<received]), id: id)
+    }
+}

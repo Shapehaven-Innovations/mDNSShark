@@ -78,7 +78,7 @@ extension NetworkScanViewModel {
         // Only a name this scan gave (host, advertisement, UPnP fetched now): never a remembered one, and never the address itself.
         let advertised = rows.filter { $0.serviceType.hasPrefix("_") }.map(\.identifier)
             .min { ($0.contains("@") ? 1 : 0, $0) < ($1.contains("@") ? 1 : 0, $1) }
-        let name = [hostName, advertised, freshUPnPName(forAddresses: group)].compactMap { $0 }.first { $0 != row.ipAddress }
+        let name = [hostName, advertised, freshUPnPName(forAddresses: group), row.routerName].compactMap { $0 }.first { $0 != row.ipAddress }
         return LANObservation(rowID: row.id, name: name, ip: row.ipAddress, ipv4s: group.filter { !$0.contains(":") }.sorted(),
                               macs: macs, hostNames: hostNames, manufacturer: row.manufacturer, type: row.deviceType.rawValue,
                               settled: group.contains { settledIPsThisScan.contains($0) }, answered: answered, seenAt: seenAt,

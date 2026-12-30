@@ -83,9 +83,73 @@ struct OwnDeviceMergeTests {
     @Test("a Mac keeps its maker as the OS hint, and an Android phone gets no iOS")
     func iOSHintIsForApplePhonesOnly() {
         var mac = DiscoveredDevice(hostname: "Mac.local", ipAddress: "192.168.8.41", manufacturer: "Apple", inferredOS: "Apple")
+        #expect(mac.displayInferredOS == "macOS (likely)")
+        mac.hostname = "Den.local"
         #expect(mac.displayInferredOS == "Apple")
         mac = DiscoveredDevice(hostname: "Android_1.local", ipAddress: "192.168.8.42")
-        #expect(mac.deviceType == .phone && mac.displayInferredOS == nil)
+        #expect(mac.deviceType == .phone && mac.displayInferredOS == "Android (likely)")
+    }
+
+    private func routedPhone() throws -> LocalInterfaces.OwnAddresses {
+        let subnet = LocalInterfaces.IPv4Subnet(network: try #require(LocalInterfaces.ipv4Value("192.168.8.0")), prefixLength: 24)
+        return LocalInterfaces.OwnAddresses(primary: phone, all: phone, ipv4Subnets: [subnet], gatewaysIPv4: ["192.168.8.1"], primarySubnet: subnet)
+    }
+
+    @Test("the router's name fills a silent device's name, type and system, and goes when the router has none")
+    func routerNames() async throws {
+        let own = try routedPhone()
+        let vm = NetworkScanViewModel(ownAddresses: { own }, probe: { _, _ in })
+        var answer = ReverseDNSPacket.Answer.name("iPhone-1120.lan")
+        var asked: [String] = []
+        vm.routerNameLookup = { ip, router in
+            asked.append("\(ip) \(router)")
+            return ip == "192.168.8.30" ? answer : ReverseDNSPacket.Answer.none
+        }
+        // The scanner's own first, empty publish arrives before the rows below.
+        try await Task.sleep(for: .milliseconds(350))
+        let rows = [sweepRow("192.168.8.123"), sweepRow("192.168.8.30"), sweepRow("192.168.8.31")]
+        vm.apply(raw: rows)
+        try await Task.sleep(for: .milliseconds(200))
+        func device(_ ip: String) -> DiscoveredDevice? { vm.devices.first { $0.ipAddress == ip } }
+        #expect(device("192.168.8.30")?.hostname == "iPhone-1120.lan" && device("192.168.8.30")?.deviceType == .phone)
+        #expect(device("192.168.8.30")?.displayInferredOS == "iOS (likely)")
+        #expect(device("192.168.8.31")?.hostname == "192.168.8.31" && device("192.168.8.31")?.displayInferredOS == nil)
+        // Once per device and scan, always the router, never about this phone.
+        vm.apply(raw: rows)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(asked.sorted() == ["192.168.8.30 192.168.8.1", "192.168.8.31 192.168.8.1"])
+
+        answer = .none
+        vm.resetForNewScan()
+        vm.apply(raw: rows)
+        #expect(device("192.168.8.30")?.hostname == "iPhone-1120.lan")
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(device("192.168.8.30")?.hostname == "192.168.8.30" && device("192.168.8.30")?.routerName == nil)
+    }
+
+    @Test("a router that never answers is asked only a few times")
+    func silentRouter() async throws {
+        let own = try routedPhone()
+        let vm = NetworkScanViewModel(ownAddresses: { own }, probe: { _, _ in })
+        var asked = 0
+        vm.routerNameLookup = { _, _ in asked += 1; return nil }
+        try await Task.sleep(for: .milliseconds(350))
+        for last in 20..<40 {
+            vm.apply(raw: (20...last).map { sweepRow("192.168.8.\($0)") })
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(asked < 10)
+    }
+
+    @Test("what a device says outranks its maker, and a Fire TV is a TV")
+    func evidenceOutranksMaker() {
+        let mac = bonjourRow(type: "_airplay._tcp", name: "Den", ip: "192.168.8.50", host: "Den.local.", port: 7000)
+        mac.txtRecords = ["model": "Mac16,13"]
+        let tv = bonjourRow(type: "_amzn-wplay._tcp", name: "amzn.dmgr:1", ip: "192.168.8.51", host: "192-168-8-51.local.", port: 443)
+        tv.txtRecords = ["n": "Den Fire TV"]
+        let devices = viewModel(own: phone).merge(raw: [mac, tv])
+        #expect(devices[0].inferredOS == "Apple" && devices[0].displayInferredOS == "macOS (likely)")
+        #expect(devices[1].deviceType == .tv && devices[1].displayInferredOS == "Fire OS (Amazon, likely)")
     }
 
     @Test("the system's own model sets the type whatever the phone is called")

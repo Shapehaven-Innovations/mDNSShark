@@ -78,6 +78,8 @@ struct DiscoveredDevice: Identifiable, Equatable {
     var addresses: [String] = []
     /// The SSDP `SERVER` header as received (OS and product tokens), shown as its own field and never as a name.
     var ssdpServer: String?
+    /// The name the router's DNS gives for this address, as received.
+    var routerName: String?
     /// False when every IPv4 address is outside the networks this phone or Mac is connected to (a reflected advertisement from another VLAN), nil when unknown.
     var isOnLocalSubnet: Bool?
     /// For a web port that answered with a redirect, the `Location` it sent, as received. Ports with no entry were not seen redirecting.
@@ -123,7 +125,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
             && l.probeRefused == r.probeRefused
             && l.sweepOpenPorts == r.sweepOpenPorts && l.sweepRefusedPorts == r.sweepRefusedPorts
             && l.heardSSDP == r.heardSSDP && l.isAssumedGateway == r.isAssumedGateway && l.saved == r.saved
-            && l.ownModel == r.ownModel
+            && l.ownModel == r.ownModel && l.routerName == r.routerName
     }
 
     /// The saved name (with "(by address)" for an address-only entry) or the raw name.
@@ -219,10 +221,28 @@ struct DiscoveredDevice: Identifiable, Equatable {
     /// from ever landing, since the field would no longer look empty. See
     /// `DeviceEnrichment.merge()`'s doc comment for the full reasoning.
     var displayInferredOS: String? {
+        // This phone's own system version is a fact.
+        if ownModel != nil { return inferredOS }
+        if hasOnlyFamilyOS, let os = OSInference.os(for: osEvidence) { return os }
         // "Apple" alone names the maker; an Apple phone narrows it to iOS, whose version the network does not show.
         if shownType == .phone, manufacturer?.contains("Apple") == true, inferredOS == nil || inferredOS == "Apple" { return "iOS (likely)" }
         return inferredOS ?? manufacturer.flatMap { inferredOSFamily(forManufacturer: $0) }
     }
+
+    /// True when a probe or the maker gave only a family, which anything the device says about itself improves on.
+    private var hasOnlyFamilyOS: Bool {
+        guard let inferredOS else { return true }
+        return ["Apple", "Linux", "Windows"].contains(inferredOS) || inferredOS.hasPrefix("Linux")
+    }
+
+    private var osEvidence: OSEvidence {
+        OSEvidence(manufacturer: manufacturer,
+                   services: bonjourServices.map { .init(type: $0.serviceType, name: $0.serviceName, txt: $0.txtRecords) },
+                   serverHeaders: [ssdpServer].compactMap { $0 } + facts.filter { $0.label == "Server" }.map(\.value),
+                   productNames: facts.filter { $0.label == "Name" }.map(\.value), hostNames: [hostname, routerName].compactMap { $0 })
+    }
+
+    private var nameHint: HostNameHint? { HostNameHint(hostname) ?? routerName.flatMap { HostNameHint($0) } }
 
     /// Every model string the services advertise, so the type is a function of all the evidence and not of which service arrived first.
     private var advertisedModels: [String] {
@@ -268,9 +288,14 @@ struct DiscoveredDevice: Identifiable, Equatable {
         guard detected == .apple || detected == .unknown else { return detected }
         if advertisedModels.contains(where: { $0.hasPrefix("iPhone") }) { return .phone }
         // A host name the owner or the phone itself set; only consulted when nothing stronger named the type.
-        let host = hostname.lowercased()
-        if host.contains("iphone") || host.hasPrefix("android") { return .phone }
-        return detected
+        switch nameHint?.device {
+        case .phone: return .phone
+        case .computer: return .computer
+        case .tv: return .tv
+        case .speaker: return .audio
+        case .tablet, .watch: return .apple
+        case nil: return detected
+        }
     }
 
     private var detectedType: DeviceType {
@@ -293,6 +318,8 @@ struct DiscoveredDevice: Identifiable, Equatable {
             return .apple
         }
         if hasCameraEvidence { return .camera }
+        // Amazon's TVs and sticks also advertise Matter, which alone reads as smart home.
+        if bonjourServices.contains(where: { $0.serviceType.hasPrefix("_amzn-wplay._tcp") && $0.txtRecords["n"]?.contains("Fire TV") == true }) { return .tv }
         if let kind = catalogKind, let type = DeviceType(kind: kind) { return type }
         if types.contains("_ipp._tcp") || types.contains("_printer._tcp") { return .printer }
         // _rdlink._tcp is advertised only by iPhone and iPad, so it marks an Apple device without saying which.
@@ -315,7 +342,11 @@ struct DiscoveredDevice: Identifiable, Equatable {
         let models = advertisedModels
         if models.contains(where: { $0.hasPrefix("iPhone") }) { return "iphone" }
         if models.contains(where: { $0.hasPrefix("iPad") }) { return "ipad" }
-        return nil
+        switch nameHint?.device {
+        case .tablet: return "ipad"
+        case .watch: return "applewatch"
+        default: return nil
+        }
     }
 }
 

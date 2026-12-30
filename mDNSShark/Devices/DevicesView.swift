@@ -56,12 +56,12 @@ struct DevicesView: View {
             }
             .titleRow(.devices)
         }
-        .alert("Delete \(pendingDelete?.name ?? "this device")?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+        .alert("Delete this device?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
                presenting: pendingDelete) { pending in
             Button("Delete", role: .destructive, action: pending.action)
             Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("What you saved for it is deleted too. A device that is still on the network comes back with the next scan.")
+        } message: { pending in
+            Text("What you saved for \(pending.name) is deleted too. A device that is still nearby or on the network comes back with the next scan.")
         }
         // On the stable stack, away from the list's own edit sheet, so each presentation has its own host.
         .exports(kind: DeviceListExport.fileKind, state: $export)
@@ -327,8 +327,9 @@ struct DevicesView: View {
 
     private func deleteBluetooth(_ p: BLEPeripheral) -> some View {
         let saved = p.savedID.flatMap { id in bluetoothVM.saved.first { $0.id == id } }
-        return delete(saved?.displayName ?? "", asksFirst: p.savedID != nil) {
-            if let id = p.savedID { bluetoothVM.forgetSaved(id) } else { bluetoothVM.removeFromList(p.id) }
+        return delete(saved?.displayName ?? p.displayName, asksFirst: p.savedID != nil) {
+            if let id = p.savedID { bluetoothVM.forgetSaved(id) }
+            bluetoothVM.removeFromList(p.id)
         }
     }
 

@@ -102,7 +102,7 @@ struct BLEAdvertisementLogView: View {
             }
             if !record.serviceUUIDs.isEmpty {
                 Text(record.serviceUUIDs.joined(separator: ", "))
-                    .font(.body.monospaced())
+                    .font(.caption2.monospaced())
                     .foregroundColor(.secondary)
                     .lineLimit(2)
             }

@@ -67,6 +67,14 @@ final class NetworkScanViewModel: ObservableObject {
         addresses.sorted().compactMap { upnpNameByIP[$0] }.first { $0.generation == scanGeneration }?.value
     }
     private static let rememberedScans = 3
+    /// The name the router has for an address. An old one stays until this scan's answer, so rows do not flicker back to the address.
+    private var routerNameByIP: [String: Stamped<String>] = [:]
+    private var askedRouterNames = Set<String>()
+    /// Unanswered questions in a row; a router that never answers is left alone for the rest of the scan.
+    private var routerNameMisses = 0
+    private static let maxRouterNameMisses = 4
+    /// Asks a router (second value) for the name of an address; nil sends nothing.
+    var routerNameLookup: ((String, String) async -> ReverseDNSPacket.Answer?)?
     // Maps any address seen on a host-keyed row to that host key, kept across scans so an address-only sweep or SSDP row that arrives
     // before the host's Bonjour row reuses the host's identity instead of minting a transient UUID. DHCP caveat: an address handed to
     // another device keeps the old identity until a row with a host key says otherwise, or until three scans pass without it.
@@ -164,6 +172,10 @@ final class NetworkScanViewModel: ObservableObject {
         self.arpGateTiming = arpGateTiming
         _ = GatewayMonitor.shared   // starts reading the system's default gateway before the first merge asks for it
         probeOverride = probe
+        if probe == nil {
+            let pacer = UDPSendPacer(minimumSpacing: .milliseconds(15))
+            routerNameLookup = { await RouterNameProbe.lookup(ip: $0, router: $1, pacer: pacer) }
+        }
         // At most one merge per 250 ms while resolves stream in; the scan-ending sink below applies the final list, so nothing is lost.
         scanner.$devices
             .throttle(for: .milliseconds(250), scheduler: DispatchQueue.main, latest: true)
@@ -257,6 +269,8 @@ final class NetworkScanViewModel: ObservableObject {
         heldGoogleWifiIPs.removeAll()
         fetchedDescriptionIPs.removeAll()
         fetchedGoogleWifiIPs.removeAll()
+        askedRouterNames.removeAll()
+        routerNameMisses = 0
         // An address whose probe set was cut short keeps the last complete result instead of a partial one that would count as probed.
         for (ip, raw) in rawEnrichmentsByIP where settledIPsThisScan.contains(ip) {
             carriedEnrichmentsByIP[ip] = Stamped(value: raw, generation: scanGeneration)
@@ -270,6 +284,7 @@ final class NetworkScanViewModel: ObservableObject {
         identityByIP = identityByIP.filter { $0.value.generation >= oldest }
         upnpNameByIP = upnpNameByIP.filter { $0.value.generation >= oldest }
         carriedEnrichmentsByIP = carriedEnrichmentsByIP.filter { $0.value.generation >= oldest }
+        routerNameByIP = routerNameByIP.filter { $0.value.generation >= oldest }
         ownAddressesThisScan = nil
         networkCIDRThisScan = nil
         holdingUntilFirstResult = true
@@ -594,7 +609,7 @@ final class NetworkScanViewModel: ObservableObject {
     /// Plans a merge. One host's services can each resolve to a different address (LAN IPv4, self-assigned 169.254, or IPv6), so
     /// every row sharing a host key collapses onto that host's preferred address; `remembered` is the identity memory from past scans.
     nonisolated static func plan(raw: [NetworkScanner.Device], own: LocalInterfaces.OwnAddresses,
-                                 remembered: [String: String], upnpNames: [String: String] = [:]) -> MergePlan {
+                                 remembered: [String: String], upnpNames: [String: String] = [:], routerNames: [String: String] = [:]) -> MergePlan {
         var addressesByHost: [String: [String]] = [:]
         for device in raw {
             if let key = device.hostKey, let ip = device.resolvedIPAddress { addressesByHost[key, default: []].append(ip) }
@@ -697,7 +712,10 @@ final class NetworkScanViewModel: ObservableObject {
             offer(ip, name.contains("@") ? 1 : 0, name)
         }
         for ip in Set(effectiveIPByRow.compactMap { $0 }) where hostNameByIP[ip] == nil {
-            for address in addressesByEffectiveIP[ip] ?? [ip] { if let name = upnpNames[address] { offer(ip, 2, name) } }
+            for address in addressesByEffectiveIP[ip] ?? [ip] {
+                if let name = upnpNames[address] { offer(ip, 2, name) }
+                if let name = routerNames[address] { offer(ip, 3, name) }
+            }
         }
         return MergePlan(effectiveIPByRow: effectiveIPByRow, identityByEffectiveIP: identityByEffectiveIP,
                          addressesByEffectiveIP: addressesByEffectiveIP, hostNameByIP: hostNameByIP,
@@ -711,7 +729,7 @@ final class NetworkScanViewModel: ObservableObject {
     func mergeScan(raw: [NetworkScanner.Device]) -> ScanMerge {
         let own = currentOwnAddresses()
         let plan = Self.plan(raw: raw, own: own, remembered: identityByIP.mapValues(\.value),
-                             upnpNames: upnpNameByIP.mapValues(\.value))
+                             upnpNames: upnpNameByIP.mapValues(\.value), routerNames: routerNameByIP.mapValues(\.value))
         planned = (raw, plan)
         for (address, identity) in plan.hostIdentityByAddress {
             identityByIP[address] = Stamped(value: identity, generation: scanGeneration)
@@ -791,6 +809,8 @@ final class NetworkScanViewModel: ObservableObject {
                     addresses:       Self.orderedAddresses(group)
                 )
                 newDevice.ssdpServer = device.ssdpServer
+                newDevice.routerName = ordered.lazy.compactMap { self.routerNameByIP[$0]?.value }.first
+                if let onSubnetIP { askRouterName(ip: onSubnetIP, own: own) }
                 newDevice.isDefaultGateway = own.gatewaysIPv4.isEmpty ? nil : !own.gatewaysIPv4.filter(group.contains).isEmpty
                 newDevice.isOnLocalSubnet = onLocalSubnet
                 newDevice.probeRefused = group.contains { refusedProbeIPs.contains($0) }
@@ -905,6 +925,34 @@ final class NetworkScanViewModel: ObservableObject {
 
     private func sendDescriptionFetch(ip: String, locationURL: URL) {
         if let descriptionFetchOverride { descriptionFetchOverride(ip, locationURL) } else { enrichmentCoordinator.enrichDescription(ip: ip, locationURL: locationURL) }
+    }
+
+    /// Asks the router once per scan for the name of an IPv4 address on this network. The device itself is not contacted.
+    private func askRouterName(ip: String, own: LocalInterfaces.OwnAddresses) {
+        guard let routerNameLookup, !ip.contains(":"), !own.all.contains(ip), routerNameMisses < Self.maxRouterNameMisses,
+              let router = own.gatewaysIPv4.first(where: { LocalInterfaces.isOnLocalSubnet(addresses: [$0], subnets: own.ipv4Subnets) == true }),
+              askedRouterNames.insert(ip).inserted else { return }
+        let generation = scanGeneration
+        Task {
+            // Questions still waiting for their turn are dropped once the router has proven silent.
+            guard routerNameMisses < Self.maxRouterNameMisses else { return }
+            let answer = await routerNameLookup(ip, router)
+            guard scanGeneration == generation else { return }
+            noteRouterName(answer, ip: ip)
+        }
+    }
+
+    private func noteRouterName(_ answer: ReverseDNSPacket.Answer?, ip: String) {
+        let old = routerNameByIP[ip]?.value
+        switch answer {
+        case .name(let name): routerNameByIP[ip] = Stamped(value: name, generation: scanGeneration)
+        case ReverseDNSPacket.Answer.none?: routerNameByIP[ip] = nil
+        case nil:
+            routerNameMisses += 1
+            return
+        }
+        routerNameMisses = 0
+        if routerNameByIP[ip]?.value != old { apply(raw: lastRaw) }
     }
 
     /// Fires the Google Wifi probe only for hosts that advertise `_googlecast._tcp`, never blindly, and only once the ARP gate has passed.

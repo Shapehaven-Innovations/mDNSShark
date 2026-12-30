@@ -217,7 +217,7 @@ struct InfoButton: View {
     }
 
     private var words: some View {
-        Text(verbatim: text).font(isLiteral ? .body.monospaced() : .subheadline).textSelection(.enabled)
+        Text(verbatim: text).font(isLiteral ? .footnote.monospaced() : .body).textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
