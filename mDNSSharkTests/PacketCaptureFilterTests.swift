@@ -45,6 +45,20 @@ struct PacketCaptureFilterTests {
         #expect(PacketCaptureChip.all == ["All", "TCP", "UDP", "DNS", "mDNS", "Other"])
     }
 
+    @Test func theMenuOffersEveryFilterAndDecrypted() {
+        #expect(PacketCaptureChip.menu.filter { $0 != PacketCaptureChip.decrypted } == PacketCaptureChip.all)
+        #expect(PacketCaptureChip.menu.map(PacketCaptureChip.title).prefix(3) == ["All protocols", "TCP", "Decrypted"])
+    }
+
+    @Test func rowsNameTheOtherEndAndKeepTheMarkLast() {
+        let inbound = PacketModel(frameNumber: 17_202, sourceIP: "192.0.2.1", destinationIP: "192.0.2.10", protocolName: "DNS", length: 132,
+                                  info: "", hexDump: "", direction: .inbound, isReconstructed: true)
+        #expect(inbound.rowTitle(name: "Router") == "from Router" && inbound.rowTitle(name: nil) == "from 192.0.2.1")
+        #expect(inbound.rowFacts.hasPrefix("#17202 · ") && inbound.rowFacts.hasSuffix(" · 132 bytes · Reconstructed"))
+        #expect(decrypted.rowTitle(name: nil) == "to example.com" && decrypted.rowFacts.hasSuffix("120 bytes · Decrypted"))
+        #expect(tcp.rowFacts.hasSuffix(" · 1 byte"))
+    }
+
     @Test func allShowsEverythingIncludingDecrypted() {
         #expect(ids("All") == all.map(\.id))
     }
