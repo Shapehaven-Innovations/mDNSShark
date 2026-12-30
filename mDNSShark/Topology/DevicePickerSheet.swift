@@ -99,9 +99,8 @@ struct DevicePickerSheet: View {
                                 Text(device.listName)
                                     .font(.subheadline.weight(.medium))
                                     .foregroundColor(.primary)
-                                Text([device.listName == device.ipAddress ? nil : device.ipAddress, device.typeText].compactMap { $0 }.joined(separator: " · "))
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
+                                let line = [device.listName == device.ipAddress ? nil : device.ipAddress, device.typeText].compactMap { $0 }.joined(separator: " · ")
+                                if !line.isEmpty { Text(line).font(.caption).foregroundColor(.secondary) }
                             }
                             Spacer()
                             if pinnedIDs.contains(device.id) {

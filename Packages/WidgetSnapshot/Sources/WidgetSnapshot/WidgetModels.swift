@@ -123,7 +123,7 @@ public struct TypeRow: Equatable, Sendable {
         self.name = (Self.shortNames[label] ?? label) + plural
         // Lowercased for speech except all-caps names such as TV and NAS.
         let spoken = label + plural
-        self.spokenName = spoken == spoken.uppercased() ? spoken : spoken.lowercased()
+        self.spokenName = spoken == spoken.uppercased() || ["IoT", "iPad", "iPads"].contains(spoken) ? spoken : spoken.lowercased()
         self.count = count
         self.fraction = maxCount > 0 ? Double(count) / Double(maxCount) : 0
         self.symbol = TypeSymbol.symbol(for: label)

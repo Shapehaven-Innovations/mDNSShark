@@ -190,7 +190,7 @@ struct DeviceKindClassificationTests {
     @Test("the HomeKit hub type alone never makes a smart home row")
     func homekitHubIsNotSmartHome() {
         let ipad = device(manufacturer: "Apple", services: [service("_homekit._tcp"), service("_rdlink._tcp")])
-        #expect(ipad.deviceType == .phone)
+        #expect(ipad.deviceType == .apple)
         let tv = device(services: [service("_homekit._tcp"), service("_mediaremotetv._tcp")])
         #expect(tv.deviceType != .smartHome)
     }

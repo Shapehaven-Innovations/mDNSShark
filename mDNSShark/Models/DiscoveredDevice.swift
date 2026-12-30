@@ -315,8 +315,8 @@ struct DiscoveredDevice: Identifiable, Equatable {
         case nil: break
         }
         if detected == .unknown, namesATV { return .tv }
-        // Both are signs of an iPhone or iPad without saying which, and phones are the common case.
-        if hasAppleSyncPort || bonjourServices.contains(where: { $0.serviceType.hasPrefix("_rdlink._tcp") }) { return .phone }
+        // An iPhone or iPad that does not say which; phones are the common case.
+        if hasAppleSyncPort { return .phone }
         guard detected == .unknown, let manufacturer else { return detected }
         if MakerTypeHint.isPCAdapterMaker(manufacturer) { return .computer }
         return MakerTypeHint.isIoTMaker(manufacturer) ? .smartHome : .unknown
