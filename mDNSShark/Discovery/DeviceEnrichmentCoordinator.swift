@@ -255,6 +255,21 @@ final class DeviceEnrichmentCoordinator {
         activeTasks[taskID] = task
     }
 
+    /// One GET to a Samsung-made device; callers send it at most once per device and scan.
+    func enrichSamsungTV(ip: String) {
+        let taskID = UUID()
+        activeTasks[taskID] = Task {
+            defer { activeTasks.removeValue(forKey: taskID) }
+            await limiter.acquire()
+            let info = await SamsungTVProbe.probe(ip: ip, timeout: googleWifiTimeout)
+            await limiter.release()
+            guard let info, !Task.isCancelled else { return }
+            let enrichment = DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: info.os.map { "\($0) (Samsung)" }, openPorts: [], source: .samsungTV,
+                                              facts: Self.facts(.samsungTV, [("Name", info.name), ("Model", info.model), ("OS", info.os)]))
+            results.send(Result(ip: ip, enrichments: [enrichment], completesProbeSet: false, upnpName: info.name))
+        }
+    }
+
     /// The ARP gate's last resort for a host still missing from the ARP table: one NBSTAT datagram, so the kernel resolves the
     /// address. Returns the MAC the reply carries, if any.
     func arpTrigger(ip: String) async {

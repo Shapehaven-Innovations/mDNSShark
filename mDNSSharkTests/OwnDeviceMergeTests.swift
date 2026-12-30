@@ -153,6 +153,26 @@ struct OwnDeviceMergeTests {
         #expect(vm.devices.allSatisfy { $0.routerName == nil })
     }
 
+    @Test("only a Samsung-made device is asked for its TV description, once per scan, and the answer names it")
+    func samsungTV() async throws {
+        let own = try routedPhone()
+        let vm = NetworkScanViewModel(ownAddresses: { own }, probe: { _, _ in })
+        var asked: [String] = []
+        vm.samsungTVSend = { asked.append($0) }
+        try await Task.sleep(for: .milliseconds(350))
+        vm.apply(raw: [sweepRow("192.168.8.45"), sweepRow("192.168.8.46")])
+        try await Task.sleep(for: .milliseconds(200))
+        func maker(_ name: String) -> [DeviceEnrichment] { [DeviceEnrichment(mac: nil, manufacturer: name, inferredOS: nil, openPorts: [], source: .ouiLookup)] }
+        vm.ingestEnrichment(ip: "192.168.8.45", enrichments: maker("Samsung Electronics Co.,Ltd"))
+        vm.ingestEnrichment(ip: "192.168.8.46", enrichments: maker("Acme"))
+        vm.ingestEnrichment(ip: "192.168.8.45", enrichments: [DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: "Tizen (Samsung)", openPorts: [], source: .samsungTV,
+                                                              facts: [DeviceFact(label: "Name", value: "55\" Crystal UHD", source: .samsungTV)].compactMap { $0 })],
+                            completesProbeSet: false, upnpName: "55\" Crystal UHD")
+        #expect(asked == ["192.168.8.45"])
+        let tv = vm.devices.first { $0.ipAddress == "192.168.8.45" }
+        #expect(tv?.deviceType == .tv && tv?.shownName == "55\" Crystal UHD" && tv?.displayInferredOS?.hasPrefix("Tizen (Samsung") == true)
+    }
+
     @Test("an Android tablet or watch is never taken for an iPad")
     func androidTabletIsNotAnIPad() {
         var device = viewModel(own: phone).merge(raw: [sweepRow("192.168.8.60")])[0]

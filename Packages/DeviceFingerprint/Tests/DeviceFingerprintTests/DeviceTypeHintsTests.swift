@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import DeviceFingerprint
 
@@ -8,6 +9,12 @@ struct DeviceTypeHintsTests {
 
     @Test(arguments: ["", "TVs-R-Us", "Activity hub", "iPhone-1.lan", "NAS", "Crystal's laptop"])
     func notTelevisions(name: String) { #expect(!TVHint.isTV(name)) }
+
+    @Test func samsungDescription() {
+        let reply = #"{"device":{"OS":"Tizen","modelName":"UN55X","name":"55&quot; Crystal UHD","type":"Samsung SmartTV"},"version":"2.0.25"}"#
+        #expect(SamsungTVInfo.parse(Data(reply.utf8)) == SamsungTVInfo(name: "55\" Crystal UHD", model: "UN55X", os: "Tizen"))
+        for bad in ["", "[]", #"{"device":{"type":"Speaker","name":"x"}}"#, #"{"device":"Samsung SmartTV"}"#] { #expect(SamsungTVInfo.parse(Data(bad.utf8)) == nil) }
+    }
 
     @Test func makers() {
         #expect(MakerTypeHint.isIoTMaker("Espressif Inc.") && MakerTypeHint.isIoTMaker("Amazon Technologies Inc."))
