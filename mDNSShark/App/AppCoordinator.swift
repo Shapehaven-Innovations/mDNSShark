@@ -54,6 +54,23 @@ struct TabNavigation: Equatable {
     /// A new value tells the tab to close its open sheets and pushed screens.
     func linkCount(_ tab: AppTab) -> Int { linkCounts[tab, default: 0] }
 
+    /// The search Packets opens with next, set from another tab.
+    private(set) var packetsSearch: String?
+
+    /// Opens Packets on Traffic with this search. The tab it leaves keeps its screen, so the user can come back to it.
+    mutating func showPackets(search: String) {
+        packetsSearch = search
+        show(.packets)
+    }
+
+    mutating func packetsSearchShown() { packetsSearch = nil }
+
+    /// Opens a tab and clears only that one.
+    mutating func show(_ tab: AppTab) {
+        linkCounts[tab, default: 0] += 1
+        selected = tab
+    }
+
     /// Follows a link. The tab it leaves and the one it opens are both cleared, so nothing covers the target.
     /// Taps on the tab bar set `selected` directly and reset nothing.
     mutating func go(to destination: AppDestination) {
@@ -147,6 +164,14 @@ final class AppCoordinator: ObservableObject {
         if let destination = deepLinkRouter.open(url, devices: networkScanViewModel.devices, isScanning: networkScanViewModel.isScanning) {
             navigation.go(to: destination)
         }
+    }
+
+    func showPackets(with ip: String) { navigation.showPackets(search: "host:\(ip)") }
+
+    /// Opens a device in Devices; the tab must be selected first, because leaving Devices drops the link.
+    func showDevice(_ id: UUID) {
+        navigation.show(.devices)
+        deepLinkRouter.deviceLinkID = id
     }
 
     /// A request older than 120 s is dropped so a stale flag never starts a surprise scan.

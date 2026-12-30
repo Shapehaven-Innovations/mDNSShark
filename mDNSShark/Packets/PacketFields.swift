@@ -103,6 +103,9 @@ struct PacketFields {
 struct PacketNames: Equatable {
     private var byConnection: [String: String] = [:]
     private var byAddress: [String: Set<String>] = [:]
+    private var remotes: Set<String> = []
+
+    func hasPackets(with address: String) -> Bool { remotes.contains(address) }
 
     func name(of packet: PacketModel) -> String? {
         if let search = packet.connectionSearch, let name = byConnection[search] { return name }
@@ -111,6 +114,7 @@ struct PacketNames: Equatable {
     }
 
     mutating func add(_ packet: PacketModel) {
+        remotes.insert(packet.remoteIP)
         guard !packet.isDecryptedRequest else { return }
         if packet.protocolName == "DNS", packet.direction == .inbound {
             let bytes = HexDump.bytes(stored: packet.hexDump)
@@ -127,6 +131,7 @@ struct PacketNames: Equatable {
     mutating func merge(_ other: PacketNames) {
         byConnection.merge(other.byConnection) { $1 }
         byAddress.merge(other.byAddress) { $0.union($1) }
+        remotes.formUnion(other.remotes)
     }
 }
 

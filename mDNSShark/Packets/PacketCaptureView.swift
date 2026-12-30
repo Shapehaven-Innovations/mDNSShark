@@ -7,7 +7,7 @@ struct PacketCaptureView: View {
     @EnvironmentObject private var coordinator: AppCoordinator
 
     var body: some View {
-        PacketCaptureScreen(captureManager: captureManager, coordinator: coordinator)
+        PacketCaptureScreen(captureManager: captureManager, coordinator: coordinator, requestedSearch: coordinator.navigation.packetsSearch)
     }
 }
 
@@ -20,7 +20,10 @@ enum PacketsSegment: String, CaseIterable, Identifiable {
 struct PacketCaptureScreen: View {
     @ObservedObject var captureManager: PacketCaptureManager
     @ObservedObject private var exchanges: ExchangeStore
+    @ObservedObject private var scan: NetworkScanViewModel
     @StateObject private var actions: ExchangeActions
+    /// A search another tab asked for.
+    private let requestedSearch: String?
     private let coordinator: AppCoordinator
     @State private var segment: PacketsSegment
     @State private var openRequest: RequestOpening?
@@ -39,7 +42,10 @@ struct PacketCaptureScreen: View {
     private let protocols = PacketCaptureChip.all
 
     init(captureManager: PacketCaptureManager, coordinator: AppCoordinator, chip: String = "All", decryptedOnly: Bool = false,
-         searchText: String = "", segment: PacketsSegment = .traffic) {
+         searchText: String = "", segment: PacketsSegment = .traffic,
+         requestedSearch: String? = nil) {
+        self.requestedSearch = requestedSearch
+        scan = coordinator.networkScanViewModel
         _segment = State(initialValue: segment)
         _selectedProtocol = State(initialValue: chip)
         _decryptedOnly = State(initialValue: decryptedOnly)
@@ -112,6 +118,12 @@ struct PacketCaptureScreen: View {
             .background(Color(.systemGroupedBackground))
             .titleRow(.packets)
             .onChange(of: searchKey, initial: true) { startSearch() }
+            .onChange(of: requestedSearch, initial: true) {
+                guard let requestedSearch else { return }
+                segment = .traffic
+                showConnection(requestedSearch)
+                coordinator.navigation.packetsSearchShown()
+            }
             .sheet(isPresented: $showWarning) {
                 CaptureWarningSheet(
                     onConfirm: {
@@ -353,7 +365,12 @@ struct PacketCaptureScreen: View {
         }
     }
 
-    /// Shows only this connection's packets, by the search field, so clearing the field brings the list back.
+    private var packetDevices: PacketDevices {
+        PacketDevices(devices: scan.devices, scannedAt: scan.scanStartedAt, ownKeys: scan.ownAddressMatchKeys,
+                      otherNetworkScans: coordinator.lanInventory.otherNetworkScans)
+    }
+
+    /// Shows only these packets, by the search field, so clearing the field brings the list back.
     private func showConnection(_ search: String) {
         selectedProtocol = "All"
         decryptedOnly = false
@@ -361,15 +378,18 @@ struct PacketCaptureScreen: View {
     }
 
     private func packetList(_ shown: [PacketModel], hiddenScan: Int) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        // Made once per update, not once per row.
+        let devices = packetDevices
+        return VStack(alignment: .leading, spacing: 8) {
             caption(PacketListHeader.text(isCapturing: captureManager.isCapturing, shown: shown.count,
                                           decrypted: shown.count(where: \.isDecryptedRequest), total: captureManager.packets.count,
                                           hiddenScan: hiddenScan, isSearching: isSearching))
             // Lazy, because a capture can hold thousands of packets.
             LazyVStack(spacing: 0) {
                 ForEach(shown) { packet in
-                    NavigationLink(destination: PacketDetailView(packet: packet, list: shown, names: captureManager.names, showConnection: showConnection)) {
-                        PacketRowView(packet: packet, name: captureManager.names.name(of: packet))
+                    NavigationLink(destination: PacketDetailView(packet: packet, list: shown, names: captureManager.names, devices: devices,
+                                                                 openDevice: coordinator.showDevice, showConnection: showConnection)) {
+                        PacketRowView(packet: packet, name: devices.device(of: packet)?.shownName ?? captureManager.names.name(of: packet))
                     }
                         .buttonStyle(.plain)
                     Divider().padding(.leading, 16)

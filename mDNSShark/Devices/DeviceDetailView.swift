@@ -239,6 +239,8 @@ struct DeviceDetailView: View {
 
                 portsCard(device)
 
+                ShowPacketsCard(ip: device.ipAddress)
+
                 ReceivedDetailsCard(device: device)
                 CertificateCards(certificates: device.certificatesByPort)
 
