@@ -195,7 +195,7 @@ struct DevicesView: View {
             Button { folded.toggle(section.title) } label: {
                 HStack(spacing: 8) {
                     Text(section.title).fontWeight(.semibold).foregroundStyle(Color.primary)
-                    Text(verbatim: "\(section.rows.count + section.hidden)").monospacedDigit().foregroundStyle(.secondary)
+                    Text(verbatim: "\(section.rows.count + section.hidden)").monospacedDigit().foregroundStyle(Color.secondary)
                     Spacer(minLength: 0)
                     Image(systemName: isFolded ? "chevron.right" : "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(AppColors.infoText)
                 }

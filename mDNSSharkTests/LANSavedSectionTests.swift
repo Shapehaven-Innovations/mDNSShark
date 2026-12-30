@@ -19,9 +19,9 @@ struct LANSavedSectionTests {
                             defaults: defaults)
     }
 
-    private func obs(_ ip: String, host: String, own: Bool = false) -> LANObservation {
+    private func obs(_ ip: String, host: String, own: Bool = false, at: Date? = nil) -> LANObservation {
         LANObservation(rowID: UUID(), name: host, ip: ip, ipv4s: [ip], hostNames: [host],
-                       settled: true, answered: true, seenAt: t0, isOwnPhone: own)
+                       settled: true, answered: true, seenAt: at ?? t0, isOwnPhone: own)
     }
 
     private func scan(_ inv: LANInventory, _ network: LANNetwork?, _ rows: LANObservation...) {
@@ -68,10 +68,10 @@ struct LANSavedSectionTests {
 
     @Test func onlyDevicesOfTheNewestScanAreNew() {
         let inv = inventory()
-        let a = obs("192.168.1.10", host: "a.local"), b = obs("192.168.1.11", host: "b.local")
-        scan(inv, home, a)
+        scan(inv, home, obs("192.168.1.10", host: "a.local"))
         #expect(inv.newRowIDs.isEmpty)
-        scan(inv, home, a, b)
+        let later = t0.addingTimeInterval(600), b = obs("192.168.1.11", host: "b.local", at: later)
+        scan(inv, home, obs("192.168.1.10", host: "a.local", at: later), b)
         #expect(inv.newRowIDs == [b.rowID])
     }
 
