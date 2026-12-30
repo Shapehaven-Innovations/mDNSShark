@@ -26,6 +26,16 @@ enum FindingSource: String, Codable {
     case portRule = "Port", bonjourRule = "Bonjour", vendorAdvisory = "Vendor"
     /// The iPhone or iPad running the app, never a scanned device.
     case thisPhone = "This device"
+    /// The Wi-Fi network, listed under its router.
+    case wifi = "Wi-Fi"
+
+    var foundBy: String {
+        switch self {
+        case .portRule: return "Port scan"
+        case .wifi:     return "iOS, for the Wi-Fi this phone is on"
+        default:        return "Bonjour announcement"
+        }
+    }
 }
 
 /// One CVE inside a `CVETier` - enough to show a title and link out to its

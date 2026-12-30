@@ -131,7 +131,7 @@ struct FindingDetailView: View {
                 ForEach(facts, id: \.self) { SeenRow(label: $0.label, value: $0.value) }
                 if facts.isEmpty, live != nil { SeenRow(label: "Answer", value: "Accepted a connection") }
             }
-            SeenRow(label: "Found by", value: finding.source == .portRule ? "Port scan" : "Bonjour announcement")
+            SeenRow(label: "Found by", value: finding.source.foundBy)
             if let first = finding.firstSeen { SeenRow(label: "On record since", value: first.formatted(date: .abbreviated, time: .shortened)) }
             if let checked = scanVM.recheckedAt[snapshot.deviceID] ?? securityVM.scannedAt {
                 SeenRow(label: "Checked", value: checked.formatted(date: .abbreviated, time: .shortened))

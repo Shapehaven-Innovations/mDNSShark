@@ -52,6 +52,10 @@ final class SecurityViewModel: ObservableObject {
     var certificateChanges: [UUID: [CertificateChange]] = [:] {
         didSet { if certificateChanges != oldValue { assess(devices: lastAssessedDevices) } }
     }
+    /// The Wi-Fi network the phone is on, nil when iOS does not share it.
+    var wifi: WiFiNetwork? {
+        didSet { if wifi != oldValue { assess(devices: lastAssessedDevices) } }
+    }
     private var lastAssessedDevices: [DiscoveredDevice] = []
     /// Threat data copied off the actor; nil until the first load, so vendor lookups run synchronously once set.
     private var snapshot: ThreatSnapshot?
@@ -132,6 +136,7 @@ final class SecurityViewModel: ObservableObject {
         for device in devices {
             all += certificateFindings(device: device) + portFindings(device: device) + bonjourFindings(device: device) + threatFindings(device: device)
         }
+        if let router = devices.first(where: { $0.isDefaultGateway == true }) { all += wifiFindings(router: router) }
         if let currentOSAdvisory { all.append(currentOSAdvisory.finding) }
         if osAdvisory != currentOSAdvisory { osAdvisory = currentOSAdvisory }
         for index in all.indices { all[index].acceptedAt = accepted.date(all[index].acceptKey) }
@@ -392,6 +397,26 @@ final class SecurityViewModel: ObservableObject {
     // MARK: - Private assessment layers
 
     /// A new name or issuer is a warning; a device renewing its own certificate is only worth a note.
+    /// A network without real encryption is a warning on its router, the one device that stands for it.
+    private func wifiFindings(router device: DiscoveredDevice) -> [SecurityFinding] {
+        guard let wifi else { return [] }
+        let title: String, description: String
+        switch wifi.security {
+        case .open:
+            title = "Wi-Fi Has No Password"
+            description = "iOS reports \"\(wifi.ssid)\" as an open network. Anyone in range can join it, and may be able to read traffic that is not encrypted, such as HTTP and DNS."
+        case .wep:
+            title = "Wi-Fi Uses WEP"
+            description = "iOS reports that \"\(wifi.ssid)\" uses WEP. WEP can be broken in minutes, so anyone in range may join it and read traffic that is not encrypted."
+        case .personal, .enterprise, nil:
+            return []
+        }
+        return [SecurityFinding(deviceID: device.id, deviceName: Self.findingName(device), deviceIcon: device.shownIcon, rawName: Self.rawName(device),
+                                severity: .warning, title: title, description: description,
+                                recommendation: "Turn on WPA3 or WPA2 in the router's Wi-Fi settings. On a network that is not yours, use HTTPS or a VPN.", source: .wifi,
+                                acceptKey: device.saved.map { AcceptedFindings.key(record: $0.recordID, port: 0, title: title) })]
+    }
+
     private func certificateFindings(device: DiscoveredDevice) -> [SecurityFinding] {
         let changes = (certificateChanges[device.id] ?? []).sorted { $0.port < $1.port }
         let warned = changes.filter { $0.identityChanged == true }, noted = changes.filter { $0.identityChanged != true }

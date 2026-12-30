@@ -93,8 +93,10 @@ final class NetworkScanViewModel: ObservableObject {
     private(set) var settledIPsThisScan = Set<String>()
     /// The ports that refused or timed out in this scan's probe set, by probed address. An address that was not probed has no entry.
     private(set) var unopenedPortsByIP: [String: DeviceEnrichmentCoordinator.UnopenedPorts] = [:]
+    private var replyTimeByIP: [String: TimeInterval] = [:]
     /// The Wi-Fi network this scan started on, when the app may read it.
-    private(set) var wifiThisScan: WiFiNetwork?
+    /// Forgotten when a scan starts, so one network's answer never describes the next network's router.
+    @Published private(set) var wifiThisScan: WiFiNetwork?
     /// Set by the coordinator; nil in tests, so they never read this Mac's Wi-Fi.
     var wifiProvider: (() async -> WiFiNetwork?)?
     // The previous scan's results, shown for an address until this scan's probe of it answers, so a rescan does not blank enrichment.
@@ -218,7 +220,7 @@ final class NetworkScanViewModel: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] result in
                 self?.ingestEnrichment(ip: result.ip, enrichments: result.enrichments, completesProbeSet: result.completesProbeSet,
-                                       upnpName: result.upnpName, unopened: result.unopened)
+                                       upnpName: result.upnpName, unopened: result.unopened, replyTime: result.replyTime)
             }
             .store(in: &cancellables)
     }
@@ -295,6 +297,7 @@ final class NetworkScanViewModel: ObservableObject {
         rawEnrichmentsByIP.removeAll()
         settledIPsThisScan.removeAll()
         unopenedPortsByIP.removeAll()
+        replyTimeByIP.removeAll()
         wifiThisScan = nil
         scanGeneration += 1
         let oldest = scanGeneration - Self.rememberedScans
@@ -485,7 +488,7 @@ final class NetworkScanViewModel: ObservableObject {
     /// Stores a probe result under the address it probed and rebuilds the rows; only a full probe set settles the address and retires
     /// its carried result. While the scan start still holds the previous list, the result is stored without rebuilding last scan's rows.
     func ingestEnrichment(ip: String, enrichments: [DeviceEnrichment], completesProbeSet: Bool = true, upnpName: String? = nil,
-                          unopened: DeviceEnrichmentCoordinator.UnopenedPorts? = nil) {
+                          unopened: DeviceEnrichmentCoordinator.UnopenedPorts? = nil, replyTime: TimeInterval? = nil) {
         if completesProbeSet, let id = rechecking[ip], unopened?.refused.isEmpty ?? true, enrichments.allSatisfy({ $0.openPorts.isEmpty }) {
             // Nothing answered, as when the device sleeps or left. That says nothing about its ports, so the earlier results stand.
             rechecking[ip] = nil
@@ -495,6 +498,7 @@ final class NetworkScanViewModel: ObservableObject {
             return apply(raw: lastRaw)
         }
         if let unopened { unopenedPortsByIP[ip] = unopened }
+        if completesProbeSet { replyTimeByIP[ip] = replyTime }
         if let upnpName { upnpNameByIP[ip] = Stamped(value: upnpName, generation: scanGeneration) }
         store(ip: ip, enrichments: enrichments, completesProbeSet: completesProbeSet)
         if completesProbeSet, let id = rechecking.removeValue(forKey: ip) { recheckedAt[id] = Date() }
@@ -826,6 +830,7 @@ final class NetworkScanViewModel: ObservableObject {
                     addresses:       Self.orderedAddresses(group)
                 )
                 newDevice.ssdpServer = device.ssdpServer
+                newDevice.replyTime = ordered.compactMap { self.replyTimeByIP[$0] }.min()
                 newDevice.routerName = ordered.lazy.compactMap { self.routerNameByIP[$0]?.value }.first
                 if let onSubnetIP { askRouterName(ip: onSubnetIP, own: own) }
                 newDevice.isDefaultGateway = own.gatewaysIPv4.isEmpty ? nil : !own.gatewaysIPv4.filter(group.contains).isEmpty
