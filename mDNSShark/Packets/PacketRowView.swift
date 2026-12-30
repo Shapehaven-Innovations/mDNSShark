@@ -3,7 +3,7 @@ import SwiftUI
 
 struct PacketRowView: View {
     let packet: PacketModel
-    /// The remote end's name in this capture, when a DNS reply or a TLS handshake gave one.
+    /// The remote end: the scanned device at that address, else the name a DNS reply or a TLS handshake gave.
     var name: String?
 
     var body: some View {

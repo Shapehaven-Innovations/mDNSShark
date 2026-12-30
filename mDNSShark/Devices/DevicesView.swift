@@ -76,6 +76,7 @@ struct DevicesView: View {
             guard let id = deepLinks.deviceLinkID else { return }
             try? await Task.sleep(for: .milliseconds(600))
             guard !Task.isCancelled else { return }
+            filter = .lan
             path = NavigationPath([LiveDeviceLink(id: id)])
             deepLinks.deviceLinkID = nil
         }

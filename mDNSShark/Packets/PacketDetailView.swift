@@ -6,12 +6,17 @@ struct PacketDetailView: View {
     @State private var packet: PacketModel
     private let list: [PacketModel]
     private let names: PacketNames
+    private let devices: PacketDevices?
+    private let openDevice: (UUID) -> Void
     private let showConnection: ((String) -> Void)?
 
-    init(packet: PacketModel, list: [PacketModel] = [], names: PacketNames = PacketNames(), showConnection: ((String) -> Void)? = nil) {
+    init(packet: PacketModel, list: [PacketModel] = [], names: PacketNames = PacketNames(), devices: PacketDevices? = nil,
+         openDevice: @escaping (UUID) -> Void = { _ in }, showConnection: ((String) -> Void)? = nil) {
         _packet = State(initialValue: packet)
         self.list = list
         self.names = names
+        self.devices = devices
+        self.openDevice = openDevice
         self.showConnection = showConnection
     }
 
@@ -22,6 +27,7 @@ struct PacketDetailView: View {
     var body: some View {
         // Decoded once per update; a decrypted request's bytes are plain text, not a packet.
         let groups = packet.isDecryptedRequest ? [] : PacketFields.groups(HexDump.bytes(stored: packet.hexDump))
+        let device = devices?.device(of: packet)
         return ScrollView {
             VStack(spacing: 16) {
                 CardView {
@@ -40,6 +46,7 @@ struct PacketDetailView: View {
                             row("Frame", packet.frameLabel)
                         }
                         row("Timestamp",   packet.formattedTimestamp)
+                        if let device { row("Device", device.name) }
                         if let name = names.name(of: packet) { row("Remote name", name) }
                         row("Source",      packet.sourceIP + (packet.sourcePort.map { ":\($0)" } ?? ""))
                         row("Destination", packet.destinationIP + (packet.destinationPort.map { ":\($0)" } ?? ""))
@@ -83,6 +90,12 @@ struct PacketDetailView: View {
                             .cornerRadius(8)
                         }
                     }
+                }
+                if let device {
+                    Button { openDevice(device.id) } label: {
+                        Label("Open device", systemImage: device.icon).frame(maxWidth: .infinity).tapTarget()
+                    }
+                    .buttonStyle(.bordered)
                 }
                 if let showConnection, let search = packet.connectionSearch {
                     Button {
