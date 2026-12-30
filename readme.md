@@ -97,6 +97,13 @@ Two Settings toggles combine: **Include LAN traffic** and **Enable TLS Inspectio
 
 Apart from the multicast announcements every device on the Wi-Fi receives, only this phone's own traffic is seen, never what other devices send through the router.
 
+### What a Capture Cannot Hold
+
+- **ARP:** iOS hands the app IP packets only, so ARP frames never reach it. To record them, connect the iPhone to a Mac by cable, run `rvictl -s <UDID>`, then `sudo tcpdump -i rvi0 -w trace.pcap`. See [Apple's packet trace guide](https://developer.apple.com/documentation/network/recording-a-packet-trace).
+- **IPv6:** the tunnel carries IPv4 only. IPv6 traffic goes out as usual without being captured, except mDNS, which the multicast listener records.
+
+If a scan finds almost nothing, the network may be keeping devices apart. Guest networks and routers with client isolation or multicast filtering do this. Try your main Wi-Fi.
+
 ### Pricing
 
 Discovery, subnet scans, device details, the latest changes, the text report, the text device list, PCAP export and sending requests, with 10 saved, are free. Two things are paid:
