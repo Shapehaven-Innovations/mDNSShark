@@ -13,7 +13,10 @@ struct LANSavedSectionTests {
 
     private func inventory() -> LANInventory {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("lan-saved-\(UUID().uuidString)/devices.json")
-        return LANInventory(store: LANInventoryStore(fileURL: url), debounce: .seconds(60))
+        guard let defaults = UserDefaults(suiteName: "lan-saved-tests") else { preconditionFailure("no test defaults") }
+        // Its own defaults, so the app's map pins on this device are never touched.
+        return LANInventory(store: LANInventoryStore(fileURL: url), debounce: .seconds(60),
+                            defaults: defaults)
     }
 
     private func obs(_ ip: String, host: String, own: Bool = false) -> LANObservation {
