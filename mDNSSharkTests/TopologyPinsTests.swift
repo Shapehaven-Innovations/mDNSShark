@@ -50,7 +50,7 @@ struct TopologyPinsTests {
     @MainActor
     @Test("the network a row is pinned on is the last scan's while the address range is the same") func network() {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("pins-\(UUID().uuidString)/devices.json")
-        let inv = LANInventory(store: LANInventoryStore(fileURL: url), debounce: .seconds(60))
+        let inv = LANInventory(store: LANInventoryStore(fileURL: url), debounce: .seconds(60), defaults: .isolated())
         #expect(inv.network(forCIDR: "Unknown") == nil)
         let row = LANObservation(ip: ip, ipv4s: [ip], hostNames: ["desk.local"], seenAt: Date())
         inv.scanDidFinish(LANScanInput(observations: [row], network: home, macsHidden: false))

@@ -28,7 +28,7 @@ struct BLEPeripheralRowView: View {
                     Text(Self.detailLine(company: peripheral.parsed.companyName, typeLabel: peripheral.typeLabel, readings: peripheral.parsed.sensor?.summary ?? [],
                                          rssi: peripheral.rssi, distance: peripheral.distance.label,
                                          lastSeenSeconds: dim ? max(0, Int(now.timeIntervalSince(peripheral.lastSeen))) : nil))
-                        .font(.footnote).foregroundColor(.secondary)
+                        .font(.body).foregroundColor(.secondary)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -84,13 +84,13 @@ struct BLESavedDeviceRowView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 AdaptiveRow(spacing: 6) {
-                    Text(device.displayName).font(.headline)
+                    Text(device.displayName).font(.body.weight(.semibold))
                     Image(systemName: BluetoothSymbol.name).font(.caption).foregroundColor(AppColors.info)
                         .accessibilityLabel("Bluetooth")
                 }
                 Text(BLEPeripheralRowView.companyLine(company: device.companyName, typeLabel: device.typeLabel))
-                    .font(.subheadline).foregroundColor(.secondary)
-                Text(Self.notSeenText).font(.subheadline).foregroundColor(.secondary)
+                    .font(.body).foregroundColor(.secondary)
+                Text(Self.notSeenText).font(.body).foregroundColor(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

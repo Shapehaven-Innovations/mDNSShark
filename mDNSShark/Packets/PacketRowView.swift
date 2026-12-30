@@ -10,7 +10,7 @@ struct PacketRowView: View {
         VStack(alignment: .leading, spacing: 4) {
             FlowLayout(spacing: 6) {
                 // Verbatim avoids locale grouping ("#17,202").
-                Text(verbatim: packet.frameLabel).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                Text(verbatim: packet.frameLabel).font(.body.monospacedDigit()).foregroundStyle(.secondary)
                 AppBadge(text: packet.protocolName, color: AppColors.PacketProtocol.color(for: packet.protocolName))
                 if packet.isDecryptedRequest {
                     tag("decrypted", AppColors.secureText)
@@ -18,12 +18,12 @@ struct PacketRowView: View {
                     tag("reconstructed", AppColors.warningText)
                 }
             }
-            if let name { Text(verbatim: (packet.direction == .outbound ? "to " : "from ") + name).font(.subheadline.weight(.semibold)) }
-            Text(verbatim: "\(packet.sourceIP) → \(packet.destinationIP)").font(name == nil ? .subheadline.weight(.semibold) : .footnote)
+            if let name { Text(verbatim: (packet.direction == .outbound ? "to " : "from ") + name).font(.body.weight(.semibold)) }
+            Text(verbatim: "\(packet.sourceIP) → \(packet.destinationIP)").font(name == nil ? .body.weight(.semibold) : .body)
             Text(verbatim: "\(packet.formattedTimestamp) · \(packet.length) bytes")
-                .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                .font(.body.monospacedDigit()).foregroundStyle(.secondary)
             if !packet.info.isEmpty {
-                Text(verbatim: packet.info).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                Text(verbatim: packet.info).font(.body).foregroundStyle(.secondary).lineLimit(2)
             }
         }
         .multilineTextAlignment(.leading)

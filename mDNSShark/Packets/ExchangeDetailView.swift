@@ -72,7 +72,7 @@ struct ExchangeDetailView: View {
         CardView {
             VStack(alignment: .leading, spacing: 10) {
                 Text(verbatim: (record.url ?? record.host).wrappingAsAddress(longerThan: dynamicTypeSize.isAccessibilitySize ? 8 : 24))
-                    .font(.system(.subheadline, design: .monospaced).weight(.semibold))
+                    .font(.system(.body, design: .monospaced).weight(.semibold))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityLabel(Text(verbatim: record.url ?? record.host))
                     .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = record.url ?? record.host } }
@@ -94,7 +94,7 @@ struct ExchangeDetailView: View {
                 if let explanation = record.explanation { note(explanation) }
                 if record.request == nil, case .failed = record.closeReason, !BypassRule.covers(record.host, in: SharedSettings.tlsBypassList) {
                     Button("Bypass this host", systemImage: "hand.raised.fill") { actions.bypass(record.host) }
-                        .font(.subheadline.weight(.semibold)).buttonStyle(.borderless).frame(minHeight: 44)
+                        .font(.body.weight(.semibold)).buttonStyle(.borderless).frame(minHeight: 44)
                 }
                 if bodies?.isMissing == true { note("The recording of this request is no longer on this device.") }
             }
@@ -125,7 +125,7 @@ struct ExchangeDetailView: View {
         } else {
             CardView {
                 Text(side == .request ? "No request was recorded." : record.explanation ?? "No response was recorded.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.body).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -136,8 +136,8 @@ struct ExchangeDetailView: View {
             mono(startLine(message))
             ForEach(Array(message.headers.enumerated()), id: \.offset) { _, field in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: field.name).font(.footnote).foregroundStyle(.secondary)
-                    Text(verbatim: field.value.wrappingWithoutHyphens(longerThan: 8)).font(.subheadline)
+                    Text(verbatim: field.name).font(.body).foregroundStyle(.secondary)
+                    Text(verbatim: field.value.wrappingWithoutHyphens(longerThan: 8)).font(.body)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -162,7 +162,7 @@ struct ExchangeDetailView: View {
                 if shown.body.isResponseNotRecorded, !SharedSettings.exchangeResponseBodies {
                     note("Response bodies are off.")
                     Button("Open Response bodies setting", systemImage: "gearshape") { coordinator.navigation.openSettings(at: .responseBodies) }
-                        .font(.subheadline.weight(.semibold)).buttonStyle(.borderless).frame(minHeight: 44)
+                        .font(.body.weight(.semibold)).buttonStyle(.borderless).frame(minHeight: 44)
                     note("Applies to the next capture.")
                 }
                 switch shown.body.content {
@@ -172,7 +172,7 @@ struct ExchangeDetailView: View {
                         UIPasteboard.general.string = text
                         actions.notice = "Body copied."
                     }
-                    .font(.footnote.weight(.semibold)).buttonStyle(.borderless).frame(minHeight: 44)
+                    .font(.body.weight(.semibold)).buttonStyle(.borderless).frame(minHeight: 44)
                     ForEach(Array(shown.pieces.enumerated()), id: \.offset) { _, piece in mono(piece) }
                 case .hex(let dump):
                     ScrollView(.horizontal) { Text(verbatim: dump).font(.system(.caption, design: .monospaced)).fixedSize() }
@@ -194,6 +194,6 @@ struct ExchangeDetailView: View {
     }
 
     private func note(_ text: String) -> some View {
-        Text(verbatim: text).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(verbatim: text).font(.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }

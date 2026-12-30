@@ -74,11 +74,11 @@ struct DeviceDetailView: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(verbatim: record.offlineTitle).font(.title2.bold())
                                     if let host = record.offlineRawHost {
-                                        Text(verbatim: host).font(.caption).foregroundColor(.secondary)
+                                        Text(verbatim: host).font(.body).foregroundColor(.secondary)
                                     }
                                     if record.known == false { AppBadge(text: "Unrecognized", color: AppColors.Badge.critical) }
                                     if !lanInventory.otherNetworkIDs(among: [record], cidr: scanVM.networkCIDR).isEmpty {
-                                        Text(verbatim: record.subnetsText).font(.caption.monospaced()).foregroundColor(.secondary)
+                                        Text(verbatim: record.subnetsText).font(.body.monospaced()).foregroundColor(.secondary)
                                         AppBadge(text: "Other network", color: AppColors.Badge.neutral)
                                     }
                                     Text(lanInventory.possiblyLiveRecordIDs(liveRowIDs: scanVM.devices.map(\.id)).contains(record.id)
@@ -92,9 +92,9 @@ struct DeviceDetailView: View {
                                 Button { editing = true } label: { Text("Edit").tapTarget() }.disabled(savedOnlyAvailability != .available)
                                 Button(role: .destructive) { confirmingForget = true } label: { Text("Reset").tapTarget() }.disabled(!lanInventory.isWritable)
                             }
-                            .font(.subheadline)
+                            .font(.body)
                             if case .disabled(let reason) = savedOnlyAvailability {
-                                Text(reason).font(.caption).foregroundColor(.secondary)
+                                Text(reason).font(.body).foregroundColor(.secondary)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -111,8 +111,8 @@ struct DeviceDetailView: View {
                             if record.typeOverride != nil { DetailRow(label: "Type", value: record.offlineType.label) }
                             if !record.notes.isEmpty {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("Notes").foregroundColor(.secondary).font(.subheadline)
-                                    Text(record.notes).font(.subheadline).textSelection(.enabled)
+                                    Text("Notes").foregroundColor(.secondary).font(.body)
+                                    Text(record.notes).font(.body).textSelection(.enabled)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                             }
@@ -130,7 +130,7 @@ struct DeviceDetailView: View {
                             if let ip = record.lastObserved.ip { DetailRow(label: "Address", value: ip, selectable: true) }
                             DetailRow(label: "Manufacturer", value: record.lastObserved.manufacturer ?? "Unknown")
                             DetailRow(label: "Type", value: record.lastObserved.type.flatMap(DeviceType.init(rawValue:))?.label ?? "Unknown")
-                            Text("These are the values from the last scan that heard this device.").font(.caption).foregroundColor(.secondary)
+                            Text("These are the values from the last scan that heard this device.").font(.body).foregroundColor(.secondary)
                         }
                     }
                 }
@@ -177,16 +177,16 @@ struct DeviceDetailView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(device.shownName).font(.title2.bold())
                                 if device.saved?.name != nil, device.hostname != device.ipAddress {
-                                    Text(verbatim: device.hostname).font(.caption).foregroundColor(.secondary)
+                                    Text(verbatim: device.hostname).font(.body).foregroundColor(.secondary)
                                 }
                                 Text(device.ipAddress).foregroundColor(.secondary)
                                 if device.isMarkedUnrecognized { AppBadge(text: "Unrecognized", color: AppColors.Badge.critical) }
                                 if device.isOnLocalSubnet == false {
                                     AppBadge(text: "Other network", color: AppColors.Badge.neutral)
                                     Text("Not on the network you are connected to, so it may not be reachable directly.")
-                                        .font(.caption).foregroundColor(.secondary)
+                                        .font(.body).foregroundColor(.secondary)
                                 }
-                                if let os = device.displayInferredOS { Text(os).font(.caption).foregroundColor(.secondary) }
+                                if let os = device.displayInferredOS { Text(os).font(.body).foregroundColor(.secondary) }
                             }
                             Spacer()
                         }
@@ -215,18 +215,19 @@ struct DeviceDetailView: View {
                         DetailRow(label: "MAC Address", value: device.macDisplay(isOwnPhone: isOwnPhone),
                                   whole: device.macAddress != nil || (isOwnPhone && device.saved?.enteredMAC != nil))
                         if isOwnPhone, device.macAddress == nil, device.saved?.enteredMAC == nil {
-                            Text(DiscoveredDevice.ownMACPointer).font(.caption).foregroundColor(.secondary)
+                            Text(DiscoveredDevice.ownMACPointer).font(.body).foregroundColor(.secondary)
                         }
                         if let note = device.missingMACNote(isOwnPhone: isOwnPhone, macsListed: scanVM.arpListedMACs) {
-                            Text(note).font(.caption).foregroundColor(.secondary)
+                            Text(note).font(.body).foregroundColor(.secondary)
                         }
                         if let note = device.macNote(vendorLookup: { OUIDatabase.shared.manufacturer(for: $0) }) {
-                            Text(note).font(.caption).foregroundColor(.secondary)
+                            Text(note).font(.body).foregroundColor(.secondary)
                         }
                         DetailRow(label: "Manufacturer", value: device.manufacturer ?? (device.hasLocallyAdministeredMAC ? "Unknown (private MAC)" : "Unknown"))
                         DetailRow(label: "Type", value: device.shownType.label)
                         if device.isApplianceMaker { AppBadge(text: "Appliance maker (vendor name is on the appliance list)", color: AppColors.Badge.neutral) }
                         DetailRow(label: "Inferred OS", value: device.displayInferredOS ?? "Unknown")
+                        if let name = device.routerName { DetailRow(label: "Router DNS name", value: name, selectable: true) }
                         if let server = device.ssdpServer { DetailRow(label: "Server header", value: server, selectable: true) }
                     }
                 }
@@ -243,7 +244,7 @@ struct DeviceDetailView: View {
                 TitledCard(title: "Network") {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(device.networkNote(ownCIDRs: scanVM.ownSubnetCIDRs), id: \.self) { line in
-                            Text(verbatim: line).font(.subheadline).textSelection(.enabled)
+                            Text(verbatim: line).font(.body).textSelection(.enabled)
                         }
                     }
                 }
@@ -279,9 +280,9 @@ struct DeviceDetailView: View {
                     .disabled(!lanInventory.isWritable)
             }
         }
-        .font(.subheadline)
+        .font(.body)
         if case .disabled(let reason) = availability {
-            Text(reason).font(.caption).foregroundColor(.secondary)
+            Text(reason).font(.body).foregroundColor(.secondary)
         }
     }
 
@@ -309,15 +310,15 @@ struct DeviceDetailView: View {
                 if device.shownType != device.deviceType { DetailRow(label: "Type", value: device.shownType.label) }
                 if let notes = device.saved?.notes, !notes.isEmpty {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Notes").foregroundColor(.secondary).font(.subheadline)
-                        Text(notes).font(.subheadline).textSelection(.enabled)
+                        Text("Notes").foregroundColor(.secondary).font(.body)
+                        Text(notes).font(.body).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
                 if let record {
                     DetailRow(label: "First seen", value: when(record.firstSeen))
                     DetailRow(label: "Last seen", value: when(record.lastSeen))
-                    Text("Last seen is the last scan that heard this device.").font(.caption).foregroundColor(.secondary)
+                    Text("Last seen is the last scan that heard this device.").font(.body).foregroundColor(.secondary)
                     lastChange(record)
                     DetailRow(label: "Matched by", value: matched)
                     ForEach(Array(record.identifiers.enumerated()), id: \.offset) { _, id in
@@ -325,10 +326,10 @@ struct DeviceDetailView: View {
                     }
                     if device.saved?.byAddress == true {
                         Text("This device reported no MAC address or host name. If your router gives \(device.ipAddress) to another device, this name follows the address.")
-                            .font(.caption).foregroundColor(.secondary)
+                            .font(.body).foregroundColor(.secondary)
                     }
                 } else {
-                    Text("Not saved yet. Naming this device saves it.").font(.caption).foregroundColor(.secondary)
+                    Text("Not saved yet. Naming this device saves it.").font(.body).foregroundColor(.secondary)
                 }
                 if isOwnPhone, device.macAddress == nil {
                     if let entered = device.saved?.enteredMAC {
@@ -336,7 +337,7 @@ struct DeviceDetailView: View {
                     }
                 } else if lanInventory.macsHidden, let record, !record.identifiers.contains(where: { $0.kind == .mac && LANMatcher.normalizeMAC($0.value) != nil }) {
                     Text("MAC addresses are not available on this network or iOS version.")
-                        .font(.caption).foregroundColor(.secondary)
+                        .font(.body).foregroundColor(.secondary)
                 }
             }
         }
@@ -355,9 +356,9 @@ struct DeviceDetailView: View {
         let summary = PortsAndServices(device: device)
         return TitledCard(title: "Ports and Services") {
             VStack(alignment: .leading, spacing: 10) {
-                if device.probeCoverage == .probed { RecheckButton(device: device).font(.subheadline).buttonStyle(.borderless).frame(minHeight: 44) }
+                if device.probeCoverage == .probed { RecheckButton(device: device).font(.body).buttonStyle(.borderless).frame(minHeight: 44) }
                 if summary.isEmpty {
-                    Text("No open or advertised ports.").font(.caption).foregroundColor(.secondary)
+                    Text("No open or advertised ports.").font(.body).foregroundColor(.secondary)
                 }
                 ForEach(summary.rows) { row in
                     if let draft = DevicePortRequest.draft(for: row, device: device) {
@@ -365,7 +366,7 @@ struct DeviceDetailView: View {
                             // The button takes the place of "Open Port", which it implies; stacked there is room for both.
                             portLine(row, showsState: dynamicTypeSize.isAccessibilitySize)
                             Button("Send request") { openRequest = .prepared(draft, note: nil) }
-                                .font(.subheadline.weight(.semibold)).buttonStyle(.borderless).fixedSize(horizontal: false, vertical: true)
+                                .font(.body.weight(.semibold)).buttonStyle(.borderless).fixedSize(horizontal: false, vertical: true)
                                 .frame(minHeight: 44)
                                 .accessibilityLabel("Send request to open port \(String(row.port ?? 0))")
                         }
@@ -373,12 +374,12 @@ struct DeviceDetailView: View {
                         portLine(row)
                     }
                 }
-                ForEach(summary.notes, id: \.self) { Text($0).font(.subheadline) }
+                ForEach(summary.notes, id: \.self) { Text($0).font(.body) }
                 if !device.bonjourServices.isEmpty {
                     DisclosureGroup {
                         bonjourDetails(device.bonjourServices)
                     } label: {
-                        Text("Bonjour details").font(.subheadline)
+                        Text("Bonjour details").font(.body)
                     }
                 }
             }
@@ -394,15 +395,15 @@ struct DeviceDetailView: View {
         return layout {
             // Side by side an empty column keeps the others aligned; stacked it would only be a blank line.
             if !stacked || row.portText != nil {
-                Text(verbatim: row.portText ?? "").font(.subheadline.weight(.semibold))
+                Text(verbatim: row.portText ?? "").font(.body.weight(.semibold))
                     .frame(minWidth: 76, alignment: .leading)
             }
             if !stacked || !row.serviceTypes.isEmpty {
-                Text(verbatim: row.serviceTypes.joined(separator: ", ")).font(.subheadline)
+                Text(verbatim: row.serviceTypes.joined(separator: ", ")).font(.body)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if showsState, !stacked || !row.stateText.isEmpty {
-                Text(row.stateText).font(.caption).foregroundColor(.secondary)
+                Text(row.stateText).font(.body).foregroundColor(.secondary)
                     .multilineTextAlignment(stacked ? .leading : .trailing)
             }
         }
@@ -415,14 +416,14 @@ struct DeviceDetailView: View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(services) { svc in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(svc.serviceType).font(.subheadline.weight(.semibold))
-                    Text(svc.serviceName).font(.caption).foregroundColor(.secondary)
-                    if svc.port > 0 { Text("Advertised port \(String(svc.port))").font(.caption2).foregroundColor(.secondary) }
+                    Text(svc.serviceType).font(.body.weight(.semibold))
+                    Text(svc.serviceName).font(.body).foregroundColor(.secondary)
+                    if svc.port > 0 { Text("Advertised port \(String(svc.port))").font(.body).foregroundColor(.secondary) }
                     if svc.serviceType == "_matterc._udp", let dt = svc.txtRecords["DT"], let name = BonjourTypeCatalog.matterDeviceTypeName(dt) {
-                        Text(verbatim: "Matter device type: \(name) (DT \(dt))").font(.caption2).foregroundColor(.secondary)
+                        Text(verbatim: "Matter device type: \(name) (DT \(dt))").font(.body).foregroundColor(.secondary)
                     }
                     ForEach(svc.txtRecords.sorted(by: { $0.key < $1.key }), id: \.key) { key, value in
-                        Text(verbatim: "\(key): \(value)").font(.caption2).foregroundColor(.secondary)
+                        Text(verbatim: "\(key): \(value)").font(.body).foregroundColor(.secondary)
                     }
                 }
                 if svc.id != services.last?.id { Divider() }

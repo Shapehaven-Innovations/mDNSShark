@@ -47,7 +47,7 @@ struct NetworkLineView: View {
                 FlowLayout(spacing: 10) { details }
             }
         }
-        .font(.footnote)
+        .font(.body)
         .foregroundStyle(.secondary)
         .frame(maxWidth: .infinity, alignment: .leading)
         // Keeps the last dot clear of the rounded section corner on iOS 26.

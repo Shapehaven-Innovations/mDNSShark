@@ -26,13 +26,13 @@ struct OSAdvisoryRow: View {
                                 Text(advisory.subtitle)
                             }
                         }
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.body).foregroundStyle(.secondary)
                     }
                 }
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(.tertiary)
                     .accessibilityHidden(true)
             }

@@ -23,7 +23,7 @@ struct LANInventoryServiceTests {
     }
 
     private func inventory(_ url: URL, debounce: Duration = .seconds(60)) -> LANInventory {
-        let inv = LANInventory(store: LANInventoryStore(fileURL: url), debounce: debounce)
+        let inv = LANInventory(store: LANInventoryStore(fileURL: url), debounce: debounce, defaults: .isolated())
         inv.history.finishLoading()
         return inv
     }
@@ -392,7 +392,7 @@ struct LANInventoryServiceTests {
         try history.upsert(LANScanEntry(startedAt: now, updatedAt: now, network: LANNetwork(subnet: "192.168.1.0/24"),
                                         bound: [], seen: [], snapshots: [:], events: []), keeping: [])
         history.flush()
-        let inv = LANInventory(store: LANInventoryStore(fileURL: files.devices), history: LANChangeStore(fileURL: files.changes), debounce: .seconds(60))
+        let inv = LANInventory(store: LANInventoryStore(fileURL: files.devices), history: LANChangeStore(fileURL: files.changes), debounce: .seconds(60), defaults: .isolated())
         inv.history.finishLoading()
         let folder = files[keyPath: locked].deletingLastPathComponent().path
         try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder)
@@ -496,7 +496,7 @@ struct LANInventoryServiceTests {
 
         let history = LANChangeStore(fileURL: changes)
         history.writer.async { Thread.sleep(forTimeInterval: 0.3) }
-        let inv = LANInventory(store: LANInventoryStore(fileURL: url), history: history, debounce: .seconds(60))
+        let inv = LANInventory(store: LANInventoryStore(fileURL: url), history: history, debounce: .seconds(60), defaults: .isolated())
         #expect(!inv.historyLoaded)
         #expect(inv.historyEntries.isEmpty)
         return (inv, f, changes)

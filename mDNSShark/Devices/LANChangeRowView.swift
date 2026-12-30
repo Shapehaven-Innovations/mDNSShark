@@ -99,7 +99,7 @@ struct LANChangeRowView: View {
                 }
                 if showsHashes {
                     ForEach(model.hashes, id: \.self) {
-                        Text(verbatim: $0.wrappingWithoutHyphens(longerThan: 8)).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        Text(verbatim: $0.wrappingWithoutHyphens(longerThan: 8)).font(.body.monospaced()).foregroundStyle(.secondary)
                             .accessibilityLabel(Text(verbatim: $0))
                     }
                 }
@@ -114,11 +114,11 @@ struct LANChangeRowView: View {
 
     @ViewBuilder private func texts(_ model: LANChangeRowModel) -> some View {
         Text(model.title).font(.body)
-        Text(verbatim: model.name).font(.footnote).foregroundStyle(.secondary)
+        Text(verbatim: model.name).font(.body).foregroundStyle(.secondary)
     }
 
     @ViewBuilder private func detail(_ model: LANChangeRowModel) -> some View {
-        if !model.detail.isEmpty { Text(verbatim: model.detail).font(.footnote).foregroundStyle(.secondary) }
+        if !model.detail.isEmpty { Text(verbatim: model.detail).font(.body).foregroundStyle(.secondary) }
     }
 }
 

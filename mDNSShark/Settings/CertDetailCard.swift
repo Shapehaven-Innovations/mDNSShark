@@ -39,11 +39,11 @@ struct CertDetailCard: View {
                     copied = true
                     Task { try? await Task.sleep(nanoseconds: 2_000_000_000); copied = false }
                 }
-                .font(.caption)
+                .font(.body)
                 .buttonStyle(.borderless)
             }
         }
-        .font(.subheadline)
+        .font(.body)
     }
 
     /// The value sits under its label at accessibility sizes.

@@ -48,10 +48,10 @@ struct ResponseSections: View {
     private var answered: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(verbatim: "\(result.request.method) " + result.request.url.wrappingAsAddress(longerThan: dynamicTypeSize.isAccessibilitySize ? 8 : 24))
-                .font(.system(.footnote, design: .monospaced))
+                .font(.system(.body, design: .monospaced))
                 .accessibilityLabel(Text(verbatim: "Reply to \(result.request.method) \(result.request.url)"))
             if !result.withheld.isEmpty {
-                Text(verbatim: "Not sent to the new host: " + result.withheld.joined(separator: ", ")).font(.footnote).foregroundStyle(.secondary)
+                Text(verbatim: "Not sent to the new host: " + result.withheld.joined(separator: ", ")).font(.body).foregroundStyle(.secondary)
             }
         }
     }
@@ -61,13 +61,13 @@ struct ResponseSections: View {
     private func status(_ response: ResponseRecord) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             AdaptiveRow {
-                Text(verbatim: "\(response.status) \(HTTPStatusName.name(response.status))").font(.headline)
+                Text(verbatim: "\(response.status) \(HTTPStatusName.name(response.status))").font(.body.weight(.semibold))
                     .foregroundStyle(Self.color(response.status)).frame(maxWidth: .infinity, alignment: .leading)
                 Text(verbatim: [response.timing.total.map(Self.milliseconds), response.bodyLength.map(BodyPresentation.size)]
                     .compactMap { $0 }.joined(separator: " · "))
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.body).foregroundStyle(.secondary)
             }
-            Text(verbatim: Self.details(response)).font(.footnote).foregroundStyle(.secondary)
+            Text(verbatim: Self.details(response)).font(.body).foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .combine)
     }
@@ -109,15 +109,15 @@ struct ResponseSections: View {
             untrusted(certificate)
         } else {
             Label { Text(verbatim: Self.text(for: error)) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
-                .font(.subheadline.weight(.semibold)).foregroundStyle(AppColors.criticalText)
+                .font(.body.weight(.semibold)).foregroundStyle(AppColors.criticalText)
         }
     }
 
     @ViewBuilder private func untrusted(_ certificate: RequestEditorModel.UntrustedCertificate) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Label(certificate.approvedBefore == nil ? "Certificate not trusted by iOS" : "Certificate changed", systemImage: "exclamationmark.triangle.fill")
-                .font(.subheadline.weight(.semibold)).foregroundStyle(AppColors.criticalText)
-            Text(verbatim: Self.explanation(certificate)).font(.footnote).foregroundStyle(.secondary)
+                .font(.body.weight(.semibold)).foregroundStyle(AppColors.criticalText)
+            Text(verbatim: Self.explanation(certificate)).font(.body).foregroundStyle(.secondary)
         }
         if let summary = certificate.summary { DetailRow(label: "Issued to", value: summary, literal: true) }
         if let hash = certificate.sha256 { DetailRow(label: "SHA-256", value: hash, literal: true) }
@@ -139,10 +139,10 @@ struct ResponseSections: View {
     private func follow(_ redirect: (draft: RequestDraft, dropped: [String])) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(verbatim: "Redirects to " + redirect.draft.url.wrappingAsAddress(longerThan: dynamicTypeSize.isAccessibilitySize ? 8 : 24))
-                .font(.subheadline)
+                .font(.body)
                 .accessibilityLabel(Text(verbatim: "Redirects to \(redirect.draft.url)"))
             if !redirect.dropped.isEmpty {
-                Text(verbatim: "Will not be sent to the new host: " + redirect.dropped.joined(separator: ", ")).font(.footnote).foregroundStyle(.secondary)
+                Text(verbatim: "Will not be sent to the new host: " + redirect.dropped.joined(separator: ", ")).font(.body).foregroundStyle(.secondary)
             }
             Button(RequestEditorModel.Action.followRedirect.rawValue) { model.followRedirect() }.buttonStyle(.borderless).frame(minHeight: 44)
         }
@@ -153,7 +153,7 @@ struct ResponseSections: View {
     @ViewBuilder private func headerList(_ title: String, _ headers: [HeaderField], note: String? = nil) -> some View {
         if !headers.isEmpty {
             DisclosureGroup {
-                if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
+                if let note { Text(note).font(.body).foregroundStyle(.secondary) }
                 ForEach(headers) { DetailRow(label: $0.name, value: $0.value, literal: true) }
             } label: {
                 HStack {
@@ -167,7 +167,7 @@ struct ResponseSections: View {
 
     @ViewBuilder private func bodySection(_ body: ResponseBody) -> some View {
         Section("Response body") {
-            ForEach(body.notes, id: \.self) { Text(verbatim: $0).font(.footnote).foregroundStyle(.secondary) }
+            ForEach(body.notes, id: \.self) { Text(verbatim: $0).font(.body).foregroundStyle(.secondary) }
             if body.formattedPieces != nil { Toggle("Add line breaks", isOn: $isFormatted) }
             if let text = body.text {
                 let pieces = isFormatted ? body.formattedPieces ?? body.pieces : body.pieces

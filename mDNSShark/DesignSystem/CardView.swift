@@ -26,7 +26,7 @@ struct TitledCard<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline).padding(.horizontal, 16).accessibilityAddTraits(.isHeader)
+            Text(title).font(.body.weight(.semibold)).padding(.horizontal, 16).accessibilityAddTraits(.isHeader)
             CardView {
                 content.frame(maxWidth: .infinity, alignment: .leading)
             }

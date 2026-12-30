@@ -167,7 +167,7 @@ struct HARExportSheet: View {
         ScrollView {
             VStack(spacing: 8) {
                 HStack(spacing: 4) {
-                    Text(Self.title(count)).font(.headline).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
+                    Text(Self.title(count)).font(.body.weight(.semibold)).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
                     InfoButton(label: "About HAR files", text: ExchangeActions.harWarning)
                 }
                 choice("Full (headers, cookies and bodies)", .full)
@@ -217,7 +217,7 @@ struct InfoButton: View {
     }
 
     private var words: some View {
-        Text(verbatim: text).font(isLiteral ? .footnote.monospaced() : .subheadline).textSelection(.enabled)
+        Text(verbatim: text).font(isLiteral ? .footnote.monospaced() : .body).textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -227,7 +227,7 @@ extension View {
     func noticeToast(_ notice: Binding<String?>) -> some View {
         overlay(alignment: .bottom) {
             if let text = notice.wrappedValue {
-                Text(text).font(.footnote.weight(.semibold)).multilineTextAlignment(.center)
+                Text(text).font(.body.weight(.semibold)).multilineTextAlignment(.center)
                     .padding(.horizontal, 16).padding(.vertical, 10)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
                     .padding(16)

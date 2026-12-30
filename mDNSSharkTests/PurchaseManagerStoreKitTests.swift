@@ -20,9 +20,15 @@ struct PurchaseManagerStoreKitTests {
         session.disableDialogs = true
         session.clearTransactions()
         // The manager is shared and remembers purchases on disk, so every test starts from a signed-out state.
-        SharedSettings.tlsSubscriptionExpiry = nil
-        ProToolsPersistence.isOwned = false
-        await purchase.refreshEntitlements()
+        // On a phone the previous test's purchase can still arrive after the reset, so this repeats until it stays away.
+        var clean = 0
+        for _ in 0..<50 where clean < 3 {
+            SharedSettings.tlsSubscriptionExpiry = nil
+            ProToolsPersistence.isOwned = false
+            await purchase.refreshEntitlements()
+            clean = purchase.hasProTools || purchase.activePlan != nil ? 0 : clean + 1
+            try await Task.sleep(for: .milliseconds(100))
+        }
         purchase.lastError = nil
         purchase.pendingMessage = nil
         await purchase.loadProducts(reportErrors: false)

@@ -12,7 +12,7 @@ struct SitesSectionView: View {
         let sites = (store.snapshot?.sites ?? []).sorted { ($0.lastSeen, $1.key) > ($1.lastSeen, $0.key) }
         Section {
             if sites.isEmpty {
-                Text(emptyText).font(.subheadline).foregroundStyle(.secondary)
+                Text(emptyText).font(.body).foregroundStyle(.secondary)
             }
             ForEach(sites) { site in
                 NavigationLink(value: SiteLink(key: site.key)) { SiteRowView(model: SiteRowModel(entry: site)) }
@@ -47,11 +47,11 @@ struct SiteRowView: View {
             if !isLarge { Image(systemName: model.symbol).foregroundStyle(Color.accentColor).frame(width: 24) }
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: model.title.wrappingAsAddress(longerThan: isLarge ? 8 : 24))
-                    .font(.system(.subheadline, design: .monospaced).weight(.semibold))
-                Text(verbatim: model.detailText).font(.footnote).foregroundStyle(.secondary)
+                    .font(.system(.body, design: .monospaced).weight(.semibold))
+                Text(verbatim: model.detailText).font(.body).foregroundStyle(.secondary)
                 if let text = model.repeatText { RepeatLabel(text: text) }
                 if let text = model.candidatesText {
-                    Text(verbatim: text.wrappingAsAddress(longerThan: isLarge ? 8 : 24)).font(.footnote).foregroundStyle(.secondary)
+                    Text(verbatim: text.wrappingAsAddress(longerThan: isLarge ? 8 : 24)).font(.body).foregroundStyle(.secondary)
                 }
             }
         }
@@ -69,6 +69,6 @@ struct RepeatLabel: View {
             Image(systemName: "clock.arrow.circlepath").accessibilityHidden(true)
             Text(verbatim: text)
         }
-        .font(.footnote.weight(.medium)).foregroundStyle(AppColors.warningText)
+        .font(.body.weight(.medium)).foregroundStyle(AppColors.warningText)
     }
 }

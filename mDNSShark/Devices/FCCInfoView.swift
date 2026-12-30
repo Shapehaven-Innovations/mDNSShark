@@ -12,7 +12,7 @@ struct FCCInfoView: View {
                         .font(.title2.bold())
                         .accessibilityAddTraits(.isHeader)
                     Text("The public test file can show more. The FCC ID opens it.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.body).foregroundStyle(.secondary)
                 }
                 .multilineTextAlignment(.center)
                 feature("wifi", "What else can it talk to?",
@@ -24,7 +24,7 @@ struct FCCInfoView: View {
                 feature("building.2", "Who filed it?",
                         "The company behind the filing, which may be the maker of an unbranded product.")
                 Text("Makers may keep parts private. A filing cannot show firmware version, open ports or known flaws.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.body).foregroundStyle(.secondary)
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
@@ -36,7 +36,7 @@ struct FCCInfoView: View {
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 10) {
                 Text("Use it on devices you own or are authorized to inspect.")
-                    .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 Button { dismiss() } label: {
                     Text("Done").fontWeight(.semibold).frame(maxWidth: .infinity)
                 }
@@ -55,8 +55,8 @@ struct FCCInfoView: View {
             Image(systemName: symbol).font(.title2).foregroundStyle(AppColors.info)
                 .frame(width: 32).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.bold())
-                Text(text).font(.subheadline).foregroundStyle(.secondary)
+                Text(title).font(.body.bold())
+                Text(text).font(.body).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

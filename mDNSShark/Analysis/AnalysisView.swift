@@ -22,7 +22,7 @@ struct AnalysisView: View {
                 }
                 Section("Protocols") {
                     if analysisVM.protocolDistribution.isEmpty {
-                        Text("No data yet. Start a capture on Packets.").font(.subheadline).foregroundStyle(.secondary)
+                        Text("No data yet. Start a capture on Packets.").font(.body).foregroundStyle(.secondary)
                     }
                     ForEach(analysisVM.protocolDistribution.sorted { $0.value > $1.value }, id: \.key) { name, share in
                         DetailRow(label: name, value: String(format: "%.0f%%", share))

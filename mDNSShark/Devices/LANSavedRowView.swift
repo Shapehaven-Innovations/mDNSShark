@@ -21,13 +21,13 @@ struct LANSavedRowView: View {
                 .opacity(Self.dimmedIconOpacity)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: record.offlineTitle).font(.headline)
+                Text(verbatim: record.offlineTitle).font(.body.weight(.semibold))
                 if let host = record.offlineRawHost {
-                    Text(verbatim: host).font(.footnote).foregroundColor(.secondary)
+                    Text(verbatim: host).font(.body).foregroundColor(.secondary)
                 }
-                Text(maybeLive ? Self.maybeLiveText : BLESavedDeviceRowView.notSeenText).font(.footnote).foregroundColor(.secondary)
+                Text(maybeLive ? Self.maybeLiveText : BLESavedDeviceRowView.notSeenText).font(.body).foregroundColor(.secondary)
                 if otherNetwork {
-                    Text(verbatim: record.subnetsText).font(.footnote.monospaced()).foregroundColor(.secondary)
+                    Text(verbatim: record.subnetsText).font(.body.monospaced()).foregroundColor(.secondary)
                 }
             }
             Spacer()

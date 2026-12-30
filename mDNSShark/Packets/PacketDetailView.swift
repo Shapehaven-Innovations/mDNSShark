@@ -27,7 +27,7 @@ struct PacketDetailView: View {
                 CardView {
                     VStack(alignment: .leading, spacing: 10) {
                         AdaptiveRow {
-                            Text("Packet Summary").font(.headline)
+                            Text("Packet Summary").font(.body.weight(.semibold))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             AppBadge(text: packet.protocolName,
                                      color: AppColors.PacketProtocol.color(for: packet.protocolName))
@@ -50,31 +50,31 @@ struct PacketDetailView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 if packet.captureSource == .mdnsListener {
                                     Label("Headers Reconstructed", systemImage: "info.circle")
-                                        .font(.caption.weight(.semibold))
+                                        .font(.body.weight(.semibold))
                                         .foregroundColor(AppColors.warningText)
                                     Text("Received by the mDNS listener in the capture extension. " + MDNSListenerMeta.disclaimerSentence)
-                                        .font(.caption)
+                                        .font(.body)
                                         .foregroundColor(.secondary)
                                 } else if packet.isLocalDNSAnswer {
                                     Label("Answered on This Phone", systemImage: "info.circle")
-                                        .font(.caption.weight(.semibold))
+                                        .font(.body.weight(.semibold))
                                         .foregroundColor(AppColors.warningText)
                                     Text("This is a reverse lookup of a private address. mDNSShark answered it, so the DNS server above never received the question.")
-                                        .font(.caption)
+                                        .font(.body)
                                         .foregroundColor(.secondary)
                                 } else if packet.hasRelayHeaders {
                                     Label("Headers Reconstructed", systemImage: "info.circle")
-                                        .font(.caption.weight(.semibold))
+                                        .font(.body.weight(.semibold))
                                         .foregroundColor(AppColors.warningText)
                                     Text("The payload is what the server sent. mDNSShark wrote the IP and UDP headers, so TTL and identification are not from the wire.")
-                                        .font(.caption)
+                                        .font(.body)
                                         .foregroundColor(.secondary)
                                 } else {
                                     Label("Reconstructed Inbound", systemImage: "info.circle")
-                                        .font(.caption.weight(.semibold))
+                                        .font(.body.weight(.semibold))
                                         .foregroundColor(AppColors.warningText)
                                     Text(packet.sourcePort == 443 ? Self.inspectedNote : Self.proxiedNote)
-                                        .font(.caption)
+                                        .font(.body)
                                         .foregroundColor(.secondary)
                                 }
                             }
@@ -118,14 +118,14 @@ struct PacketDetailView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 if packet.isDecryptedRequest {
                                     Label("Decrypted by TLS Inspection - hex shows plaintext.", systemImage: "lock.open.fill")
-                                        .font(.caption.weight(.semibold))
+                                        .font(.body.weight(.semibold))
                                         .foregroundColor(AppColors.secureText)
                                 } else {
                                     Label("TLS payload is encrypted - hex shows ciphertext.", systemImage: "lock.fill")
-                                        .font(.caption.weight(.semibold))
+                                        .font(.body.weight(.semibold))
                                         .foregroundColor(.secondary)
                                     Text("Enable TLS Inspection in Settings to decrypt HTTPS.")
-                                        .font(.caption)
+                                        .font(.body)
                                         .foregroundColor(.secondary)
                                 }
                             }

@@ -42,7 +42,7 @@ struct FewDevicesNote: View {
         } icon: {
             Image(systemName: "info.circle").accessibilityHidden(true)
         }
-        .font(.footnote)
+        .font(.body)
         .foregroundStyle(.secondary)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 12)

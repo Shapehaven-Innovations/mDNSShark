@@ -12,8 +12,8 @@ struct ServiceCardView: View {
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .frame(width: 36)
             VStack(alignment: .leading, spacing: 2) {
-                Text(service.name).font(.headline)
-                Text(detail).font(.footnote).foregroundColor(.secondary)
+                Text(service.name).font(.body.weight(.semibold))
+                Text(detail).font(.body).foregroundColor(.secondary)
             }
         }
     }

@@ -20,10 +20,10 @@ struct RecommendationRowView: View {
                 .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 .frame(minWidth: 28).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(rec.title).font(.headline).foregroundStyle(rec.severity.textColor)
-                Text(rec.description).font(.subheadline).foregroundStyle(.secondary)
+                Text(rec.title).font(.body.weight(.semibold)).foregroundStyle(rec.severity.textColor)
+                Text(rec.description).font(.body).foregroundStyle(.secondary)
                 if let title = rec.actionTitle {
-                    Button { follow(rec.action) } label: { Text(title).font(.subheadline.weight(.semibold)).tapTarget() }
+                    Button { follow(rec.action) } label: { Text(title).font(.body.weight(.semibold)).tapTarget() }
                         .buttonStyle(.borderless)
                 }
             }
