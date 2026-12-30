@@ -16,21 +16,20 @@ struct TopologyView: View {
     @State private var navigateToDetail = false
     // Fallback while a rescan has not re-found the tapped device, so the pushed screen never goes blank.
     @State private var selectedDevice: DiscoveredDevice? = nil
-    @State private var securityFilters: Set<SecurityStatus> = []
-    @State private var typeFilters: Set<DeviceType> = []
+    @State private var typeFilter: DeviceType?
     @State private var showingPicker = false
     @State private var showingServices = false
     @State private var showingNetworks = false
     @AppStorage(TopologyPins.storageKey) private var pinsRaw: String = ""
 
-    /// The filters run over every device before any is left out, so changing a chip can move the nodes to new slots.
+    /// The type filter runs over every device before any is left out, so changing it can move the nodes to new slots.
     private var selection: TopologySelection {
         let findings = securityVM.findings
         let pins = TopologyPins(raw: pinsRaw), network = lanInventory.network(forCIDR: scanVM.networkCIDR)
         return TopologySelection(sorted: prioritySorted(scanVM.devices, findings: findings), isPinned: {
             pins.contains(recordID: lanInventory.recordID(forRow: $0.id), ip: $0.ipAddress, network: network)
         }, matches: {
-            TopologyNode.matchesFilters(securityVM.status(of: $0), securityFilters) && (typeFilters.isEmpty || typeFilters.contains($0.shownType))
+            typeFilter == nil || $0.shownType == typeFilter
         })
     }
 
@@ -61,7 +60,7 @@ struct TopologyView: View {
     static func nodeScale(count: Int) -> CGFloat { min(1, max(0.5, 11 / CGFloat(max(1, count)))) }
 
     /// A map of up to four nodes needs less room than a full ring.
-    static func canvasHeight(nodes: Int) -> CGFloat { nodes <= 1 ? 160 : nodes <= 4 ? 300 : 400 }
+    static func canvasHeight(nodes: Int) -> CGFloat { nodes <= 1 ? 160 : nodes <= 4 ? 300 : 470 }
 
     /// The widest ring and labels where no label reaches the box of the next node or leaves the canvas.
     static func ring(count: Int, in size: CGSize) -> (radius: CGSize, labelWidth: CGFloat) {
@@ -129,9 +128,7 @@ struct TopologyView: View {
                                 }
                                 .padding(.bottom, 10)
 
-                                // Filters - never covered by nodes
-                                filterChipBar
-                                    .padding(.bottom, 10)
+                                if !scanVM.devices.isEmpty { countLine(selection).padding(.bottom, 10) }
 
                                 // Canvas - nodes are strictly within this frame
                                 GeometryReader { geo in
@@ -193,13 +190,9 @@ struct TopologyView: View {
                                 // The map is a fixed drawing; larger text would cover other nodes. Devices has the same facts at full size.
                                 .dynamicTypeSize(...DynamicTypeSize.xLarge)
 
-                                if let note = selection.note {
-                                    Text(note).font(.caption).foregroundColor(.secondary).padding(.top, 10)
-                                }
-
                                 // Legend - never covered by nodes
                                 FlowLayout(spacing: 14) {
-                                    ForEach(visibleStatuses, id: \.self) { legendDot($0.color, $0.label) }
+                                    ForEach(Self.legend(for: nodes), id: \.self) { legendDot($0.color, $0.label) }
                                 }
                                 .font(.caption)
                                 .padding(.top, 10)
@@ -248,65 +241,41 @@ struct TopologyView: View {
         }
     }
 
-    // MARK: - Filter chips
+    // MARK: - Count and type menu
 
-    private var filterChipBar: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    secChip(nil,             "All")
-                    ForEach(visibleStatuses, id: \.self) { secChip($0, $0.label) }
+    /// "11 of 44 devices" and the type menu.
+    private func countLine(_ selection: TopologySelection) -> some View {
+        AdaptiveRow(spacing: 8) {
+            Text(selection.countText).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            Menu {
+                Picker("Device type", selection: $typeFilter) {
+                    Text("All types (\(scanVM.devices.count))").tag(DeviceType?.none)
+                    ForEach(Self.typeMenu(devices: scanVM.devices, chosen: typeFilter), id: \.type) {
+                        Text("\($0.type.label) (\($0.count))").tag(DeviceType?.some($0.type))
+                    }
                 }
-                .padding(.horizontal, 2)
+            } label: {
+                MenuValueLabel(text: typeFilter?.label ?? "All types")
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    typeChip(nil,       "All")
-                    ForEach(Self.visibleTypeChips(devices: scanVM.devices, active: typeFilters), id: \.self) { typeChip($0, $0.label) }
-                }
-                .padding(.horizontal, 2)
-            }
+            .accessibilityLabel("Device type")
+            .accessibilityValue(typeFilter?.label ?? "All types")
         }
+        .font(.body)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
-    private var visibleStatuses: [SecurityStatus] {
-        Self.visibleStatuses(present: Set(scanVM.devices.map(securityVM.status(of:))), active: securityFilters)
+    /// The types present with their device counts, most devices first. The chosen type stays listed when a rescan finds none of it.
+    static func typeMenu(devices: [DiscoveredDevice], chosen: DeviceType?) -> [(type: DeviceType, count: Int)] {
+        let counts = Dictionary(grouping: devices, by: \.shownType).mapValues(\.count)
+        return DeviceType.allCases.filter { $0 != .unknown && (counts[$0] != nil || $0 == chosen) }
+            .map { (type: $0, count: counts[$0] ?? 0) }
+            .sorted { $0.count > $1.count }
     }
 
-    /// "Not checked" and "Accepted" are offered only when a device has them, because most devices never do.
-    static func visibleStatuses(present: Set<SecurityStatus>, active: Set<SecurityStatus>) -> [SecurityStatus] {
-        SecurityStatus.allCases.filter { ($0 != .notChecked && $0 != .accepted) || present.contains($0) || active.contains($0) }
-    }
-
-    private func secChip(_ status: SecurityStatus?, _ label: String) -> some View {
-        let active: Bool = status == nil ? securityFilters.isEmpty : securityFilters.contains(status!)
-        let color: Color = status?.badgeColor ?? AppColors.Badge.neutral
-        return FilterChip(title: label, isOn: active, color: color) {
-            if let s = status {
-                if securityFilters.contains(s) { securityFilters.remove(s) }
-                else { securityFilters.insert(s) }
-            } else {
-                securityFilters.removeAll()
-            }
-        }
-    }
-
-    /// Chips for the types present among the devices or currently filtered on, in declaration order.
-    static func visibleTypeChips(devices: [DiscoveredDevice], active: Set<DeviceType>) -> [DeviceType] {
-        let present = Set(devices.map(\.shownType))
-        return DeviceType.allCases.filter { $0 != .unknown && (present.contains($0) || active.contains($0)) }
-    }
-
-    private func typeChip(_ type: DeviceType?, _ label: String) -> some View {
-        let active: Bool = type == nil ? typeFilters.isEmpty : typeFilters.contains(type!)
-        return FilterChip(title: label, isOn: active) {
-            if let t = type {
-                if typeFilters.contains(t) { typeFilters.remove(t) }
-                else { typeFilters.insert(t) }
-            } else {
-                typeFilters.removeAll()
-            }
-        }
+    /// The legend names only the colours that are on the map.
+    static func legend(for nodes: [TopologyNode]) -> [SecurityStatus] {
+        let drawn = Set(nodes.map(\.securityStatus))
+        return SecurityStatus.allCases.filter(drawn.contains)
     }
 
     // MARK: - Helpers

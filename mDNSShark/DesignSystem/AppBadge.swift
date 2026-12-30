@@ -30,17 +30,30 @@ struct AppBadge: View {
 struct FilterChip: View {
     let title: String
     var isOn = false
-    var color = AppColors.Badge.info
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Text(title)
-                .pill(isOn ? color : Color(.tertiarySystemFill), text: isOn ? .white : .primary)
+                .pill(isOn ? AppColors.Badge.info : Color(.tertiarySystemFill), text: isOn ? .white : .primary)
                 .tapTarget()
         }
         // Works for several chips in one List row too.
         .buttonStyle(.borderless)
         .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// The chosen value of a menu that filters a list, with the mark that it opens.
+struct MenuValueLabel: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(text)
+            Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold))
+        }
+        .fixedSize()
+        .tapTarget()
     }
 }

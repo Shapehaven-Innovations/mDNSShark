@@ -34,7 +34,7 @@ struct UIFixTests {
 
     /// The top node's label sits beside the boxes of its two neighbours.
     @Test(arguments: [5, 8, 10, 11, 22, 40], [256.0, 311, 361]) func mapLabelsStayClearOfTheNextBox(count: Int, width: Double) {
-        let ring = TopologyView.ring(count: count, in: CGSize(width: width, height: 400))
+        let ring = TopologyView.ring(count: count, in: CGSize(width: width, height: 470))
         let toNextBox = sin(2 * .pi / CGFloat(count)) * ring.radius.width - 20 * TopologyView.nodeScale(count: count)
         #expect(ring.labelWidth / 2 <= toNextBox + 0.01)
         // Past 22 devices the boxes stop shrinking, so the names get too short to read but still cover nothing.

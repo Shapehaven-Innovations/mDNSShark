@@ -35,30 +35,6 @@ struct TopologyNodeStatusTests {
         #expect(TopologyNode(device: device).securityStatus == .critical)
     }
 
-    @Test("no active chip shows every status, pending included")
-    func noChipShowsEverything() {
-        for status in SecurityStatus.allCases {
-            #expect(TopologyNode.matchesFilters(status, []))
-        }
-    }
-
-    @Test("the Pending chip is the only chip that shows pending devices")
-    func pendingChipShowsPendingOnly() {
-        #expect(TopologyNode.matchesFilters(.pending, [.pending]))
-        #expect(TopologyNode.matchesFilters(.pending, [.pending, .critical]))
-        #expect(!TopologyNode.matchesFilters(.pending, [.noFindings]))
-        #expect(!TopologyNode.matchesFilters(.pending, [.noFindings, .warning, .critical]))
-        #expect(!TopologyNode.matchesFilters(.noFindings, [.pending]))
-    }
-
-    @Test("each chip shows only its own status")
-    func eachChipShowsOnlyItsOwnStatus() {
-        #expect(TopologyNode.matchesFilters(.noFindings, [.noFindings]))
-        #expect(TopologyNode.matchesFilters(.warning, [.warning]))
-        #expect(!TopologyNode.matchesFilters(.warning, [.critical]))
-        #expect(!TopologyNode.matchesFilters(.critical, [.noFindings, .warning]))
-    }
-
     @Test("the node's VoiceOver label names the host, address and status")
     func accessibilityLabelNamesHostAndStatus() {
         var pending = DiscoveredDevice(hostname: "cam", ipAddress: "192.168.1.20", openPorts: [23])
@@ -129,8 +105,6 @@ struct TopologyNodeStatusTests {
         #expect(SecurityStatus.of(findings: [f(.critical, accepted: true), f(.warning, accepted: false)], coverage: .probed) == .warning)
         #expect(SecurityStatus.of(findings: [f(.informational, accepted: true)], coverage: .probed) == .informational)
         #expect(SecurityStatus.of(findings: [f(.warning, accepted: true)], coverage: .pending) == .pending)
-        #expect(!TopologyView.visibleStatuses(present: [.noFindings], active: []).contains(.accepted))
-        #expect(TopologyView.visibleStatuses(present: [.accepted], active: []).contains(.accepted))
     }
 
     @Test("a device that got no probes is never secure, and a finding still shows")

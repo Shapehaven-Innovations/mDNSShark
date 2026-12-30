@@ -60,11 +60,6 @@ struct TopologyNode: Identifiable {
         return [" (by address)", ".local", ".local."].first(where: name.hasSuffix).map { String(name.dropLast($0.count)) } ?? name
     }
 
-    /// Chip semantics: no chip shows every device, each chip shows its own status.
-    static func matchesFilters(_ status: SecurityStatus, _ filters: Set<SecurityStatus>) -> Bool {
-        filters.isEmpty || filters.contains(status)
-    }
-
     /// VoiceOver text for the node: "<shown name>, <ip>, <status>[, vendor advisory][, on another network]".
     var accessibilityLabel: String {
         var text = "\(displayName), \(device.ipAddress), \(securityStatus.accessibilityName)"
