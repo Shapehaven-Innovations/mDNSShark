@@ -142,8 +142,8 @@ final class WidgetSnapshotWriter {
             case .notChecked: counts.notChecked += 1
             case .accepted: counts.accepted += 1
             }
-            typeCounts[device.shownType.label, default: 0] += 1
-            briefs.append(DeviceBrief(key: key, name: device.shownName, ip: device.ipAddress, typeLabel: device.shownType.label,
+            if let type = device.typeText { typeCounts[type, default: 0] += 1 }
+            briefs.append(DeviceBrief(key: key, name: device.shownName, ip: device.ipAddress, typeLabel: device.typeText ?? "",
                                       symbol: device.shownIcon, status: status.accessibilityName,
                                       offNetwork: device.isOnLocalSubnet == false, isGateway: device.isGateway,
                                       firstSeen: updatedSeen[key] ?? now))

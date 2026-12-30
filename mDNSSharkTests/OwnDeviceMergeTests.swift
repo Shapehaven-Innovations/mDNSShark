@@ -153,15 +153,15 @@ struct OwnDeviceMergeTests {
         #expect(vm.devices.allSatisfy { $0.routerName == nil })
     }
 
-    @Test("an Android tablet or watch is never drawn as an Apple one")
+    @Test("an Android tablet or watch is never taken for an iPad")
     func androidTabletIsNotAnIPad() {
         var device = viewModel(own: phone).merge(raw: [sweepRow("192.168.8.60")])[0]
         device.routerName = "Galaxy-Tab-S9.lan"
         #expect(device.deviceType == .phone && device.displayInferredOS == "Android (likely)")
         device.routerName = "Galaxy-Watch6.lan"
-        #expect(device.deviceType == .unknown)
+        #expect(device.deviceType == .watch && device.displayInferredOS == "Wear OS (likely)")
         device.routerName = "iPad.lan"
-        #expect(device.deviceType == .apple && device.deviceIcon == "ipad")
+        #expect(device.deviceType == .tablet && device.deviceIcon == "ipad")
         device.inferredOS = "Windows (likely)"
         #expect(device.displayInferredOS == "iPadOS (likely)")
     }

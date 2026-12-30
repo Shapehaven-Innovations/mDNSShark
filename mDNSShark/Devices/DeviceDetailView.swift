@@ -129,7 +129,7 @@ struct DeviceDetailView: View {
                             if let name = record.lastObserved.name { DetailRow(label: "Name", value: name, selectable: true) }
                             if let ip = record.lastObserved.ip { DetailRow(label: "Address", value: ip, selectable: true) }
                             DetailRow(label: "Manufacturer", value: record.lastObserved.manufacturer ?? "Unknown")
-                            DetailRow(label: "Type", value: record.lastObserved.type.flatMap(DeviceType.init(rawValue:))?.label ?? "Unknown")
+                            if let type = record.lastObserved.type.flatMap(DeviceType.init(rawValue:)), type != .unknown { DetailRow(label: "Type", value: type.label) }
                             Text("These are the values from the last scan that heard this device.").font(.body).foregroundColor(.secondary)
                         }
                     }
@@ -224,7 +224,7 @@ struct DeviceDetailView: View {
                             Text(note).font(.body).foregroundColor(.secondary)
                         }
                         DetailRow(label: "Manufacturer", value: device.manufacturer ?? (device.hasLocallyAdministeredMAC ? "Unknown (private MAC)" : "Unknown"))
-                        DetailRow(label: "Type", value: device.shownType.label)
+                        if let type = device.typeText { DetailRow(label: "Type", value: type) }
                         if device.isApplianceMaker { AppBadge(text: "Appliance maker (vendor name is on the appliance list)", color: AppColors.Badge.neutral) }
                         DetailRow(label: "Inferred OS", value: device.displayInferredOS ?? "Unknown")
                         if let name = device.routerName { DetailRow(label: "Router DNS name", value: name, selectable: true) }
@@ -307,7 +307,7 @@ struct DeviceDetailView: View {
             VStack(alignment: .leading, spacing: 10) {
                 DetailRow(label: "Name", value: device.saved?.displayName ?? "Not set")
                 if let known = device.saved?.known { DetailRow(label: "Status", value: known ? "Known" : "Unrecognized") }
-                if device.shownType != device.deviceType { DetailRow(label: "Type", value: device.shownType.label) }
+                if device.shownType != device.deviceType, let type = device.typeText { DetailRow(label: "Type", value: type) }
                 if let notes = device.saved?.notes, !notes.isEmpty {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Notes").foregroundColor(.secondary).font(.body)

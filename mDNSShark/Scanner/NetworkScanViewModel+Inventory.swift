@@ -97,13 +97,16 @@ extension NetworkScanViewModel {
             case .refused(let port): refused.insert(port)
             }
         }
+        // A sleeping iPhone closes this port, so it would read as a port change in every other scan.
+        open.remove(PortScanner.appleSyncPort)
+        refused.remove(PortScanner.appleSyncPort)
         var certificates: [Int: LANCertificate] = [:]
         for e in enrichments {
             let kept = e.certificatesByPort.mapValues { LANCertificate(sha256: $0.sha256, subject: $0.subjectCN, issuer: $0.issuerCN) }
             certificates.merge(kept) { first, _ in first }
         }
         return LANProbeSnapshot(open: open.sorted(), refused: refused.subtracting(open).sorted(),
-                                timedOut: Set(probed.flatMap(\.timedOut)).subtracting(open).subtracting(refused).sorted(), certificates: certificates)
+                                timedOut: Set(probed.flatMap(\.timedOut)).subtracting([PortScanner.appleSyncPort]).subtracting(open).subtracting(refused).sorted(), certificates: certificates)
     }
 
     /// Decided once per scan from the gateway lookup: hidden, or an empty table with no resolved MAC. Without a gateway it stays undecided.

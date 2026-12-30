@@ -27,7 +27,7 @@ struct DevicePickerSheet: View {
         if worst == .critical { return 1 }
         if worst == .warning  { return 2 }
         switch d.shownType {
-        case .phone, .apple: return 3
+        case .phone, .tablet, .watch, .apple: return 3
         case .tv:       return 4
         case .printer:  return 5
         case .camera:   return 6
@@ -99,7 +99,7 @@ struct DevicePickerSheet: View {
                                 Text(device.listName)
                                     .font(.subheadline.weight(.medium))
                                     .foregroundColor(.primary)
-                                Text(device.listName == device.ipAddress ? device.shownType.label : "\(device.ipAddress) · \(device.shownType.label)")
+                                Text([device.listName == device.ipAddress ? nil : device.ipAddress, device.typeText].compactMap { $0 }.joined(separator: " · "))
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                             }

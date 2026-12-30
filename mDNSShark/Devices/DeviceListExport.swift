@@ -131,7 +131,7 @@ extension DeviceListExport.Entry {
                   ipv6: addresses.filter { $0.contains(":") },
                   mac: device.macAddress ?? enteredMAC,
                   manufacturer: device.manufacturer,
-                  type: device.shownType.label,
+                  type: device.typeText ?? "",
                   inferredOS: device.displayInferredOS,
                   openPorts: open,
                   portsNote: DeviceListExport.portsNote(open: open, coverage: device.probeCoverage, fromEarlierScan: portsFromEarlierScan),

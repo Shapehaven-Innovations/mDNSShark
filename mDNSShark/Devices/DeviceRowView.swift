@@ -51,7 +51,7 @@ struct DeviceRowModel: Equatable {
     private static func typeName(_ type: DeviceType) -> String? {
         switch type {
         case .unknown, .apple: return nil
-        case .tv, .nas: return type.label
+        case .tv, .nas, .tablet, .smartHome: return type.label
         default: return type.label.lowercased()
         }
     }

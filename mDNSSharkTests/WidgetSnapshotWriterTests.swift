@@ -79,7 +79,7 @@ struct WidgetSnapshotWriterTests {
     func typeCounts() {
         let devices = [device("192.168.1.1", gateway: true), device("192.168.1.77", gateway: false)]
         let result = WidgetSnapshotWriter.makeSnapshot(input: input(devices), previous: nil, seen: [:], now: t0, newScan: true)
-        #expect(result.snapshot.typeCounts == ["Router": 1, "Unknown": 1])
+        #expect(result.snapshot.typeCounts == ["Router": 1])
     }
 
     @Test("topology puts the gateway first, on-network before off-network, max 12 with overflow")

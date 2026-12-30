@@ -168,6 +168,7 @@ struct WidgetModelsTests {
         #expect(TypeSymbol.symbol(for: "More") == "ellipsis.circle")
         #expect(TypeSymbol.symbol(for: "Other") == "laptopcomputer.and.iphone")
         #expect(TypeSymbol.symbol(for: "Phone") == "iphone")
+        #expect(TypeSymbol.symbol(for: "iPad") == "ipad" && TypeSymbol.symbol(for: "IoT") == "lightbulb")
     }
 
     @Test("display names pluralize only the countable types and only when the count is not one")

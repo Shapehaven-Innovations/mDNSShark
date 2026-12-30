@@ -562,6 +562,6 @@ struct BLEPeripheralSetTests {
         #expect(BLEKind.earbuds.deviceType == .audio)
         #expect(BLEKind.tracker.deviceType == nil)
         #expect(DeviceType.printer.symbol == "printer")
-        #expect(DeviceType.unknown.symbol == "questionmark.circle")
+        #expect(DeviceType.unknown.symbol == "network")
     }
 }
