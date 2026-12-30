@@ -12,6 +12,16 @@ struct LANSavedRowView: View {
     static let dimmedIconOpacity = 0.55
     static let maybeLiveText = "May be a device above"
 
+    static func lastSeenText(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let time = date.formatted(date: .omitted, time: .shortened)
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
+        switch days {
+        case 0: return "Last seen today, \(time)"
+        case 1: return "Last seen yesterday, \(time)"
+        default: return "Last seen \(date.formatted(date: .abbreviated, time: .shortened))"
+        }
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             // Only the icon dims, so the text keeps full contrast.
@@ -25,7 +35,7 @@ struct LANSavedRowView: View {
                 if let host = record.offlineRawHost {
                     Text(verbatim: host).font(.body).foregroundColor(.secondary)
                 }
-                Text(maybeLive ? Self.maybeLiveText : BLESavedDeviceRowView.notSeenText).font(.body).foregroundColor(.secondary)
+                Text(maybeLive ? Self.maybeLiveText : Self.lastSeenText(record.lastSeen)).font(.body).foregroundColor(.secondary)
                 if otherNetwork {
                     Text(verbatim: record.subnetsText).font(.body.monospaced()).foregroundColor(.secondary)
                 }

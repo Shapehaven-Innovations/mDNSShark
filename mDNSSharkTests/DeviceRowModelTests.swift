@@ -93,24 +93,9 @@ struct DeviceRowModelTests {
 
 @Suite("Network line")
 struct NetworkLineTests {
-    @Test("network, device count and status counts") func full() {
-        let line = NetworkLine(cidr: "192.168.1.0/24", total: 14, counts: [.noFindings: 11, .warning: 3], isScanning: false)
-        #expect(line.network == "192.168.1.0/24 · 14 devices")
-        #expect(line.statuses.map(\.text) == ["11 no findings", "3 warning"])
-        #expect(line.activity == nil)
-        #expect(line.accessibilityLabel == "192.168.1.0/24 · 14 devices, 11 no findings, 3 warning")
-    }
-    @Test("a running scan replaces the counts") func scanning() {
-        let line = NetworkLine(cidr: "192.168.1.0/24", total: 1, counts: [.noFindings: 1], isScanning: true)
-        #expect(line.network == "192.168.1.0/24 · 1 device")
-        #expect(line.statuses.isEmpty)
-        #expect(line.activity == "Scanning…")
-    }
-    @Test("an unknown subnet is left out") func unknownSubnet() {
-        #expect(NetworkLine(cidr: "Unknown", total: 0, counts: [:], isScanning: false).network == "0 devices")
-    }
-    @Test("devices still being checked are counted as pending") func pending() {
-        let line = NetworkLine(cidr: "10.0.0.0/24", total: 3, counts: [.pending: 2, .noFindings: 1], isScanning: false)
-        #expect(line.statuses.map(\.text) == ["1 no findings", "2 pending"])
+    @Test("device count, network and a running scan") func text() {
+        #expect(NetworkLine.text(cidr: "192.168.1.0/24", total: 14, isScanning: false) == "14 devices · 192.168.1.0/24")
+        #expect(NetworkLine.text(cidr: "192.168.1.0/24", total: 1, isScanning: true) == "1 device · 192.168.1.0/24 · Scanning…")
+        #expect(NetworkLine.text(cidr: "Unknown", total: 0, isScanning: false) == "0 devices")
     }
 }

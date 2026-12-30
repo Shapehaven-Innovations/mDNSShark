@@ -19,9 +19,9 @@ struct LANSavedSectionTests {
                             defaults: defaults)
     }
 
-    private func obs(_ ip: String, host: String, own: Bool = false) -> LANObservation {
+    private func obs(_ ip: String, host: String, own: Bool = false, at: Date? = nil) -> LANObservation {
         LANObservation(rowID: UUID(), name: host, ip: ip, ipv4s: [ip], hostNames: [host],
-                       settled: true, answered: true, seenAt: t0, isOwnPhone: own)
+                       settled: true, answered: true, seenAt: at ?? t0, isOwnPhone: own)
     }
 
     private func scan(_ inv: LANInventory, _ network: LANNetwork?, _ rows: LANObservation...) {
@@ -46,7 +46,7 @@ struct LANSavedSectionTests {
         let record = LANRecord(firstSeen: t0, lastSeen: t0, lastObserved: LANLastObserved(name: "b.local"))
         let plan = DevicesListPlan.make(filter: .lan, devices: [], peripherals: [], saved: [], now: t0, savedLAN: [record])
         #expect(!plan.isEmpty)
-        #expect(plan.sections.map(\.title) == [DevicesListPlan.savedTitle])
+        #expect(plan.sections.map(\.title) == [DevicesListPlan.notSeenTitle])
         let empty = DevicesListPlan.make(filter: .lan, devices: [], peripherals: [], saved: [], now: t0)
         #expect(empty.isEmpty)
     }
@@ -55,7 +55,24 @@ struct LANSavedSectionTests {
         let record = LANRecord(firstSeen: t0, lastSeen: t0)
         let live = DiscoveredDevice(hostname: "a.local", ipAddress: "192.168.1.10")
         let plan = DevicesListPlan.make(filter: .lan, devices: [live], peripherals: [], saved: [], now: t0, savedLAN: [record])
-        #expect(plan.sections.map(\.title) == ["", DevicesListPlan.savedTitle])
+        #expect(plan.sections.map(\.title) == [DevicesListPlan.onlineTitle, DevicesListPlan.notSeenTitle])
+    }
+
+    @Test func lastSeenNamesTheDay() {
+        let calendar = Calendar.current, noon = calendar.startOfDay(for: t0).addingTimeInterval(12 * 3600)
+        #expect(LANSavedRowView.lastSeenText(noon, now: noon.addingTimeInterval(3600)).hasPrefix("Last seen today, "))
+        #expect(LANSavedRowView.lastSeenText(noon.addingTimeInterval(-86_400), now: noon).hasPrefix("Last seen yesterday, "))
+        let old = LANSavedRowView.lastSeenText(noon.addingTimeInterval(-5 * 86_400), now: noon)
+        #expect(!old.contains("today") && !old.contains("yesterday"))
+    }
+
+    @Test func onlyDevicesOfTheNewestScanAreNew() {
+        let inv = inventory()
+        scan(inv, home, obs("192.168.1.10", host: "a.local"))
+        #expect(inv.newRowIDs.isEmpty)
+        let later = t0.addingTimeInterval(600), b = obs("192.168.1.11", host: "b.local", at: later)
+        scan(inv, home, obs("192.168.1.10", host: "a.local", at: later), b)
+        #expect(inv.newRowIDs == [b.rowID])
     }
 
     @Test func otherNetworkRecordsHaveTheirOwnGroupAtTheEnd() {
@@ -74,7 +91,7 @@ struct LANSavedSectionTests {
                 if case .savedLAN(let record, _, _) = row { host(record) } else { nil }
             }.joined(separator: " ")
         }
-        #expect(rows == ["Saved: y.local", "Other networks: b.local"])
+        #expect(rows == ["Not seen: y.local", "Other networks: b.local"])
         // The phone moved without a finished scan: the tags follow its address range, and an unknown range tags nothing.
         #expect(inv.otherNetworkIDs(among: shown, cidr: home.subnet).count == 1)
         #expect(inv.otherNetworkIDs(among: shown, cidr: "Unknown").isEmpty)

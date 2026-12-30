@@ -132,19 +132,29 @@ import DeviceFingerprint
 
     private func event(_ kind: LANChangeKind = .firstSeen) -> LANChangeEvent { LANChangeEvent(kind: kind, recordID: UUID(), name: "tv", ip: "192.168.1.30") }
 
-    @Test func changesComeFirstAndOnlyWhenThereAreSome() {
+    @Test func changesComeLastAndOnlyWhenThereAreSome() {
         let change = event()
-        #expect(plan([change]).sections.map(\.title) == [DevicesListPlan.changesTitle, ""])
-        #expect(plan([change]).sections[0].rows == [.change(change)])
-        #expect(plan([]).sections.map(\.title) == [""])
+        #expect(plan([change]).sections.map(\.title) == [DevicesListPlan.onlineTitle, DevicesListPlan.changesTitle])
+        #expect(plan([change]).sections[1].rows == [.change(change)])
+        #expect(plan([]).sections.map(\.title) == [DevicesListPlan.onlineTitle])
         #expect(plan([change], devices: []).isEmpty)
     }
 
     @Test func aLongListIsCutAndRowIDsStayUnique() {
         let p = plan((0..<8).map { _ in event() })
-        #expect(p.sections[0].rows.count == DevicesListPlan.shownChanges)
+        #expect(p.sections[1].rows.count == DevicesListPlan.shownChanges)
+        #expect(p.sections[1].hidden == 8 - DevicesListPlan.shownChanges)
         let ids = p.sections.flatMap(\.rows).map(\.id)
         #expect(Set(ids).count == ids.count)
+    }
+
+    @Test func foldsAreRememberedAsText() {
+        var folded = FoldedSections.default
+        #expect(folded.contains(DevicesListPlan.notSeenTitle) && !folded.contains(DevicesListPlan.onlineTitle))
+        folded.toggle(DevicesListPlan.notSeenTitle)
+        folded.toggle(DevicesListPlan.onlineTitle)
+        #expect(FoldedSections(rawValue: folded.rawValue) == folded)
+        #expect(FoldedSections(rawValue: "") == FoldedSections(titles: []))
     }
 
     @Test func rowWording() {

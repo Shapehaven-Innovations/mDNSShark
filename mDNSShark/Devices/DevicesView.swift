@@ -28,6 +28,8 @@ struct DevicesView: View {
     /// Read here so changing the Settings choice re-sorts the list at once.
     @AppStorage(LANViewOrder.storageKey) private var lanOrderRaw = LANViewOrder.default.rawValue
 
+    @AppStorage(FoldedSections.storageKey) private var folded = FoldedSections.default
+
     private var accessState: BluetoothAccessState {
         BluetoothAccessState.from(authorization: bluetoothVM.authorization, power: bluetoothVM.powerState)
     }
@@ -84,19 +86,16 @@ struct DevicesView: View {
     /// The LAN filter is a List so cards can swipe right to edit. No TimelineView: LAN rows do not age.
     @ViewBuilder private var lanList: some View {
         let offline = lanInventory.offlineRecords(liveRowIDs: scanVM.devices.map(\.id), isScanning: scanVM.isScanning)
-        let latest = lanInventory.latestEntry
         let plan = DevicesListPlan.make(filter: .lan, devices: scanVM.devices, peripherals: bluetoothVM.peripherals,
                                         saved: bluetoothVM.saved, now: Date(),
                                         lanOrder: LANViewOrder(rawValue: lanOrderRaw) ?? .default, savedLAN: offline,
                                         maybeLive: lanInventory.possiblyLiveRecordIDs(liveRowIDs: scanVM.devices.map(\.id)),
-                                        otherNetwork: lanInventory.otherNetworkIDs(among: offline, cidr: scanVM.networkCIDR), changes: latest?.events ?? [])
+                                        otherNetwork: lanInventory.otherNetworkIDs(among: offline, cidr: scanVM.networkCIDR), changes: lanInventory.latestEntry?.events ?? [])
+        let newRows = lanInventory.newRowIDs
         List {
             Section {
                 filterPicker
-                NetworkLineView(line: NetworkLine(cidr: scanVM.networkCIDR, total: scanVM.devices.count,
-                                                  counts: securityVM.statusCounts(among: scanVM.devices), isScanning: scanVM.isScanning))
-                    .clearListRow()
-                if scanVM.devices.count > 1 { orderMenu }
+                networkLine
                 if scanVM.showsFewDevicesHint { FewDevicesNote().clearListRow() }
             }
             TabBanners(tab: .devices)
@@ -104,35 +103,48 @@ struct DevicesView: View {
             if plan.isEmpty {
                 Section { emptyState.clearListRow() }
             } else {
-                sections(of: plan) { lanRow($0) }
+                ForEach(plan.sections.filter { $0.title != DevicesListPlan.changesTitle }) { section in
+                    foldable(section) { ForEach(section.rows) { lanRow($0, newRows: newRows) } }
+                }
             }
 
             if !scanVM.unattachedServices.isEmpty {
                 UnattachedServicesSection(services: scanVM.unattachedServices)
             }
+            if !plan.isEmpty, let changes = plan.sections.first(where: { $0.title == DevicesListPlan.changesTitle }) { changesSection(changes) }
         }
         .listStyle(.insetGrouped)
         .contentMargins(.top, 8, for: .scrollContent)
         .listSectionSpacing(.compact)
         .animation(.default, value: plan.sections.flatMap(\.rows).map(\.id))
+        .animation(.default, value: folded)
         .sheet(item: $editingDevice) { device in
             LANRecordEditSheet(device: device, isOwnPhone: device.isOwnPhone(ownKeys: scanVM.ownAddressMatchKeys))
         }
     }
 
-    /// Names the order in use; the same setting as in Settings.
+    /// The same setting as in Settings.
     private var orderMenu: some View {
         Menu {
             Picker("Order", selection: $lanOrderRaw) {
                 ForEach(LANViewOrder.allCases) { Text($0.label).tag($0.rawValue) }
             }
         } label: {
-            Label((LANViewOrder(rawValue: lanOrderRaw) ?? .default).label, systemImage: "arrow.up.arrow.down").font(.body).tapTarget()
-                // The whole line opens the menu, not only the words.
-                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            Image(systemName: "line.3.horizontal.decrease.circle").font(.title3).tapTarget()
         }
+        .buttonStyle(.borderless)
         .accessibilityLabel("Order: \((LANViewOrder(rawValue: lanOrderRaw) ?? .default).label)")
-        .padding(.horizontal, 12)
+    }
+
+    private var networkLine: some View {
+        HStack(spacing: 8) {
+            Text(verbatim: NetworkLine.text(cidr: scanVM.networkCIDR, total: scanVM.devices.count, isScanning: scanVM.isScanning))
+                .font(.body.monospacedDigit()).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if scanVM.devices.count > 1 { orderMenu }
+        }
+        .frame(minHeight: 44)
+        .padding(.leading, 12)
         .clearListRow()
     }
 
@@ -164,9 +176,7 @@ struct DevicesView: View {
     /// The plan's sections as grouped list sections; an empty title draws no header.
     private func sections(of plan: DevicesListPlan, @ViewBuilder row: @escaping (DevicesListPlan.Row) -> some View) -> some View {
         ForEach(plan.sections) { section in
-            if section.title == DevicesListPlan.changesTitle {
-                changesSection(section)
-            } else if !section.rows.isEmpty {
+            if !section.rows.isEmpty {
                 Section {
                     ForEach(section.rows) { row($0) }
                 } header: {
@@ -176,28 +186,45 @@ struct DevicesView: View {
         }
     }
 
-    /// The latest scan's changes, with the way to the full history in its first row.
-    private func changesSection(_ section: DevicesListPlan.Section) -> some View {
-        let latest = lanInventory.latestEntry
-        let hidden = (latest?.events.count ?? 0) - section.rows.count
+    /// A section whose header folds it; what is folded is remembered.
+    private func foldable(_ section: DevicesListPlan.Section, footer: String? = nil, @ViewBuilder content: () -> some View) -> some View {
+        let isFolded = folded.contains(section.title)
         return Section {
-            NavigationLink(value: ChangesLink()) {
-                AdaptiveRow(spacing: 8) {
-                    Text(section.title).font(.body.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text("See all").font(.body).foregroundStyle(AppColors.infoText)
+            if !isFolded { content() }
+        } header: {
+            Button { folded.toggle(section.title) } label: {
+                HStack(spacing: 8) {
+                    Text(section.title).fontWeight(.semibold).foregroundStyle(Color.primary)
+                    Text(verbatim: "\(section.rows.count + section.hidden)").monospacedDigit().foregroundStyle(Color.secondary)
+                    Spacer(minLength: 0)
+                    Image(systemName: isFolded ? "chevron.right" : "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(AppColors.infoText)
                 }
-                .frame(minHeight: 44)
+                .font(.body).textCase(nil)
+                .frame(minHeight: 44).contentShape(Rectangle())
             }
-            ForEach(section.rows) { row in
-                if case .change(let event) = row { LANChangeLink(event: event) }
-            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(section.title), \(section.rows.count + section.hidden)")
+            .accessibilityValue(isFolded ? "Collapsed" : "Expanded")
+            .accessibilityAddTraits([.isHeader, .isButton])
         } footer: {
-            Text((hidden > 0 ? "\(hidden) more in See all. " : "") + ChangeHistoryText.footer(for: latest))
+            if !isFolded, let footer { Text(footer) }
         }
     }
 
-    @ViewBuilder private func lanRow(_ row: DevicesListPlan.Row) -> some View {
+    /// The latest scan's changes, with the way to the full history in its last row.
+    private func changesSection(_ section: DevicesListPlan.Section) -> some View {
+        foldable(section, footer: ChangeHistoryText.footer(for: lanInventory.latestEntry)) {
+            ForEach(section.rows) { row in
+                if case .change(let event) = row { LANChangeLink(event: event) }
+            }
+            NavigationLink(value: ChangesLink()) {
+                Text(section.hidden > 0 ? "See all, \(section.hidden) more" : "See all").foregroundStyle(AppColors.infoText).frame(minHeight: 28)
+            }
+        }
+    }
+
+    @ViewBuilder private func lanRow(_ row: DevicesListPlan.Row, newRows: Set<UUID>) -> some View {
         if case .savedLAN(let record, let maybeLive, let otherNetwork) = row {
             ZStack {
                 LANSavedRowView(record: record, maybeLive: maybeLive, otherNetwork: otherNetwork)
@@ -209,7 +236,7 @@ struct DevicesView: View {
             let isOwnPhone = device.isOwnPhone(ownKeys: scanVM.ownAddressMatchKeys)
             ZStack {
                 DeviceRowView(model: DeviceRowModel(device: device, findings: findings,
-                                                    isOwnPhone: isOwnPhone))
+                                                    isOwnPhone: isOwnPhone, isNew: newRows.contains(device.id)))
                 NavigationLink(destination: DeviceDetailView(device: device)) { EmptyView() }.opacity(0)
             }
             .swipeActions(edge: .leading, allowsFullSwipe: false) {

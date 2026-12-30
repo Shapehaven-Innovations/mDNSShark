@@ -28,13 +28,18 @@ struct DevicesListPlan: Equatable {
     struct Section: Equatable, Identifiable {
         var title: String
         var rows: [Row]
+        /// Rows left out of `rows`, for the count in the header.
+        var hidden = 0
         var id: String { title }
     }
 
     static let savedTitle = "Saved"
+    static let onlineTitle = "Online"
+    /// Not "Offline": a sleeping phone does not answer a scan either.
+    static let notSeenTitle = "Not seen"
     static let otherNetworksTitle = "Other networks"
     static let changesTitle = "Changes since last scan"
-    /// More than this would push the devices off the screen; the rest are one tap away in the history.
+    /// More than this would make a long block; the rest are one tap away in the history.
     static let shownChanges = 5
 
     /// Groups rows by the chosen order and keeps the incoming order inside a group, so with nothing saved the list is unchanged.
@@ -75,10 +80,12 @@ struct DevicesListPlan: Equatable {
             let offline = sorted.filter { if case .savedLAN(_, _, true) = $0 { false } else { true } }
             let elsewhere = sorted.filter { if case .savedLAN(_, _, true) = $0 { true } else { false } }
             let changed = changes.prefix(shownChanges).map(Row.change)
-            return DevicesListPlan(sections: (changed.isEmpty ? [] : [Section(title: changesTitle, rows: changed)])
-                                   + (lanRows.isEmpty ? [] : [Section(title: "", rows: lanRows)])
-                                   + (offline.isEmpty ? [] : [Section(title: savedTitle, rows: offline)])
-                                   + (elsewhere.isEmpty ? [] : [Section(title: otherNetworksTitle, rows: elsewhere)]))
+            return DevicesListPlan(sections: [
+                Section(title: onlineTitle, rows: lanRows),
+                Section(title: notSeenTitle, rows: offline),
+                Section(title: otherNetworksTitle, rows: elsewhere),
+                Section(title: changesTitle, rows: changed, hidden: changes.count - changed.count)
+            ].filter { !$0.rows.isEmpty })
         case .bluetooth:
             return DevicesListPlan(sections: [
                 Section(title: "", rows: live.filter { $0.savedID == nil }.map(Row.peripheral)),
@@ -86,6 +93,21 @@ struct DevicesListPlan: Equatable {
             ])
         }
     }
+}
+
+/// Which sections of the LAN list are folded, as one stored string.
+struct FoldedSections: RawRepresentable, Equatable {
+    static let storageKey = "foldedDeviceSections"
+    static let `default` = FoldedSections(titles: [DevicesListPlan.notSeenTitle, DevicesListPlan.otherNetworksTitle, DevicesListPlan.changesTitle])
+
+    private(set) var titles: Set<String>
+
+    init(titles: Set<String>) { self.titles = titles }
+    init(rawValue: String) { titles = Set(rawValue.split(separator: "|").map(String.init)) }
+    var rawValue: String { titles.sorted().joined(separator: "|") }
+
+    func contains(_ title: String) -> Bool { titles.contains(title) }
+    mutating func toggle(_ title: String) { titles.formSymmetricDifference([title]) }
 }
 
 /// What the Bluetooth part of Devices can show, from authorization first and then the radio's power.

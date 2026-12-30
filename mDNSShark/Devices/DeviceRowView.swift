@@ -22,9 +22,13 @@ struct DeviceRowModel: Equatable {
     let status: SecurityStatus
     let badge: String
 
+    /// Found for the first time by the latest scan.
+    let isNew: Bool
+
     static let badgeTexts = [FindingTerm.informational.count(10), FindingTerm.warning.count(10), FindingTerm.noFindings.label]
 
-    init(device: DiscoveredDevice, findings: [SecurityFinding], isOwnPhone: Bool) {
+    init(device: DiscoveredDevice, findings: [SecurityFinding], isOwnPhone: Bool, isNew: Bool = false) {
+        self.isNew = isNew
         icon = device.shownIcon
         title = device.listName
         // The title already names the maker.
@@ -82,7 +86,10 @@ struct DeviceRowView: View {
             Image(systemName: model.icon).font(.title2).foregroundStyle(model.status.color)
                 .frame(width: stacked ? nil : 36).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: model.title).font(.body.weight(.semibold))
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(verbatim: model.title).font(.body.weight(.semibold))
+                    if model.isNew { Text("New").font(.body.weight(.medium)).foregroundStyle(AppColors.infoText).fixedSize() }
+                }
                 if let detail = model.detail { Text(verbatim: detail).font(.body).foregroundStyle(.secondary) }
                 Text(verbatim: model.mac).font(.body.monospaced()).foregroundStyle(.secondary)
                     .wholeValue(model.macIsAddress && (stacked || !model.mac.contains(" ")))

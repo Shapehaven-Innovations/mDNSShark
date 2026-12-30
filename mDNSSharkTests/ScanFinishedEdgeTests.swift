@@ -20,7 +20,7 @@ struct ScanFinishedEdgeTests {
         #expect(vm.ownAddressMatchKeys == ["192.168.1.20", "fe80::1"])
     }
 
-    @Test("status(of:) agrees with statusCounts and keeps unprobed devices out of secure")
+    @Test("status(of:) keeps unprobed devices out of secure")
     func statusOf() {
         let db = ThreatDatabase(bundledKEVData: Fixture.bundledKEVJSON, nistMapData: Fixture.nistMapJSON,
                                 cacheStore: MockThreatCacheStore(), fetchFeed: { throw StubError() })
@@ -32,8 +32,6 @@ struct ScanFinishedEdgeTests {
         #expect(vm.status(of: ftp) == .critical)
         #expect(vm.status(of: clean) == .noFindings)
         #expect(vm.status(of: busy) == .pending)
-        let counts = vm.statusCounts(among: [ftp, clean, busy])
-        #expect(counts == [.critical: 1, .noFindings: 1, .pending: 1])
     }
 
     @Test("scanFinished fires once, after the held-rows block, and not on the initial false or a restart")
