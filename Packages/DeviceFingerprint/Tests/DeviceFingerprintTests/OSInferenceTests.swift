@@ -26,6 +26,11 @@ struct OSInferenceTests {
         #expect(OSInference.os(for: OSEvidence(manufacturer: "Apple", services: [odd])) == "tvOS (likely)")
     }
 
+    @Test func oldAppleTVModelsAreOftenAnotherReceiver() {
+        let receiver = service("_airplay._tcp", "Den", ["model": "AppleTV3,2", "osvers": "8.4.4"])
+        #expect(OSInference.os(for: OSEvidence(manufacturer: "Apple", services: [receiver])) == nil)
+    }
+
     @Test func televisions() {
         let lg = OSEvidence(manufacturer: "LG", serverHeaders: ["Linux/5.4.1-2.pine, UPnP/1.0"], productNames: ["[LG] webOS TV X"])
         #expect(OSInference.os(for: lg) == "webOS (LG, Linux-based, likely)")
@@ -45,12 +50,13 @@ struct OSInferenceTests {
     @Test(arguments: [
         ("iPhone-1120.lan", "iOS (likely)"), ("Sams-iPhone.local.", "iOS (likely)"), ("Den-iPad.local.", "iPadOS (likely)"), ("Mac-1029.lan", "macOS (likely)"),
         ("Watch.lan", "watchOS (likely)"), ("DESKTOP-1A2B3C4.lan", "Windows (likely)"), ("Android_1.local", "Android (likely)"),
-        ("Galaxy-Tab-S9.lan", "Android (likely)"), ("Galaxy-Watch6.lan", "Wear OS (likely)")
+        ("Galaxy-Tab-S9.lan", "Android (likely)"), ("Galaxy-Watch6.lan", "Wear OS (likely)"),
+        ("Sam-s-S23.lan", "Android (likely)"), ("Sam-s-Z-Fold5.lan", "Android (likely)")
     ]) func hostNames(name: String, os: String) {
         #expect(OSInference.os(for: OSEvidence(hostNames: [name])) == os)
     }
 
-    @Test(arguments: ["", "192.168.1.20", "mac-printer.lan", "watchdog.lan", "desktop.lan", "laptop-sam.lan", "NAS.lan", "macro.lan"])
+    @Test(arguments: ["", "192.168.1.20", "mac-printer.lan", "watchdog.lan", "desktop.lan", "laptop-sam.lan", "NAS.lan", "macro.lan", "s23.lan", "Sam-s-S230.lan", "Sam-s-NAS.lan"])
     func namesThatSayNothing(name: String) { #expect(HostNameHint(name) == nil) }
 }
 
@@ -76,7 +82,7 @@ struct ReverseDNSPacketTests {
         #expect(ReverseDNSPacket.answer(from: reply(name), id: 0x1234) == .name("Watch.lan"))
         #expect(ReverseDNSPacket.answer(from: reply(name), id: 0x9999) == nil)
         #expect(ReverseDNSPacket.answer(from: reply([], code: 3, answers: 0), id: 0x1234) == ReverseDNSPacket.Answer.none)
-        #expect(ReverseDNSPacket.answer(from: reply([], code: 2, answers: 0), id: 0x1234) == nil)
+        #expect(ReverseDNSPacket.answer(from: reply([], code: 2, answers: 0), id: 0x1234) == ReverseDNSPacket.Answer.none)
         #expect(ReverseDNSPacket.answer(from: reply([], answers: 0), id: 0x1234) == ReverseDNSPacket.Answer.none)
     }
 

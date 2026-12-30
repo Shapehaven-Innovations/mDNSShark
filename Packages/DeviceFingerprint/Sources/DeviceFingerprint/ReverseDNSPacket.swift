@@ -24,9 +24,8 @@ public enum ReverseDNSPacket {
     public static func answer(from data: Data, id: UInt16) -> Answer? {
         let bytes = [UInt8](data)
         guard bytes.count >= 12, word(bytes, 0) == id, bytes[2] & 0x80 != 0 else { return nil }
-        let code = bytes[3] & 0x0F
-        if code == 3 { return Answer.none }
-        guard code == 0 else { return nil }
+        // Any error code is still an answer: routers refuse or fail a question for an address they have no name for.
+        guard bytes[3] & 0x0F == 0 else { return Answer.none }
         var offset = 12
         for _ in 0..<word(bytes, 4) {
             guard let next = name(bytes, at: offset)?.next, next + 4 <= bytes.count else { return nil }

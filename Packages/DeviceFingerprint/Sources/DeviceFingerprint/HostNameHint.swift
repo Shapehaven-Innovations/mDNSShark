@@ -5,6 +5,8 @@ public struct HostNameHint: Equatable, Sendable {
     public enum Device: Sendable { case phone, tablet, computer, watch, tv, speaker }
     public let device: Device
     public let os: String
+    /// False for Android tablets and watches, which must not be shown as an iPad or an Apple Watch.
+    public var isApple: Bool { !os.hasPrefix("Android") && !os.hasPrefix("Wear OS") && !os.hasPrefix("Windows") }
 
     /// Reads the first label of the name: "Ian-iPhone.local." and "iPhone-1120.lan" both name an iPhone.
     public init?(_ name: String) {
@@ -29,11 +31,21 @@ public struct HostNameHint: Equatable, Sendable {
         } else if first.hasPrefix("android") || first == "pixel" || first == "galaxy" {
             let other = words.contains(where: { $0.hasPrefix("watch") }) ? Device.watch : words.contains("tab") || words.contains("tablet") ? .tablet : .phone
             (device, os) = (other, other == .watch ? "Wear OS (likely)" : "Android (likely)")
+        } else if Self.isGalaxyDefault(words) {
+            (device, os) = (.phone, "Android (likely)")
         } else if words.count == 2, first == "desktop" || first == "laptop", words[1].count == 7 {
             // Windows setup names a PC "DESKTOP-" or "LAPTOP-" and seven characters.
             (device, os) = (.computer, "Windows (likely)")
         } else {
             return nil
         }
+    }
+
+    /// Samsung names a phone after its owner and model, "Sam's S23", which arrives as "Sam-s-S23".
+    private static func isGalaxyDefault(_ words: [String]) -> Bool {
+        guard let owner = words.firstIndex(of: "s"), owner > 0, words.count > owner + 1 else { return false }
+        let model = words[owner + 1]
+        if model == "z", words.count > owner + 2 { return words[owner + 2].hasPrefix("fold") || words[owner + 2].hasPrefix("flip") }
+        return model.count == 3 && model.hasPrefix("s2") && model.last?.isNumber == true
     }
 }

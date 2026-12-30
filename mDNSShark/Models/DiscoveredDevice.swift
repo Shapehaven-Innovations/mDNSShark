@@ -232,7 +232,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
     /// True when a probe or the maker gave only a family, which anything the device says about itself improves on.
     private var hasOnlyFamilyOS: Bool {
         guard let inferredOS else { return true }
-        return ["Apple", "Linux", "Windows"].contains(inferredOS) || inferredOS.hasPrefix("Linux")
+        return ["Apple", "Linux", "Windows", "Windows (likely)", "Cisco/Solaris (likely)"].contains(inferredOS) || inferredOS.hasPrefix("Linux")
     }
 
     private var osEvidence: OSEvidence {
@@ -293,7 +293,8 @@ struct DiscoveredDevice: Identifiable, Equatable {
         case .computer: return .computer
         case .tv: return .tv
         case .speaker: return .audio
-        case .tablet, .watch: return .apple
+        case .tablet: return nameHint?.isApple == true ? .apple : .phone
+        case .watch: return nameHint?.isApple == true ? .apple : detected
         case nil: return detected
         }
     }
@@ -342,7 +343,8 @@ struct DiscoveredDevice: Identifiable, Equatable {
         let models = advertisedModels
         if models.contains(where: { $0.hasPrefix("iPhone") }) { return "iphone" }
         if models.contains(where: { $0.hasPrefix("iPad") }) { return "ipad" }
-        switch nameHint?.device {
+        guard let nameHint, nameHint.isApple else { return nil }
+        switch nameHint.device {
         case .tablet: return "ipad"
         case .watch: return "applewatch"
         default: return nil

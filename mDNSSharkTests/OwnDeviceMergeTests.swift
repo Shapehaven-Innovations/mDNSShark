@@ -134,11 +134,36 @@ struct OwnDeviceMergeTests {
         var asked = 0
         vm.routerNameLookup = { _, _ in asked += 1; return nil }
         try await Task.sleep(for: .milliseconds(350))
-        for last in 20..<40 {
-            vm.apply(raw: (20...last).map { sweepRow("192.168.8.\($0)") })
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(asked < 10)
+        let rows = (20..<60).map { sweepRow("192.168.8.\($0)") }
+        vm.apply(raw: rows)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect((4...7).contains(asked))
+
+        // A name from the last scan goes once the router is silent, and never reaches the saved record unconfirmed.
+        vm.routerNameLookup = { _, _ in .name("iPhone-7.lan") }
+        vm.resetForNewScan()
+        vm.apply(raw: rows)
+        for _ in 0..<150 where !vm.devices.allSatisfy({ $0.routerName != nil }) { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(vm.devices.count == rows.count && vm.devices.allSatisfy { $0.routerName == "iPhone-7.lan" } && vm.freshRouterName(forAddresses: ["192.168.8.20"]) == "iPhone-7.lan")
+        vm.routerNameLookup = { _, _ in nil }
+        vm.resetForNewScan()
+        vm.apply(raw: rows)
+        #expect(vm.freshRouterName(forAddresses: ["192.168.8.20"]) == nil)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(vm.devices.allSatisfy { $0.routerName == nil })
+    }
+
+    @Test("an Android tablet or watch is never drawn as an Apple one")
+    func androidTabletIsNotAnIPad() {
+        var device = viewModel(own: phone).merge(raw: [sweepRow("192.168.8.60")])[0]
+        device.routerName = "Galaxy-Tab-S9.lan"
+        #expect(device.deviceType == .phone && device.displayInferredOS == "Android (likely)")
+        device.routerName = "Galaxy-Watch6.lan"
+        #expect(device.deviceType == .unknown)
+        device.routerName = "iPad.lan"
+        #expect(device.deviceType == .apple && device.deviceIcon == "ipad")
+        device.inferredOS = "Windows (likely)"
+        #expect(device.displayInferredOS == "iPadOS (likely)")
     }
 
     @Test("what a device says outranks its maker, and a Fire TV is a TV")

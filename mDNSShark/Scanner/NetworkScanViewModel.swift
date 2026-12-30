@@ -67,9 +67,17 @@ final class NetworkScanViewModel: ObservableObject {
         addresses.sorted().compactMap { upnpNameByIP[$0] }.first { $0.generation == scanGeneration }?.value
     }
     private static let rememberedScans = 3
-    /// The name the router has for an address. An old one stays until this scan's answer, so rows do not flicker back to the address.
+    /// The name the router has for an address. The last scan's stays until this scan's answer, so rows do not flicker back to the address.
     private var routerNameByIP: [String: Stamped<String>] = [:]
     private var askedRouterNames = Set<String>()
+    private var routerNameQueue: [(ip: String, router: String)] = []
+    private var routerNamesInFlight = 0
+    /// A name changed since the last merge. Merging once per batch keeps the list smooth on large networks.
+    private var routerNamesChanged = false
+    /// A name the router gave during the current scan; the last scan's may belong to a device that has left the address.
+    func freshRouterName(forAddresses addresses: Set<String>) -> String? {
+        addresses.sorted().compactMap { routerNameByIP[$0] }.first { $0.generation == scanGeneration }?.value
+    }
     /// Unanswered questions in a row; a router that never answers is left alone for the rest of the scan.
     private var routerNameMisses = 0
     private static let maxRouterNameMisses = 4
@@ -270,6 +278,9 @@ final class NetworkScanViewModel: ObservableObject {
         fetchedDescriptionIPs.removeAll()
         fetchedGoogleWifiIPs.removeAll()
         askedRouterNames.removeAll()
+        routerNameQueue.removeAll()
+        routerNamesInFlight = 0
+        routerNamesChanged = false
         routerNameMisses = 0
         // An address whose probe set was cut short keeps the last complete result instead of a partial one that would count as probed.
         for (ip, raw) in rawEnrichmentsByIP where settledIPsThisScan.contains(ip) {
@@ -284,7 +295,7 @@ final class NetworkScanViewModel: ObservableObject {
         identityByIP = identityByIP.filter { $0.value.generation >= oldest }
         upnpNameByIP = upnpNameByIP.filter { $0.value.generation >= oldest }
         carriedEnrichmentsByIP = carriedEnrichmentsByIP.filter { $0.value.generation >= oldest }
-        routerNameByIP = routerNameByIP.filter { $0.value.generation >= oldest }
+        routerNameByIP = routerNameByIP.filter { $0.value.generation >= scanGeneration - 1 }
         ownAddressesThisScan = nil
         networkCIDRThisScan = nil
         holdingUntilFirstResult = true
@@ -929,16 +940,30 @@ final class NetworkScanViewModel: ObservableObject {
 
     /// Asks the router once per scan for the name of an IPv4 address on this network. The device itself is not contacted.
     private func askRouterName(ip: String, own: LocalInterfaces.OwnAddresses) {
-        guard let routerNameLookup, !ip.contains(":"), !own.all.contains(ip), routerNameMisses < Self.maxRouterNameMisses,
+        guard routerNameLookup != nil, !ip.contains(":"), !own.all.contains(ip), routerNameMisses < Self.maxRouterNameMisses,
               let router = own.gatewaysIPv4.first(where: { LocalInterfaces.isOnLocalSubnet(addresses: [$0], subnets: own.ipv4Subnets) == true }),
               askedRouterNames.insert(ip).inserted else { return }
+        routerNameQueue.append((ip, router))
+        sendRouterNameQuestions()
+    }
+
+    /// A few questions at a time, so a silent router is noticed before the whole list was sent.
+    private func sendRouterNameQuestions() {
+        guard let routerNameLookup else { return }
         let generation = scanGeneration
-        Task {
-            // Questions still waiting for their turn are dropped once the router has proven silent.
-            guard routerNameMisses < Self.maxRouterNameMisses else { return }
-            let answer = await routerNameLookup(ip, router)
-            guard scanGeneration == generation else { return }
-            noteRouterName(answer, ip: ip)
+        while routerNamesInFlight < Self.maxRouterNameMisses, !routerNameQueue.isEmpty {
+            let (ip, router) = routerNameQueue.removeFirst()
+            routerNamesInFlight += 1
+            Task {
+                let answer = await routerNameLookup(ip, router)
+                guard scanGeneration == generation else { return }
+                routerNamesInFlight -= 1
+                noteRouterName(answer, ip: ip)
+                sendRouterNameQuestions()
+                guard routerNamesInFlight == 0, routerNamesChanged else { return }
+                routerNamesChanged = false
+                apply(raw: lastRaw)
+            }
         }
     }
 
@@ -949,10 +974,16 @@ final class NetworkScanViewModel: ObservableObject {
         case ReverseDNSPacket.Answer.none?: routerNameByIP[ip] = nil
         case nil:
             routerNameMisses += 1
+            guard routerNameMisses == Self.maxRouterNameMisses else { return }
+            // Nothing can confirm the last scan's names any more, so they go.
+            routerNameQueue.removeAll()
+            let count = routerNameByIP.count
+            routerNameByIP = routerNameByIP.filter { $0.value.generation == scanGeneration }
+            if routerNameByIP.count != count { routerNamesChanged = true }
             return
         }
         routerNameMisses = 0
-        if routerNameByIP[ip]?.value != old { apply(raw: lastRaw) }
+        if routerNameByIP[ip]?.value != old { routerNamesChanged = true }
     }
 
     /// Fires the Google Wifi probe only for hosts that advertise `_googlecast._tcp`, never blindly, and only once the ARP gate has passed.

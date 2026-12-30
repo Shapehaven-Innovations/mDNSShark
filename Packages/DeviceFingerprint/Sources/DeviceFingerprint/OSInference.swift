@@ -34,6 +34,8 @@ public enum OSInference {
         guard e.manufacturer?.contains("Apple") == true else { return nil }
         let receivers = e.services.filter { ["_airplay._tcp", "_raop._tcp"].contains(type($0)) }
         for model in receivers.compactMap({ $0.txt["model"] ?? $0.txt["am"] }) {
+            // Other makers' receivers and open source ones pose as these old Apple TVs.
+            if ["AppleTV1,", "AppleTV2,", "AppleTV3,"].contains(where: { model.hasPrefix($0) }) { continue }
             guard let name = appleSystems.first(where: { model.hasPrefix($0.prefix) })?.os else { continue }
             if let version = receivers.lazy.compactMap({ $0.txt["osvers"] }).first(where: isVersion) { return "\(name) \(version)" }
             return "\(name) (likely)"
