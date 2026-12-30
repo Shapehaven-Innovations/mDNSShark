@@ -83,7 +83,7 @@ struct PacketParserTests {
         bytes += [7] + Array("example".utf8) + [3] + Array("com".utf8) + [0, 0, 1, 0, 1]
         let packet = PacketParser.parse(Data(bytes), frameNumber: 3, direction: .outbound, isReconstructed: false)
         #expect(packet.protocolName == "DNS")
-        #expect(packet.info == "Query: example.com")
+        #expect(packet.info == "Query: example.com A")
     }
 
     @Test func reconstructedSuffixIsNotDoubled() throws {

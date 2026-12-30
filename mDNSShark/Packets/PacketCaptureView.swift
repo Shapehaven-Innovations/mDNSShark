@@ -322,6 +322,13 @@ struct PacketCaptureScreen: View {
         }
     }
 
+    /// Shows only this connection's packets, by the search field, so clearing the field brings the list back.
+    private func showConnection(_ search: String) {
+        selectedProtocol = "All"
+        decryptedOnly = false
+        searchText = search
+    }
+
     private func packetList(_ shown: [PacketModel], hiddenScan: Int) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             caption(PacketListHeader.text(isCapturing: captureManager.isCapturing, shown: shown.count,
@@ -330,7 +337,9 @@ struct PacketCaptureScreen: View {
             // Lazy, because a capture can hold thousands of packets.
             LazyVStack(spacing: 0) {
                 ForEach(shown) { packet in
-                    NavigationLink(destination: PacketDetailView(packet: packet)) { PacketRowView(packet: packet) }
+                    NavigationLink(destination: PacketDetailView(packet: packet, list: shown, names: captureManager.names, showConnection: showConnection)) {
+                        PacketRowView(packet: packet, name: captureManager.names.name(of: packet))
+                    }
                         .buttonStyle(.plain)
                     Divider().padding(.leading, 16)
                 }
