@@ -539,6 +539,18 @@ struct MDNSListenerTests {
         #expect(BSDMDNSListener.interfaceChanges(active: [], selected: selected).added == selected)
     }
 
+    @Test func anInterfaceThatCameBackIsNotCalledRemoved() {
+        let en0 = report("en0", index: 13, type: InterfaceFunctionalType.wifiInfra)
+        var en0Gone = en0
+        en0Gone.markRemoved()
+        #expect(MDNSListenerMeta.statusSummary([en0Gone, en0]) == "listening on en0 (ifindex 13)")
+        // A hotspot that was switched off twice is named once.
+        var bridgeGone = report("bridge100", index: 20, type: InterfaceFunctionalType.unknown)
+        bridgeGone.markRemoved()
+        #expect(MDNSListenerMeta.statusSummary([en0Gone, en0, bridgeGone, bridgeGone])
+            == "listening on en0 (ifindex 13); bridge100 removed (interface went away)")
+    }
+
     @Test func removedReportKeepsItsCountersAndLeavesThePrimaryRole() {
         var en0 = report("en0", index: 13, type: InterfaceFunctionalType.wifiInfra)
         for _ in 0..<12 {
