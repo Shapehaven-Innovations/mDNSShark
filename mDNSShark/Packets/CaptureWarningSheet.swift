@@ -11,6 +11,12 @@ struct CaptureWarningSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     VStack(alignment: .leading, spacing: 12) {
+                        Label("iOS may ask to add a VPN configuration. It runs on this device.", systemImage: "lock.shield")
+                        Label("Traffic is saved only on this device.", systemImage: "iphone")
+                        Label("The packets of the last capture are replaced.", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .font(.body)
+                    VStack(alignment: .leading, spacing: 12) {
                         Label("Network Activity", systemImage: "exclamationmark.triangle.fill")
                             .font(.headline)
                             .foregroundColor(AppColors.warningText)
@@ -23,29 +29,35 @@ struct CaptureWarningSheet: View {
                     .padding()
                     .background(Color.secondary.opacity(0.1))
                     .cornerRadius(12)
-
-                    VStack(spacing: 12) {
-                        Button {
-                            isPresented = false
-                            onConfirm()
-                        } label: {
-                            Text("Start Capture")
-                                .font(.headline)
-                                .frame(maxWidth: .infinity)
-                                .padding()
-                                .background(AppColors.info)
-                                .foregroundColor(.white)
-                                .cornerRadius(12)
-                        }
-
-                        Button { isPresented = false } label: { Text("Cancel").font(.subheadline).tapTarget() }
-                            .foregroundColor(.secondary)
-                    }
                 }
                 .padding()
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) { buttons }
             .navigationTitle("Before You Start")
             .navigationBarTitleDisplayMode(.inline)
         }
+    }
+
+    /// Outside the scrolling text, so Start Capture is always in reach.
+    private var buttons: some View {
+        VStack(spacing: 12) {
+            Button {
+                isPresented = false
+                onConfirm()
+            } label: {
+                Text("Start Capture")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding()
+                    .background(AppColors.info)
+                    .foregroundColor(.white)
+                    .cornerRadius(12)
+            }
+
+            Button { isPresented = false } label: { Text("Cancel").font(.subheadline).tapTarget() }
+                .foregroundColor(.secondary)
+        }
+        .padding(.horizontal).padding(.vertical, 8)
+        .background(.bar)
     }
 }

@@ -83,6 +83,7 @@ struct DevicesView: View {
                 NetworkLineView(line: NetworkLine(cidr: scanVM.networkCIDR, total: scanVM.devices.count,
                                                   counts: securityVM.statusCounts(among: scanVM.devices), isScanning: scanVM.isScanning))
                     .clearListRow()
+                if scanVM.devices.count > 1 { orderMenu }
                 if scanVM.showsFewDevicesHint { FewDevicesNote().clearListRow() }
             }
             TabBanners(tab: .devices)
@@ -104,6 +105,21 @@ struct DevicesView: View {
         .sheet(item: $editingDevice) { device in
             LANRecordEditSheet(device: device, isOwnPhone: device.isOwnPhone(ownKeys: scanVM.ownAddressMatchKeys))
         }
+    }
+
+    /// Names the order in use; the same setting as in Settings.
+    private var orderMenu: some View {
+        Menu {
+            Picker("Order", selection: $lanOrderRaw) {
+                ForEach(LANViewOrder.allCases) { Text($0.label).tag($0.rawValue) }
+            }
+        } label: {
+            Label((LANViewOrder(rawValue: lanOrderRaw) ?? .default).label, systemImage: "arrow.up.arrow.down").font(.footnote).tapTarget()
+        }
+        .accessibilityLabel("Order: \((LANViewOrder(rawValue: lanOrderRaw) ?? .default).label)")
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+        .clearListRow()
     }
 
     private var filterPicker: some View {

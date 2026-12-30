@@ -92,6 +92,7 @@ struct SecurityReport: Equatable {
         lines += f.cveTiers.map { "\($0.label): \($0.cveIDs.joined(separator: ", "))" }
         if let port = f.port { lines.append("Port: \(port)") }
         if let first = f.firstSeen { lines.append("On record since: \(date(first))") }
+        if let methods = f.loginMethods { lines.append("Login methods: \(methods)") }
         lines.append("Remediation: \(f.recommendation)")
         if !f.notVerified.isEmpty { lines.append("Not verified: \(f.notVerified.joined(separator: "; "))") }
         if let cve = f.cveID, let url = f.referenceURL { lines.append("Reference: \(cve) - \(url.absoluteString)") }

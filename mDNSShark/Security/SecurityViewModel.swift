@@ -43,6 +43,9 @@ final class SecurityViewModel: ObservableObject {
     private let currentOSAdvisory: OSAdvisoryRule.Advisory?
     private let defaults: UserDefaults
     private var accepted: AcceptedFindings
+    /// Answers to the login method check, by device. A new scan drops them.
+    private var loginMethods: [UUID: SSHLoginMethods.Outcome] = [:]
+    @Published private(set) var checkingLogin: Set<UUID> = []
     private var firstSeen: AcceptedFindings
     private var refreshTask: Task<Void, Never>?
     /// Row id to the certificates that changed since the scan before.
@@ -119,7 +122,10 @@ final class SecurityViewModel: ObservableObject {
     /// `scannedAt` is when their scan began; without it the last one stands.
     func assess(devices: [DiscoveredDevice], scannedAt: Date? = nil) {
         lastAssessedDevices = devices
-        if let scannedAt { self.scannedAt = scannedAt }
+        if let scannedAt {
+            if scannedAt != self.scannedAt { loginMethods = [:] }
+            self.scannedAt = scannedAt
+        }
         let covered = ScanCoverage(devices: devices)
         if coverage != covered { coverage = covered }
         var all: [SecurityFinding] = []
@@ -130,6 +136,11 @@ final class SecurityViewModel: ObservableObject {
         if osAdvisory != currentOSAdvisory { osAdvisory = currentOSAdvisory }
         for index in all.indices { all[index].acceptedAt = accepted.date(all[index].acceptKey) }
         markFirstSeen(&all, devices: devices)
+        for index in all.indices where all[index].isSSH {
+            guard let outcome = loginMethods[all[index].deviceID] else { continue }
+            all[index].loginMethods = outcome.text
+            all[index].knowsLoginMethods = outcome.isAnswer
+        }
         var seen = Set<String>()
         let deduped = all.filter { f in seen.insert(findingKey(f)).inserted }
         // Reuse existing IDs so unchanged rows keep their identity, and skip publishing an identical result.
@@ -160,6 +171,18 @@ final class SecurityViewModel: ObservableObject {
     /// The raw network name, only when a saved name replaces it in `findingName`.
     static func rawName(_ device: DiscoveredDevice) -> String? {
         device.saved?.name == nil || device.hostname == device.ipAddress ? nil : device.hostname
+    }
+
+    /// Asks the device's SSH server which login methods it accepts. Only a tap starts it.
+    func checkLoginMethods(of device: DiscoveredDevice,
+                           run: (String) async -> SSHLoginMethods.Outcome = { await SSHLoginCheck.run(ip: $0) }) async {
+        guard checkingLogin.insert(device.id).inserted else { return }
+        let scan = scannedAt, outcome = await run(device.ipAddress)
+        checkingLogin.remove(device.id)
+        // A scan that began meanwhile may have given the address to another device.
+        guard scan == scannedAt else { return }
+        loginMethods[device.id] = outcome
+        assess(devices: lastAssessedDevices)
     }
 
     /// Moves a finding to Accepted, or back with nil. A finding without a key cannot be accepted.

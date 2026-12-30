@@ -102,20 +102,25 @@ struct SecurityView: View {
         }
     }
 
-    /// What the answer covers: the ports that were tried, and what is known about the makers.
-    private var scopeSection: some View {
+    /// What the answer covers, apart from what is known about the makers.
+    @ViewBuilder private var scopeSection: some View {
+        let advisories = SecurityViewModel.groupedByTitle(vm.advisoryFindings)
+        if !advisories.isEmpty {
+            Section {
+                ForEach(advisories, id: \.title) { group in
+                    Button { opened = OpenFindings(findings: group.findings) } label: {
+                        FindingRowView(finding: group.findings[0], deviceCount: group.findings.count, showStep: false)
+                    }
+                    .buttonStyle(.plain)
+                }
+            } footer: {
+                Text(SecurityFinding.advisoryNote)
+            }
+        }
         Section {
             NavigationLink { CheckedPortsView() } label: {
                 LabeledContent("Ports checked", value: "\(PortScanner.ports(cameraHint: false).count)")
             }
-            ForEach(SecurityViewModel.groupedByTitle(vm.advisoryFindings), id: \.title) { group in
-                Button { opened = OpenFindings(findings: group.findings) } label: {
-                    FindingRowView(finding: group.findings[0], deviceCount: group.findings.count, showStep: false)
-                }
-                .buttonStyle(.plain)
-            }
-        } footer: {
-            if !vm.advisoryFindings.isEmpty { Text(SecurityFinding.advisoryNote) }
         }
     }
 
