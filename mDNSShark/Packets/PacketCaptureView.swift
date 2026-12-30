@@ -20,7 +20,7 @@ enum PacketsSegment: String, CaseIterable, Identifiable {
 struct PacketCaptureScreen: View {
     @ObservedObject var captureManager: PacketCaptureManager
     @ObservedObject private var exchanges: ExchangeStore
-    @ObservedObject private var scan: NetworkScanViewModel
+    @StateObject private var packetDevices: PacketDevicesSource
     @StateObject private var actions: ExchangeActions
     /// A search another tab asked for.
     private let requestedSearch: String?
@@ -45,7 +45,6 @@ struct PacketCaptureScreen: View {
          searchText: String = "", segment: PacketsSegment = .traffic,
          requestedSearch: String? = nil) {
         self.requestedSearch = requestedSearch
-        scan = coordinator.networkScanViewModel
         _segment = State(initialValue: segment)
         _selectedProtocol = State(initialValue: chip)
         _decryptedOnly = State(initialValue: decryptedOnly)
@@ -53,6 +52,8 @@ struct PacketCaptureScreen: View {
         self.captureManager = captureManager
         self.coordinator = coordinator
         exchanges = captureManager.exchanges
+        _packetDevices = StateObject(wrappedValue: PacketDevicesSource(scan: coordinator.networkScanViewModel, inventory: coordinator.lanInventory,
+                                                                       capture: captureManager))
         _actions = StateObject(wrappedValue: ExchangeActions(store: captureManager.exchanges) { coordinator.noteSuccess(.share) })
     }
 
@@ -365,11 +366,6 @@ struct PacketCaptureScreen: View {
         }
     }
 
-    private var packetDevices: PacketDevices {
-        PacketDevices(devices: scan.devices, scannedAt: scan.scanStartedAt, ownKeys: scan.ownAddressMatchKeys,
-                      otherNetworkScans: coordinator.lanInventory.otherNetworkScans)
-    }
-
     /// Shows only these packets, by the search field, so clearing the field brings the list back.
     private func showConnection(_ search: String) {
         selectedProtocol = "All"
@@ -378,8 +374,7 @@ struct PacketCaptureScreen: View {
     }
 
     private func packetList(_ shown: [PacketModel], hiddenScan: Int) -> some View {
-        // Made once per update, not once per row.
-        let devices = packetDevices
+        let devices = packetDevices.devices
         return VStack(alignment: .leading, spacing: 8) {
             caption(PacketListHeader.text(isCapturing: captureManager.isCapturing, shown: shown.count,
                                           decrypted: shown.count(where: \.isDecryptedRequest), total: captureManager.packets.count,
@@ -389,7 +384,7 @@ struct PacketCaptureScreen: View {
                 ForEach(shown) { packet in
                     NavigationLink(destination: PacketDetailView(packet: packet, list: shown, names: captureManager.names, devices: devices,
                                                                  openDevice: coordinator.showDevice, showConnection: showConnection)) {
-                        PacketRowView(packet: packet, name: devices.device(of: packet)?.shownName ?? captureManager.names.name(of: packet))
+                        PacketRowView(packet: packet, name: devices.device(of: packet)?.name ?? captureManager.names.name(of: packet))
                     }
                         .buttonStyle(.plain)
                     Divider().padding(.leading, 16)

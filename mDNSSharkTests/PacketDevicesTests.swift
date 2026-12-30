@@ -14,7 +14,7 @@ import Foundation
     }
 
     @Test func matchesTheRemoteEndInBothDirections() {
-        let devices = PacketDevices(devices: [camera], scannedAt: scan)
+        let devices = PacketDevices(devices: [camera], scannedAt: scan, sameNetworkBefore: true)
         #expect(devices.device(of: packet("192.168.1.30"))?.id == camera.id)
         #expect(devices.device(of: packet("192.168.1.30", inbound: true))?.id == camera.id)
         #expect(devices.device(of: packet("fe80::1", inbound: true))?.id == camera.id)
@@ -22,26 +22,42 @@ import Foundation
     }
 
     @Test func farFromTheScanNothingIsNamed() {
-        let devices = PacketDevices(devices: [camera], scannedAt: scan)
+        let devices = PacketDevices(devices: [camera], scannedAt: scan, sameNetworkBefore: true)
         #expect(devices.device(of: packet("192.168.1.30", after: 3500)) != nil)
         #expect(devices.device(of: packet("192.168.1.30", after: 3700)) == nil)
         #expect(devices.device(of: packet("192.168.1.30", after: -3700)) == nil)
-        #expect(PacketDevices(devices: [camera], scannedAt: nil).device(of: packet("192.168.1.30")) == nil)
+        #expect(PacketDevices(devices: [camera], scannedAt: nil, sameNetworkBefore: true).device(of: packet("192.168.1.30")) == nil)
     }
 
-    @Test func packetsFromBeforeAMoveAreNotNamed() {
-        let devices = PacketDevices(devices: [camera], scannedAt: scan, otherNetworkScans: [scan.addingTimeInterval(-600)])
-        #expect(devices.device(of: packet("192.168.1.30", after: -900)) == nil)
-        #expect(devices.device(of: packet("192.168.1.30", after: -300)) != nil)
+    @Test func afterAMovePacketsFromBeforeTheScanAreNotNamed() {
+        let devices = PacketDevices(devices: [camera], scannedAt: scan, sameNetworkBefore: false)
+        #expect(devices.device(of: packet("192.168.1.30", after: -1)) == nil)
+        #expect(devices.device(of: packet("192.168.1.30", after: 1)) != nil)
+    }
+
+    @Test func nothingIsNamedOnceThePhoneIsOnAnotherNetwork() throws {
+        func own(_ network: String) throws -> LocalInterfaces.OwnAddresses {
+            LocalInterfaces.OwnAddresses(primary: [], all: [], primarySubnet: .init(network: try #require(LocalInterfaces.ipv4Value(network)), prefixLength: 24))
+        }
+        var now = try own("192.168.1.0")
+        let vm = NetworkScanViewModel(ownAddresses: { now }, probe: { _, _ in })
+        vm.seedScanStart(scan)
+        vm.devices = [camera]
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("packet-devices-\(UUID().uuidString)/devices.json")
+        let inventory = LANInventory(store: LANInventoryStore(fileURL: url), defaults: .isolated())
+        #expect(vm.networkCIDR == "192.168.1.0/24")
+        #expect(PacketDevicesSource.make(scan: vm, inventory: inventory).device(of: packet("192.168.1.30", after: 1))?.id == camera.id)
+        now = try own("10.0.0.0")
+        #expect(PacketDevicesSource.make(scan: vm, inventory: inventory).device(of: packet("192.168.1.30", after: 1)) == nil)
     }
 
     @Test func ownSharedAndForeignAddressesAreNotNamed() {
-        #expect(PacketDevices(devices: [camera], scannedAt: scan, ownKeys: ["192.168.1.30"]).device(of: packet("192.168.1.30")) == nil)
+        #expect(PacketDevices(devices: [camera], scannedAt: scan, ownKeys: ["192.168.1.30"], sameNetworkBefore: true).device(of: packet("192.168.1.30")) == nil)
         let twin = DiscoveredDevice(hostname: "twin.local", ipAddress: "192.168.1.30")
-        #expect(PacketDevices(devices: [camera, twin], scannedAt: scan).device(of: packet("192.168.1.30")) == nil)
+        #expect(PacketDevices(devices: [camera, twin], scannedAt: scan, sameNetworkBefore: true).device(of: packet("192.168.1.30")) == nil)
         var away = camera
         away.isOnLocalSubnet = false
-        #expect(PacketDevices(devices: [away], scannedAt: scan).device(of: packet("192.168.1.30")) == nil)
+        #expect(PacketDevices(devices: [away], scannedAt: scan, sameNetworkBefore: true).device(of: packet("192.168.1.30")) == nil)
     }
 
     @Test func theCaptureKnowsWhichAddressesItHas() {

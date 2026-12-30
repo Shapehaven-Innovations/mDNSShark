@@ -46,7 +46,7 @@ struct PacketDetailView: View {
                             row("Frame", packet.frameLabel)
                         }
                         row("Timestamp",   packet.formattedTimestamp)
-                        if let device { row("Device", device.shownName) }
+                        if let device { row("Device", device.name) }
                         if let name = names.name(of: packet) { row("Remote name", name) }
                         row("Source",      packet.sourceIP + (packet.sourcePort.map { ":\($0)" } ?? ""))
                         row("Destination", packet.destinationIP + (packet.destinationPort.map { ":\($0)" } ?? ""))
@@ -93,7 +93,7 @@ struct PacketDetailView: View {
                 }
                 if let device {
                     Button { openDevice(device.id) } label: {
-                        Label("Open device", systemImage: device.shownIcon).frame(maxWidth: .infinity).tapTarget()
+                        Label("Open device", systemImage: device.icon).frame(maxWidth: .infinity).tapTarget()
                     }
                     .buttonStyle(.bordered)
                 }
