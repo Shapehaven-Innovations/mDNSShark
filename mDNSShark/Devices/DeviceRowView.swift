@@ -115,7 +115,7 @@ struct DeviceRowLayout<Second: View, Third: View>: View {
                 .frame(width: stacked ? nil : 36).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
-                    Text(verbatim: title).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                    Text(verbatim: title).font(.body.weight(.semibold)).foregroundStyle(Color.primary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if !stacked { pill }
                 }
