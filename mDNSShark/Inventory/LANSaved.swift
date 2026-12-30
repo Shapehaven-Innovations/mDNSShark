@@ -25,6 +25,7 @@ extension LANRecord {
 /// What a live row shows from its saved record: the user's own fields, never the scan's.
 struct LANSaved: Equatable {
     var recordID: UUID
+    var firstSeen: Date
     var name: String?
     var icon: String?
     var notes: String
@@ -42,6 +43,7 @@ struct LANSaved: Equatable {
 
     init(record: LANRecord) {
         recordID = record.id
+        firstSeen = record.firstSeen
         let trimmed = record.userName?.trimmingCharacters(in: .whitespacesAndNewlines)
         name = (trimmed?.isEmpty ?? true) ? nil : trimmed
         icon = record.icon

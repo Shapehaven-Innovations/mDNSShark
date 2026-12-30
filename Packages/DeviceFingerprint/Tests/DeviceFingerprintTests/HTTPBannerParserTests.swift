@@ -2,6 +2,20 @@ import XCTest
 @testable import DeviceFingerprint
 
 final class HTTPBannerParserTests: XCTestCase {
+    func test_loginSign_needsAnAnswerAndASign() {
+        func sign(_ status: String, _ headers: String = "", _ body: String) -> String? {
+            HTTPBannerParser.parse(Data("HTTP/1.1 \(status)\r\n\(headers)\r\n\r\n\(body)".utf8))?.loginSign
+        }
+        XCTAssertEqual(sign("200 OK", "Server: nginx", "<title>Admin Panel</title>"), "Title: Admin Panel")
+        XCTAssertEqual(sign("200 OK", "Server: a", "<title>Please log in</title>"), "Title: Please log in")
+        XCTAssertEqual(sign("200 OK", "Server: a", "<input TYPE = 'password'>"), "Password field")
+        XCTAssertEqual(sign("401 Unauthorized", "WWW-Authenticate: Basic realm=\"R7000\"", ""), "Login prompt: R7000")
+        XCTAssertNil(sign("200 OK", "Server: a", "<title>Weather station</title>"))
+        XCTAssertNil(sign("200 OK", "Server: a", "<title>Blog in brief</title>"))
+        XCTAssertNil(sign("301 Moved", "Location: https://192.168.1.1/", "<title>Login</title>"))
+        XCTAssertNil(sign("404 Not Found", "Server: a", "<title>Router</title>"))
+    }
+
     func test_wellFormedResponse_allThreeFieldsPresent() {
         let raw = """
         HTTP/1.1 401 Unauthorized\r

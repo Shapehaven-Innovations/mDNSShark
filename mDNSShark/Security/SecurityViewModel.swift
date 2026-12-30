@@ -1,5 +1,6 @@
 // mDNSShark/Security/SecurityViewModel.swift
 import Foundation
+import DeviceFingerprint
 import Combine
 import os
 
@@ -42,6 +43,7 @@ final class SecurityViewModel: ObservableObject {
     private let currentOSAdvisory: OSAdvisoryRule.Advisory?
     private let defaults: UserDefaults
     private var accepted: AcceptedFindings
+    private var firstSeen: AcceptedFindings
     private var refreshTask: Task<Void, Never>?
     /// Row id to the certificates that changed since the scan before.
     var certificateChanges: [UUID: [CertificateChange]] = [:] {
@@ -64,14 +66,19 @@ final class SecurityViewModel: ObservableObject {
         3389: (.warning,      "RDP Exposed",               "Exposed Remote Desktop service. RDP is a common brute-force target.",                        "Disable RDP or restrict to VPN only."),
         445:  (.warning,      "SMB Exposed",               "Exposed SMB file sharing service on the local network.",                                     "Keep SMB patched. Disable if unused."),
         139:  (.warning,      "NetBIOS Exposed",           "NetBIOS session service exposed.",                                                           "Disable NetBIOS over TCP/IP if unused."),
-        22:   (.warning,      "SSH Exposed",               "SSH provides remote shell access. Ensure password auth is disabled.",                        "Use key-based SSH auth. Disable root login."),
+        22: (.warning, "SSH Exposed", "SSH gives remote shell access to this device.", "Use key-based SSH auth. Disable root login."),
         554: (.warning, "RTSP Stream Exposed", "Anyone on this network may be able to watch this camera or stream.", "Set a strong camera password. Turn off RTSP if you do not use it."),
         1900: (.informational,"UPnP Exposed",              "UPnP can be abused to open router ports without authorization.",                             "Disable UPnP on your router if unused."),
         80:   (.informational,"HTTP Service",              "Unencrypted HTTP service. Traffic is readable on the local network.",                        "Prefer HTTPS."),
         8080: (.informational,"HTTP Alternate Port",       "HTTP service on port 8080.",                                                                 "Confirm this is an intended service."),
-        443:  (.informational,"HTTPS Admin Interface",     "An encrypted web admin interface is exposed on the local network.",                          "Confirm this is an intended service and uses a strong password."),
+        443: (.informational, "HTTPS Admin Interface", "An encrypted admin or login page answers on port 443.", "Confirm this is an intended service and uses a strong password."),
         8443: (.informational,"HTTPS Alternate Port",      "HTTPS service on port 8443.",                                                                 "Confirm this is an intended service.")
     ]
+
+    static let httpAdminTitle = "Admin Page over HTTP"
+    /// Shares its stored key with the admin interface, so a changed page does not undo an acceptance.
+    static let httpsServiceTitle = "HTTPS Service"
+    static let legacySSHTitle = "Legacy SSH Algorithms"
 
     // All informational: an advertisement says a service may be running, not that its port is open.
     private let bonjourRules: [String: (Severity, String, String, String)] = [
@@ -99,6 +106,7 @@ final class SecurityViewModel: ObservableObject {
          defaults: UserDefaults = .standard) {
         self.defaults = defaults
         accepted = AcceptedFindings(defaults: defaults)
+        firstSeen = AcceptedFindings(defaults: defaults, storageKey: AcceptedFindings.firstSeenKey)
         self.threatDatabase = threatDatabase
         self.isTunnelActive = isTunnelActive
         // The version and model cannot change while the app runs, so the rule is evaluated once.
@@ -121,12 +129,26 @@ final class SecurityViewModel: ObservableObject {
         if let currentOSAdvisory { all.append(currentOSAdvisory.finding) }
         if osAdvisory != currentOSAdvisory { osAdvisory = currentOSAdvisory }
         for index in all.indices { all[index].acceptedAt = accepted.date(all[index].acceptKey) }
+        markFirstSeen(&all, devices: devices)
         var seen = Set<String>()
         let deduped = all.filter { f in seen.insert(findingKey(f)).inserted }
         // Reuse existing IDs so unchanged rows keep their identity, and skip publishing an identical result.
         let existingIDs = Dictionary(findings.map { (findingKey($0), $0.id) }, uniquingKeysWith: { first, _ in first })
         let updated = deduped.map { f in existingIDs[findingKey(f)].map { f.withID($0) } ?? f }
         if updated != findings { findings = updated }
+    }
+
+    /// Dates every keyed finding. One is new only when both its device and the record of findings are older than the latest scan.
+    private func markFirstSeen(_ all: inout [SecurityFinding], devices: [DiscoveredDevice]) {
+        guard let scannedAt else { return }
+        firstSeen.addMissing(all.compactMap(\.acceptKey), date: max(Date(), scannedAt), in: defaults)
+        let known = Set(devices.filter { $0.saved.map { $0.firstSeen < scannedAt } ?? false }.map(\.id))
+        let hasHistory = firstSeen.dates.values.min().map { $0 < scannedAt } ?? false
+        for index in all.indices {
+            guard let date = firstSeen.date(all[index].acceptKey) else { continue }
+            all[index].firstSeen = date
+            all[index].isNew = hasHistory && date >= scannedAt && known.contains(all[index].deviceID)
+        }
     }
 
     /// The name findings show: the saved name when there is one, else the raw one. Finding identity never reads it.
@@ -149,19 +171,21 @@ final class SecurityViewModel: ObservableObject {
 
     func followAccepted(_ absorbed: [UUID: UUID]) {
         accepted.follow(absorbed, in: defaults)
+        firstSeen.follow(absorbed, in: defaults)
         assess(devices: lastAssessedDevices)
     }
 
     /// With the saved devices gone, nothing is left that an acceptance could belong to.
     func removeAllAccepted() {
         accepted.removeAll(in: defaults)
+        firstSeen.removeAll(in: defaults)
         assess(devices: lastAssessedDevices)
     }
 
     /// The same finding after another assessment, nil once the device no longer shows it.
     func current(_ finding: SecurityFinding) -> SecurityFinding? { findings.first { findingKey($0) == findingKey(finding) } }
 
-    private func findingKey(_ f: SecurityFinding) -> String { "\(f.deviceID)-\(f.title)" }
+    private func findingKey(_ f: SecurityFinding) -> String { "\(f.deviceID)-\(f.port ?? 0)-\(f.title)" }
 
     /// Loads the current threat-data status (bundled snapshot date, last
     /// successful refresh if any) without fetching anything. Called once
@@ -374,21 +398,43 @@ final class SecurityViewModel: ObservableObject {
 
     private func portFindings(device: DiscoveredDevice) -> [SecurityFinding] {
         let name = Self.findingName(device)
-        let icon = device.shownIcon
-        return device.openPorts.compactMap { port -> SecurityFinding? in
-            guard let (sev, title, rule, ruleRec) = portRules[port] else { return nil }
+        let icon = device.shownIcon, rawName = Self.rawName(device)
+        return device.openPorts.flatMap { port -> [SecurityFinding] in
+            guard let base = portRules[port] else { return [] }
+            var (sev, title, rule, ruleRec) = base
+            func fact(_ label: String) -> String? { device.facts.first { $0.port == port && $0.label == label }?.value }
+            let isLogin = fact(DeviceFact.loginPage) != nil
+            if [80, 8080].contains(port), isLogin {
+                sev = .warning
+                title = Self.httpAdminTitle
+                rule = "An admin or login page answers on port \(port) without encryption. Whoever can capture this traffic can read a password sent to it."
+                ruleRec = "Open the page over HTTPS if the device offers it. Turn on its HTTPS redirect."
+            } else if port == 443, !isLogin {
+                title = Self.httpsServiceTitle
+                rule = "An encrypted web service answers on port 443."
+                ruleRec = "Confirm this is an intended service."
+            }
             // A web port that only answers with a redirect to https:// keeps its title (so the finding keeps its identity) but is described as that.
             var desc = rule, rec = ruleRec
             if [80, 8080].contains(port), let location = device.httpRedirectByPort[port], location.lowercased().hasPrefix("https://") {
                 desc = "Port \(port) answers with a redirect to \(location). Only the first request travels unencrypted."
                 rec = "Confirm the HTTPS interface uses a strong password."
             }
-            return SecurityFinding(
-                deviceID: device.id, deviceName: name, deviceIcon: icon, rawName: Self.rawName(device),
-                severity: sev, title: title, description: desc,
-                recommendation: rec, source: .portRule, port: port,
-                acceptKey: device.saved.map { AcceptedFindings.key(record: $0.recordID, port: port, title: title) }
-            )
+            func finding(_ severity: Severity, _ title: String, _ description: String, _ recommendation: String) -> SecurityFinding {
+                SecurityFinding(
+                    deviceID: device.id, deviceName: name, deviceIcon: icon, rawName: rawName,
+                    severity: severity, title: title, description: description,
+                    recommendation: recommendation, source: .portRule, port: port,
+                    acceptKey: device.saved.map { AcceptedFindings.key(record: $0.recordID, port: port, title: title == Self.httpsServiceTitle ? base.1 : title) }
+                )
+            }
+            var found = [finding(sev, title, desc, rec)]
+            if port == 22, let legacy = fact(DeviceFact.legacySSH) {
+                found.append(finding(.informational, Self.legacySSHTitle,
+                                     "This SSH server still offers algorithms that are weak by current standards: \(legacy). A current client picks a stronger one when both sides have it.",
+                                     "Update the firmware. Remove these algorithms in the SSH server settings if they can be changed."))
+            }
+            return found
         }
     }
 

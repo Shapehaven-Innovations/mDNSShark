@@ -1,0 +1,64 @@
+import Foundation
+
+/// The algorithm lists an SSH server sends in the clear right after its version line (RFC 4253, SSH_MSG_KEXINIT). Reading them needs no login.
+public struct SSHKexInit: Equatable, Sendable {
+    /// What this app sends so a server that waits for the client's version line answers.
+    public static let clientVersionLine = Data("SSH-2.0-mDNSShark\r\n".utf8)
+    /// RFC 4253 lets a server send this much in one packet; nothing longer is read.
+    public static let maxBytes = 35_000
+
+    public let versionLine: String
+    public let keyExchange: [String]
+    public let hostKeys: [String]
+    /// Both directions, each name once.
+    public let ciphers: [String]
+    public let macs: [String]
+
+    /// The server's version line, which other text lines may precede.
+    public static func versionLine(in data: Data) -> String? { splitVersion(Array(data.prefix(maxBytes)))?.line }
+
+    /// Nil until the whole packet is there, and for anything that is not a well-formed KEXINIT.
+    public static func parse(_ data: Data) -> SSHKexInit? {
+        let bytes = Array(data.prefix(maxBytes))
+        guard let (line, start) = splitVersion(bytes), bytes.count >= start + 6 else { return nil }
+        let length = number(bytes, at: start), padding = Int(bytes[start + 4])
+        // Type byte, 16 byte cookie, ten lists, one flag and a reserved number.
+        guard length <= maxBytes, bytes.count >= start + 4 + length, length > padding + 1, bytes[start + 5] == 20 else { return nil }
+        let end = start + 4 + length - padding
+        var at = start + 6 + 16
+        var lists: [[String]] = []
+        while lists.count < 8 {
+            guard at + 4 <= end else { return nil }
+            let size = number(bytes, at: at)
+            guard size <= end - at - 4 else { return nil }
+            guard let text = String(bytes: bytes[(at + 4)..<(at + 4 + size)], encoding: .utf8) else { return nil }
+            lists.append(text.isEmpty ? [] : text.components(separatedBy: ","))
+            at += 4 + size
+        }
+        return SSHKexInit(versionLine: line, keyExchange: lists[0], hostKeys: lists[1],
+                          ciphers: union(lists[2], lists[3]), macs: union(lists[4], lists[5]))
+    }
+
+    /// Names that rely on SHA-1, MD5, CBC, RC4, 3DES or DSA, or on nothing at all, in the server's order.
+    public static func legacy(in names: [String]) -> [String] {
+        names.filter { name in
+            let name = name.lowercased()
+            return ["sha1", "md5", "-cbc", "arcfour", "3des", "ripemd"].contains { name.contains($0) }
+                || ["none", "ssh-rsa", "ssh-dss", "ssh-rsa-cert-v01@openssh.com", "ssh-dss-cert-v01@openssh.com"].contains(name)
+        }
+    }
+
+    private static func union(_ a: [String], _ b: [String]) -> [String] { a + b.filter { !a.contains($0) } }
+
+    private static func number(_ b: [UInt8], at i: Int) -> Int { Int(b[i]) << 24 | Int(b[i + 1]) << 16 | Int(b[i + 2]) << 8 | Int(b[i + 3]) }
+
+    private static func splitVersion(_ bytes: [UInt8]) -> (line: String, next: Int)? {
+        var start = 0
+        while let end = bytes[start...].firstIndex(of: 0x0A) {
+            let line = String(bytes: bytes[start..<end], encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let line, line.hasPrefix("SSH-") { return (line, end + 1) }
+            start = end + 1
+        }
+        return nil
+    }
+}

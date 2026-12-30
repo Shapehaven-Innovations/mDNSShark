@@ -1,7 +1,7 @@
 // mDNSShark/Security/FindingDetailView.swift
 import SwiftUI
 
-/// One finding on its own page: what it means, what to do, what was seen, and Check again, Accept and Open device.
+/// One finding on its own page: what it means, its remediation, evidence and what was not verified, and Check again, Accept and Open device.
 struct FindingDetailView: View {
     @EnvironmentObject private var securityVM: SecurityViewModel
     @EnvironmentObject private var scanVM: NetworkScanViewModel
@@ -31,7 +31,7 @@ struct FindingDetailView: View {
                 if live == nil { Text("Not found any more. This is what the earlier check saw.") }
             }
             actions
-            Section("What to do") {
+            Section("Remediation") {
                 ForEach(Array(finding.steps.enumerated()), id: \.offset) { index, step in
                     AdaptiveRow(spacing: 12) {
                         Text(verbatim: "\(index + 1)").foregroundStyle(.secondary).monospacedDigit()
@@ -41,6 +41,11 @@ struct FindingDetailView: View {
                 }
             }
             if finding.source != .vendorAdvisory { evidence }
+            if !finding.notVerified.isEmpty {
+                Section("Not verified") {
+                    ForEach(finding.notVerified, id: \.self) { Text(verbatim: $0).fixedSize(horizontal: false, vertical: true) }
+                }
+            }
             ForEach(finding.cveTiers) { CVETierSection(tier: $0) }
             if let url = finding.referenceURL {
                 Section { Link("Open \(url.host() ?? "reference")", destination: url) }
@@ -95,7 +100,7 @@ struct FindingDetailView: View {
 
     @ViewBuilder private var evidence: some View {
         let port = finding.port
-        Section("What was seen") {
+        Section("Evidence") {
             if let device { SeenRow(label: "Address", value: device.ipAddress) }
             if let port { SeenRow(label: live == nil ? "Port open earlier" : "Open port", value: "\(port)/tcp") }
             if let device, let port {
@@ -104,6 +109,7 @@ struct FindingDetailView: View {
                 if facts.isEmpty, live != nil { SeenRow(label: "Answer", value: "Accepted a connection") }
             }
             SeenRow(label: "Found by", value: finding.source == .portRule ? "Port scan" : "Bonjour announcement")
+            if let first = finding.firstSeen { SeenRow(label: "On record since", value: first.formatted(date: .abbreviated, time: .shortened)) }
             if let checked = scanVM.recheckedAt[snapshot.deviceID] ?? securityVM.scannedAt {
                 SeenRow(label: "Checked", value: checked.formatted(date: .abbreviated, time: .shortened))
             }

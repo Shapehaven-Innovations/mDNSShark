@@ -1,6 +1,7 @@
 // mDNSSharkTests/SecurityViewModelTests.swift
 import Testing
 import Foundation
+import DeviceFingerprint
 import Combine
 @testable import mDNSShark
 
@@ -202,6 +203,70 @@ struct SecurityViewModelTests {
         plain.httpRedirectByPort = [80: "/login"]
         vm.assess(devices: [plain])
         #expect(vm.findings.first { $0.title == "HTTP Service" }?.description.hasPrefix("Unencrypted HTTP service") == true)
+    }
+
+    @Test("a login page over HTTP is a warning, over HTTPS an admin interface, and a page with no login is neither")
+    func webPortTitles() {
+        let vm = makeViewModel()
+        func titles(_ port: Int, login: Bool) -> [String] {
+            var device = DiscoveredDevice(hostname: "router", ipAddress: "192.168.1.1", openPorts: [port])
+            device.facts = login ? [DeviceFact(label: DeviceFact.loginPage, value: "Title: Admin Panel", source: .portBanner, port: port)].compactMap { $0 } : []
+            vm.assess(devices: [device])
+            return vm.findings.filter { $0.source == .portRule }.map { "\($0.severity.label) \($0.title)" }
+        }
+        #expect(titles(80, login: true) == ["Warning Admin Page over HTTP"] && titles(8080, login: true) == ["Warning Admin Page over HTTP"])
+        #expect(titles(80, login: false).first?.hasSuffix("HTTP Service") == true && vm.vulnerableFindings.isEmpty)
+        #expect(titles(443, login: true).first?.hasSuffix("HTTPS Admin Interface") == true)
+        #expect(titles(443, login: false).first?.hasSuffix("HTTPS Service") == true)
+
+        var both = DiscoveredDevice(hostname: "router", ipAddress: "192.168.1.1", openPorts: [80, 8080, 443])
+        both.saved = LANSaved(record: LANRecord(firstSeen: Date(), lastSeen: Date()))
+        vm.assess(devices: [both])
+        let key = vm.findings.first { $0.port == 443 }?.acceptKey
+        both.facts = [80, 8080, 443].compactMap { DeviceFact(label: DeviceFact.loginPage, value: "Password field", source: .portBanner, port: $0) }
+        vm.assess(devices: [both])
+        #expect(vm.vulnerableFindings.compactMap(\.port).sorted() == [80, 8080], "one per port")
+        #expect(key != nil && vm.findings.first { $0.port == 443 }?.acceptKey == key)
+    }
+
+    @Test("legacy SSH algorithms are their own informational finding and name what was offered")
+    func legacySSH() {
+        let vm = makeViewModel()
+        var device = DiscoveredDevice(hostname: "router", ipAddress: "192.168.1.1", openPorts: [22])
+        vm.assess(devices: [device])
+        #expect(vm.findings.filter { $0.source == .portRule }.map(\.title) == ["SSH Exposed"])
+        device.facts = [DeviceFact(label: DeviceFact.legacySSH, value: "ssh-rsa", source: .portBanner, port: 22)].compactMap { $0 }
+        vm.assess(devices: [device])
+        let legacy = vm.findings.first { $0.title == "Legacy SSH Algorithms" }
+        #expect(legacy?.severity == .informational && legacy?.description.contains(": ssh-rsa.") == true)
+        #expect(vm.vulnerableFindings.map(\.title) == ["SSH Exposed"])
+        #expect(vm.exportText.contains("Not verified: Which login methods it accepts"))
+    }
+
+    @Test("a finding is new only on a device known before, in a scan after the first one")
+    func firstSeenAndNew() throws {
+        let suite = "SecurityViewModelTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite)); defer { defaults.removePersistentDomain(forName: suite) }
+        let database = ThreatDatabase(bundledKEVData: Fixture.bundledKEVJSON, nistMapData: Fixture.nistMapJSON, cacheStore: MockThreatCacheStore(), fetchFeed: { throw StubError() })
+        let vm = SecurityViewModel(threatDatabase: database, isTunnelActive: { false }, osVersion: OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 1), isPad: false, machine: "iPhone12,1", defaults: defaults)
+        let start = Date()
+        var server = DiscoveredDevice(hostname: "server", ipAddress: "192.168.1.70", openPorts: [22])
+        server.saved = LANSaved(record: LANRecord(firstSeen: start.addingTimeInterval(-100), lastSeen: start))
+        vm.assess(devices: [server])
+        #expect(vm.findings.allSatisfy { $0.firstSeen == nil && !$0.isNew }, "rows restored at launch are no scan")
+        vm.assess(devices: [server], scannedAt: start)
+        #expect(vm.findings.first { $0.port == 22 }?.firstSeen != nil && vm.findings.allSatisfy { !$0.isNew })
+
+        let second = Date().addingTimeInterval(60)
+        server.openPorts = [22, 23]
+        var guest = DiscoveredDevice(hostname: "guest", ipAddress: "192.168.1.71", openPorts: [23])
+        guest.saved = LANSaved(record: LANRecord(firstSeen: second, lastSeen: second))
+        vm.assess(devices: [server, guest], scannedAt: second)
+        #expect(vm.findings.filter(\.isNew).map { "\($0.deviceName) \($0.port ?? 0)" } == ["server · 192.168.1.70 23"])
+        vm.assess(devices: [server, guest], scannedAt: second.addingTimeInterval(60))
+        #expect(vm.findings.allSatisfy { !$0.isNew })
+        vm.removeAllAccepted()
+        #expect(defaults.dictionary(forKey: AcceptedFindings.firstSeenKey)?.isEmpty != false || vm.findings.allSatisfy { !$0.isNew })
     }
 
     // Issue #4: only cleartext-credential open ports are critical.

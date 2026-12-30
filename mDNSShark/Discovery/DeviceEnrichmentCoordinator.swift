@@ -284,6 +284,7 @@ final class DeviceEnrichmentCoordinator {
                 fact("Server", http.server)
                 fact("Title", http.title)
                 fact("Realm", http.authRealm)
+                fact(DeviceFact.loginPage, http.loginSign)
             }
             if let rtsp = p.rtsp {
                 fact("Status", rtsp.statusLine)
@@ -292,6 +293,13 @@ final class DeviceEnrichmentCoordinator {
                 for (index, auth) in rtsp.wwwAuthenticate.enumerated() { fact(index == 0 ? "Auth" : "Auth \(index + 1)", auth) }
             } else {
                 fact("Banner", p.rawBanner)
+            }
+            if let ssh = p.ssh {
+                fact("Key exchange", ssh.keyExchange.joined(separator: ", "))
+                fact("Host keys", ssh.hostKeys.joined(separator: ", "))
+                fact("Ciphers", ssh.ciphers.joined(separator: ", "))
+                fact("MACs", ssh.macs.joined(separator: ", "))
+                fact(DeviceFact.legacySSH, SSHKexInit.legacy(in: ssh.keyExchange + ssh.hostKeys + ssh.ciphers + ssh.macs).joined(separator: ", "))
             }
         }
         return (facts.compactMap { $0 }, certificates)

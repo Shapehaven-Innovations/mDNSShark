@@ -159,6 +159,33 @@ struct PortScannerCameraTests {
         #expect(await scan(PortScanner(rtspPort: rtspPort), [rtspPort]).first?.rtsp?.publicMethods == "OPTIONS, DESCRIBE")
     }
 
+    /// A KEXINIT message with these lists, as a server sends it.
+    private func kexInit(_ lists: [String]) -> Data {
+        func number(_ n: Int) -> [UInt8] { [0, 0, UInt8(n >> 8), UInt8(n & 255)] }
+        let body: [UInt8] = [20] + [UInt8](repeating: 1, count: 16) + lists.flatMap { number($0.utf8.count) + Array($0.utf8) } + [0, 0, 0, 0, 0]
+        return Data(number(body.count + 5) + [4] + body + [0, 0, 0, 0])
+    }
+
+    @Test("an SSH server that waits for the client's version line gets one line, and its algorithm lists are kept")
+    func sshAlgorithms() async throws {
+        let lists = ["curve25519-sha256", "ssh-ed25519,ssh-rsa", "aes128-ctr", "aes128-ctr", "hmac-sha2-256", "hmac-sha2-256", "none", "none", "", ""]
+        let waits = try #require(LoopbackListener(greeting: Data("SSH-2.0-OpenSSH_9.6\r\n".utf8), reply: kexInit(lists)))
+        let port = try #require(await waits.start())
+        defer { waits.stop() }
+        let found = await scan(PortScanner(sshPort: port), [port], timeout: 10)
+        #expect(found.first?.rawBanner == "SSH-2.0-OpenSSH_9.6" && found.first?.ssh?.hostKeys == ["ssh-ed25519", "ssh-rsa"])
+        #expect(waits.bytes == SSHKexInit.clientVersionLine)
+        let facts = await DeviceEnrichmentCoordinator.facts(ports: found).facts
+        #expect(facts.map(\.label) == ["Banner", "Key exchange", "Host keys", "Ciphers", "MACs", "Legacy algorithms"])
+        #expect(facts.last?.value == "ssh-rsa")
+
+        let silent = try #require(LoopbackListener(greeting: Data("SSH-2.0-dropbear\r\n".utf8)))
+        let silentPort = try #require(await silent.start())
+        defer { silent.stop() }
+        let partial = await scan(PortScanner(sshPort: silentPort), [silentPort])
+        #expect(partial.first?.rawBanner == "SSH-2.0-dropbear" && partial.first?.ssh == nil)
+    }
+
     @Test("binary data after a greeting line leaves the line")
     func displayBannerKeepsTheGreeting() {
         #expect(PortScanner.displayBanner(Data("SSH-2.0-x\r\n".utf8) + Data([0x00, 0xFF, 0xFE])) == "SSH-2.0-x")
