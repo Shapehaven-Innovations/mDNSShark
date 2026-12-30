@@ -17,7 +17,7 @@ struct UIFixTests {
         #expect(device("192.0.2.77", manufacturer: "Verifone, Inc.").listName == "192.0.2.77")
         let row = DeviceRowModel(device: device("192.0.2.77", manufacturer: "Espressif Inc."), findings: [], isOwnPhone: false)
         #expect(row.title == "Espressif device")
-        #expect(row.detail == "192.0.2.77")
+        #expect(row.address == "192.0.2.77" && row.maker.isEmpty)
         #expect(DevicePickerSheet.search([device("192.0.2.77", manufacturer: "Espressif Inc.")], query: "espressif").count == 1)
     }
 
