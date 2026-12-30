@@ -75,7 +75,7 @@ struct FCCEntryView: View {
                 .padding(14)
                 .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
                 .onSubmit(save)
-            if let errorMessage { Text(errorMessage).font(.caption).foregroundStyle(AppColors.criticalText) }
+            if let errorMessage { Text(errorMessage).font(.body).foregroundStyle(AppColors.criticalText) }
         }
     }
 
@@ -98,7 +98,7 @@ struct FCCEntryView: View {
             }
         }
         VStack(alignment: .leading, spacing: 8) {
-            Text("Where to find it").font(.headline)
+            Text("Where to find it").font(.body.weight(.semibold))
             bullet("Sticker on the underside or back")
             bullet("Manual, box, or inside the battery door")
             bullet("Devices with screens: Settings, then About or Regulatory")
@@ -125,7 +125,7 @@ struct FCCEntryView: View {
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).font(.caption).foregroundStyle(.secondary)
+        Text(text).font(.body).foregroundStyle(.secondary)
     }
 
     private func bullet(_ text: String) -> some View {

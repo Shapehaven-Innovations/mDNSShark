@@ -130,7 +130,7 @@ struct LANRecordEditor: View {
                 Image(systemName: chosenType.symbol).foregroundStyle(.secondary)
                 Text(chosenType.label).foregroundStyle(.primary)
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.caption.weight(.semibold))
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
             // The whole row opens the menu, not only the value.
@@ -293,7 +293,7 @@ struct LANRecordEditSheet: View {
                 if case .disabled(let reason) = availability {
                     Section {
                         Label { Text(reason) } icon: { Image(systemName: "lock") }
-                            .font(.subheadline)
+                            .font(.body)
                             .foregroundStyle(.secondary)
                     } header: {
                         Text(verbatim: subtitle).textCase(nil)

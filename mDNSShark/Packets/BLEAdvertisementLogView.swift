@@ -21,7 +21,7 @@ struct BLEAdvertisementLogView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 Text(BLEAdvertisementLogExport.label)
-                    .font(.caption)
+                    .font(.body)
                     .foregroundColor(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16).padding(.vertical, 8)
@@ -87,22 +87,22 @@ struct BLEAdvertisementLogView: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
                 Text(Self.timeFormatter.string(from: record.at))
-                    .font(.caption.monospacedDigit())
+                    .font(.body.monospacedDigit())
                     .foregroundColor(.secondary)
                 Spacer()
                 Text("\(record.rssi) dBm")
-                    .font(.caption.monospacedDigit())
+                    .font(.body.monospacedDigit())
                     .foregroundColor(.secondary)
             }
             Text(record.name ?? "Unnamed")
-                .font(.subheadline.weight(.medium))
+                .font(.body.weight(.medium))
                 .lineLimit(1)
             if let company = record.companyName {
-                Text("Advertised company: \(company)").font(.caption).foregroundColor(.secondary).lineLimit(1)
+                Text("Advertised company: \(company)").font(.body).foregroundColor(.secondary).lineLimit(1)
             }
             if !record.serviceUUIDs.isEmpty {
                 Text(record.serviceUUIDs.joined(separator: ", "))
-                    .font(.caption2.monospaced())
+                    .font(.body.monospaced())
                     .foregroundColor(.secondary)
                     .lineLimit(2)
             }

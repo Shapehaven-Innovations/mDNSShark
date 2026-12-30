@@ -70,14 +70,14 @@ struct ChangesView: View {
                     ForEach(entry.events) { LANChangeLink(event: $0, showsHashes: true) }
                 } header: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(entry.startedAt.formatted(date: .abbreviated, time: .shortened)).font(.subheadline.weight(.semibold))
-                        Text(verbatim: ChangeHistoryText.network(entry)).font(.footnote)
+                        Text(entry.startedAt.formatted(date: .abbreviated, time: .shortened)).font(.body.weight(.semibold))
+                        Text(verbatim: ChangeHistoryText.network(entry)).font(.body)
                         if entry.network.knownGatewayMAC != nil, let mac = entry.network.gatewayMAC {
                             AdaptiveRow(spacing: 4) {
                                 Text("Router")
                                 Text(verbatim: mac).wholeValue()
                             }
-                            .font(.footnote)
+                            .font(.body)
                         }
                     }
                     // Section headers are capitalised by default, which would change the network's own values.
@@ -103,7 +103,7 @@ struct ChangesView: View {
                     Image(systemName: "lock.fill").foregroundStyle(.secondary).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Earlier scans are part of Pro Tools").foregroundStyle(.primary)
-                        Text(count == 1 ? "1 earlier scan with changes" : "\(count) earlier scans with changes").font(.footnote).foregroundStyle(.secondary)
+                        Text(count == 1 ? "1 earlier scan with changes" : "\(count) earlier scans with changes").font(.body).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Text("See plans").foregroundStyle(AppColors.infoText)

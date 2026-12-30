@@ -70,9 +70,9 @@ struct DeviceRowView: View {
             Image(systemName: model.icon).font(.title2).foregroundStyle(model.status.color)
                 .frame(width: stacked ? nil : 36).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: model.title).font(.headline)
-                if let detail = model.detail { Text(verbatim: detail).font(.footnote).foregroundStyle(.secondary) }
-                Text(verbatim: model.mac).font(.footnote.monospaced()).foregroundStyle(.secondary)
+                Text(verbatim: model.title).font(.body.weight(.semibold))
+                if let detail = model.detail { Text(verbatim: detail).font(.body).foregroundStyle(.secondary) }
+                Text(verbatim: model.mac).font(.body.monospaced()).foregroundStyle(.secondary)
                     .wholeValue(model.macIsAddress && (stacked || !model.mac.contains(" ")))
                 if !model.marks.isEmpty {
                     FlowLayout(spacing: 6) {

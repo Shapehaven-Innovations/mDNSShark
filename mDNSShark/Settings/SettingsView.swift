@@ -181,10 +181,10 @@ struct SettingsView: View {
             AdaptiveRow(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(row.title)
-                    Text(row.subtitle).font(.footnote).foregroundStyle(.secondary)
+                    Text(row.subtitle).font(.body).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if let trailing = row.trailing { Text(trailing).font(.subheadline).foregroundStyle(.secondary) }
+                if let trailing = row.trailing { Text(trailing).font(.body).foregroundStyle(.secondary) }
             }
             Image(systemName: "chevron.right")
                 .font(.footnote.weight(.semibold))
@@ -219,7 +219,7 @@ struct SettingsView: View {
                     CertDetailCard(cert: cert)
                 } else {
                     Text("Install a CA certificate to enable")
-                        .font(.caption)
+                        .font(.body)
                         .foregroundColor(.secondary)
                 }
 
@@ -287,7 +287,7 @@ struct SettingsView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let billed = purchase.lowestBilledText {
                         Text("from \(billed)")
-                            .font(.footnote)
+                            .font(.body)
                             .foregroundColor(.secondary)
                     }
                 }
@@ -308,21 +308,21 @@ struct SettingsView: View {
     private var subscriptionStatusRows: some View {
         if purchase.ownsLifetime {
             Text("Lifetime access.")
-                .font(.caption)
+                .font(.body)
                 .foregroundColor(.secondary)
             if case .active = purchase.subscriptionState {
                 Button("Manage Subscription") { showManageSubscriptions = true }
-                    .font(.footnote)
+                    .font(.body)
             }
         } else {
             if let status = accessStatusText {
                 Text(status)
-                    .font(.caption)
+                    .font(.body)
                     .foregroundColor(purchase.subscriptionState == .billingRetry ? AppColors.warningText : .secondary)
             }
             if purchase.subscriptionState != .none {
                 Button("Manage Subscription") { showManageSubscriptions = true }
-                    .font(.footnote)
+                    .font(.body)
             }
         }
     }
@@ -351,11 +351,11 @@ struct SettingsView: View {
         if !lastTLSError.isEmpty {
             DisclosureGroup("Last TLS drop reason") {
                 Text(lastTLSError)
-                    .font(.caption2.monospaced())
+                    .font(.body.monospaced())
                     .foregroundColor(.secondary)
                     .textSelection(.enabled)
             }
-            .font(.footnote)
+            .font(.body)
         }
     }
 
@@ -372,14 +372,14 @@ struct SettingsView: View {
                 }
             } label: {
                 HStack {
-                    Text("Restore Purchases")
+                    Text("Restore Purchases").foregroundStyle(Color.primary)
                     Spacer()
                     if isRestoring { ProgressView().controlSize(.small) }
                 }
             }
             .disabled(isRestoring)
-            Link("Terms of Use", destination: Self.termsURL)
-            Link("Privacy Policy", destination: Self.privacyURL)
+            Link(destination: Self.termsURL) { Text("Terms of Use").foregroundStyle(Color.primary) }
+            Link(destination: Self.privacyURL) { Text("Privacy Policy").foregroundStyle(Color.primary) }
         } footer: {
             Text("Restore re-checks your Apple Account for Pro Tools and TLS Inspection.")
         }
@@ -553,9 +553,9 @@ struct SettingsView: View {
                 .accessibilityLabel("Add domain")
                 .disabled(newBypassDomain.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-            if let bypassProblem { Text(bypassProblem).font(.footnote).foregroundStyle(AppColors.criticalText) }
+            if let bypassProblem { Text(bypassProblem).font(.body).foregroundStyle(AppColors.criticalText) }
             ForEach(bypassList, id: \.self) { domain in
-                Text(domain).font(.subheadline)
+                Text(domain).font(.body)
             }
             .onDelete { idxs in
                 bypassList.remove(atOffsets: idxs)
@@ -615,7 +615,7 @@ struct SettingsView: View {
 
     @ViewBuilder private func dnsProblem(_ text: String) -> some View {
         if !text.isEmpty, !SharedSettings.isUsableDNSServer(text) {
-            Text("Not a valid IPv4 address, so it is not used.").font(.footnote).foregroundStyle(AppColors.criticalText)
+            Text("Not a valid IPv4 address, so it is not used.").font(.body).foregroundStyle(AppColors.criticalText)
         }
     }
 
@@ -670,7 +670,7 @@ struct SettingsView: View {
             .padding(.vertical, 4)
             if !SharedSettings.mdnsListenerStatus.isEmpty {
                 Text("Last mDNS listener status: \(SharedSettings.mdnsListenerStatus)")
-                    .font(.caption)
+                    .font(.body)
                     .foregroundColor(.secondary)
                     .textSelection(.enabled)
             }
@@ -723,26 +723,31 @@ struct SettingsView: View {
     private var aboutSection: some View {
         Section("About") {
             Link(destination: URL(string: "https://github.com/Shapehaven-Innovations/mDNSShark#setting-up-tls-inspection")!) {
-                Label("Setup guide", systemImage: "arrow.up.right.square")
+                IconRowLabel("Setup guide", systemImage: "arrow.up.right.square")
             }
             Link(destination: Self.writeReviewURL) {
-                Label("Rate mDNSShark", systemImage: "star")
+                IconRowLabel("Rate mDNSShark", systemImage: "star")
             }
             Link(destination: ReviewPrompt.feedbackURL) {
-                Label("Send feedback", systemImage: "bubble.left.and.text.bubble.right")
+                IconRowLabel("Send feedback", systemImage: "bubble.left.and.text.bubble.right")
+            }
+            NavigationLink {
+                CryptoPaymentView()
+            } label: {
+                IconRowLabel("Pay with crypto", systemImage: "giftcard")
             }
             NavigationLink {
                 LegalAdvisoriesView(viewModel: securityVM)
             } label: {
-                Label("Legal and Advisories", systemImage: "info.circle")
+                IconRowLabel("Legal and Advisories", systemImage: "info.circle")
             }
             NavigationLink {
                 AcknowledgementsView()
             } label: {
-                Label("Acknowledgements", systemImage: "doc.text")
+                IconRowLabel("Acknowledgements", systemImage: "doc.text")
             }
             Link(destination: Self.supportURL) {
-                Label("Support", systemImage: "questionmark.circle")
+                IconRowLabel("Support", systemImage: "questionmark.circle")
             }
         }
     }
@@ -857,7 +862,7 @@ private struct TLSWarningSheet: View {
                 Text("Before you enable")
                     .font(.title2.weight(.bold))
                 Text("mDNSShark will act as a TLS proxy for all HTTPS traffic.")
-                    .font(.subheadline)
+                    .font(.body)
                     .foregroundColor(.secondary)
             }
 
@@ -869,7 +874,7 @@ private struct TLSWarningSheet: View {
                             .foregroundColor(AppColors.info)
                             .frame(width: 24)
                         Text(point.text)
-                            .font(.subheadline)
+                            .font(.body)
                     }
                 }
             }
@@ -879,7 +884,7 @@ private struct TLSWarningSheet: View {
             VStack(spacing: 8) {
                 Button(action: onEnable) {
                     Text("Enable TLS Inspection")
-                        .font(.headline)
+                        .font(.body.weight(.semibold))
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)

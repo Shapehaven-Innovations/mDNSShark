@@ -151,7 +151,7 @@ struct RequestEditorView: View {
                 } message: { Text("The headers and the body are replaced by those of the command.") }
             }
             if let problem = model.problem, problem.headerID == nil { ProblemText(text: problem.text) }
-            if let note = model.note { Label(note, systemImage: "info.circle").font(.footnote).foregroundStyle(.secondary) }
+            if let note = model.note { Label(note, systemImage: "info.circle").font(.body).foregroundStyle(.secondary) }
         } footer: {
             if model.isCaptureRunning { Text("A capture is running. It stops before the request is sent, so the request does not go through it.") }
         }
@@ -267,7 +267,7 @@ private struct ProblemText: View {
 
     var body: some View {
         Label { Text(verbatim: text) } icon: { Image(systemName: "exclamationmark.circle.fill") }
-            .font(.footnote).foregroundStyle(AppColors.criticalText)
+            .font(.body).foregroundStyle(AppColors.criticalText)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -295,8 +295,8 @@ private struct FieldRow: View {
         VStack(alignment: .leading, spacing: 6) {
             LiteralTextField(label: "\(kind) name", text: $name, prompt: "Name", color: .secondaryLabel).opacity(enabled ? 1 : 0.45)
             LiteralTextField(label: name.isEmpty ? "\(kind) value" : "Value of \(name)", text: $value, prompt: "Value").opacity(enabled ? 1 : 0.45)
-            if !enabled { Text("Off, not sent").font(.footnote).foregroundStyle(.secondary) }
-            if enabled, let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
+            if !enabled { Text("Off, not sent").font(.body).foregroundStyle(.secondary) }
+            if enabled, let note { Text(note).font(.body).foregroundStyle(.secondary) }
             if let problem { ProblemText(text: problem) }
         }
         .padding(.vertical, 2)

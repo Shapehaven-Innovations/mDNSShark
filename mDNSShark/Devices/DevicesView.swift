@@ -129,7 +129,7 @@ struct DevicesView: View {
                 ForEach(LANViewOrder.allCases) { Text($0.label).tag($0.rawValue) }
             }
         } label: {
-            Label((LANViewOrder(rawValue: lanOrderRaw) ?? .default).label, systemImage: "arrow.up.arrow.down").font(.footnote).tapTarget()
+            Label((LANViewOrder(rawValue: lanOrderRaw) ?? .default).label, systemImage: "arrow.up.arrow.down").font(.body).tapTarget()
         }
         .accessibilityLabel("Order: \((LANViewOrder(rawValue: lanOrderRaw) ?? .default).label)")
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -190,7 +190,7 @@ struct DevicesView: View {
                 AdaptiveRow(spacing: 8) {
                     Text(section.title).font(.body.weight(.semibold)).accessibilityAddTraits(.isHeader)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text("See all").font(.subheadline).foregroundStyle(AppColors.infoText)
+                    Text("See all").font(.body).foregroundStyle(AppColors.infoText)
                 }
                 .frame(minHeight: 44)
             }
@@ -339,14 +339,14 @@ struct DevicesView: View {
                 ProgressView().controlSize(.small)
                 Text(Self.scanningText(found: bluetoothVM.seenThisScanCount))
             }
-            .font(.subheadline).foregroundColor(.secondary)
+            .font(.body).foregroundColor(.secondary)
             .accessibilityElement(children: .combine)
         } else if let summary = bluetoothVM.lastScanSummary {
             let nearby = BluetoothViewModel.nearbyCount(peripherals: bluetoothVM.peripherals, now: now)
             // Zero is said by the empty state instead.
             if nearby > 0 {
                 Text(Self.idleText(nearby: nearby, scannedAt: summary.scannedAt))
-                    .font(.subheadline).foregroundColor(.secondary)
+                    .font(.body).foregroundColor(.secondary)
                     .accessibilityLabel(BluetoothStatus.accessibilityLabel(nearby: nearby, scannedAt: summary.scannedAt))
             }
         }

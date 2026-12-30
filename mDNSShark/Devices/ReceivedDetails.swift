@@ -58,7 +58,7 @@ struct ReceivedDetailsCard: View {
             TitledCard(title: "Details received") {
                 VStack(alignment: .leading, spacing: 10) {
                     if device.facts.isEmpty {
-                        Text("Nothing beyond the port list was received.").font(.subheadline).foregroundStyle(.secondary)
+                        Text("Nothing beyond the port list was received.").font(.body).foregroundStyle(.secondary)
                     }
                     ForEach(ReceivedDetails.ordered(device.facts), id: \.self) { fact in
                         DetailRow(label: ReceivedDetails.label(fact), value: fact.value, literal: true)
@@ -81,7 +81,7 @@ struct CertificateNames: View {
         DetailRow(label: "Names", value: Self.shown(names, expanded: expanded).joined(separator: ", "), literal: true)
         if names.count > Self.shownFirst {
             Button { expanded.toggle() } label: {
-                Text(expanded ? "Show fewer names" : "and \(names.count - Self.shownFirst) more").font(.subheadline)
+                Text(expanded ? "Show fewer names" : "and \(names.count - Self.shownFirst) more").font(.body)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -119,7 +119,7 @@ struct CertificateCards: View {
         }
         DetailRow(label: "SHA-256", value: certificate.sha256, literal: true)
         if let note = ReceivedDetails.verification(certificate, now: now) {
-            Text(note).font(.footnote).foregroundStyle(.secondary)
+            Text(note).font(.body).foregroundStyle(.secondary)
         }
     }
 }

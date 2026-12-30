@@ -37,32 +37,32 @@ struct ExchangeRowView: View {
 
     @ViewBuilder private var method: some View {
         if let method = model.method {
-            Text(verbatim: method).font(.footnote.weight(.bold)).foregroundStyle(AppColors.infoText).fixedSize()
+            Text(verbatim: method).font(.body.weight(.bold)).foregroundStyle(AppColors.infoText).fixedSize()
         }
     }
 
     private var address: some View {
         Text(verbatim: model.address.wrappingAsAddress(longerThan: dynamicTypeSize.isAccessibilitySize ? 8 : 24))
-            .font(.system(.subheadline, design: .monospaced).weight(.semibold))
+            .font(.system(.body, design: .monospaced).weight(.semibold))
             .lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
             .multilineTextAlignment(.leading)
     }
 
     private var status: some View {
-        Text(verbatim: model.status).font(.footnote.weight(.semibold)).foregroundStyle(model.tone.color)
+        Text(verbatim: model.status).font(.body.weight(.semibold)).foregroundStyle(model.tone.color)
     }
 
     @ViewBuilder private var size: some View {
-        if let size = model.size { Text(verbatim: size).font(.footnote.monospacedDigit()).foregroundStyle(.secondary) }
+        if let size = model.size { Text(verbatim: size).font(.body.monospacedDigit()).foregroundStyle(.secondary) }
     }
 
     private var time: some View {
-        Text(verbatim: model.time).font(.footnote.monospacedDigit()).foregroundStyle(.secondary).fixedSize()
+        Text(verbatim: model.time).font(.body.monospacedDigit()).foregroundStyle(.secondary).fixedSize()
     }
 
     @ViewBuilder private var unverified: some View {
         if model.isUnverified {
-            Label("not verified", systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(AppColors.warningText)
+            Label("not verified", systemImage: "exclamationmark.triangle").font(.body).foregroundStyle(AppColors.warningText)
         }
     }
 }

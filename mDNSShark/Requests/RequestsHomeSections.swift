@@ -60,7 +60,7 @@ struct RequestsHomeSections: View {
             Button(action: paste) {
                 AdaptiveRow(spacing: 8) {
                     Label("Paste cURL command", systemImage: "doc.on.clipboard").frame(maxWidth: .infinity, alignment: .leading)
-                    if !purchase.hasProTools { Text("Pro Tools").font(.footnote).foregroundStyle(.secondary) }
+                    if !purchase.hasProTools { Text("Pro Tools").font(.body).foregroundStyle(.secondary) }
                 }
                 .frame(minHeight: 28)
             }
@@ -150,9 +150,9 @@ struct RequestRowView: View {
         AdaptiveRow(spacing: 12) {
             RequestMethodLabel(method: model.method)
             VStack(alignment: .leading, spacing: 2) {
-                title.font(.system(.subheadline, design: model.isAddress ? .monospaced : .default).weight(.semibold)).foregroundStyle(Color.primary)
+                title.font(.system(.body, design: model.isAddress ? .monospaced : .default).weight(.semibold)).foregroundStyle(Color.primary)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
-                Text(verbatim: model.detail).font(.footnote).foregroundStyle(.secondary)
+                Text(verbatim: model.detail).font(.body).foregroundStyle(.secondary)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -176,7 +176,7 @@ struct RequestMethodLabel: View {
     let method: String
 
     var body: some View {
-        Text(verbatim: method).font(.system(.subheadline, design: .monospaced).weight(.bold))
+        Text(verbatim: method).font(.system(.body, design: .monospaced).weight(.bold))
             .foregroundStyle(SendConfirmation.safeMethods.contains(method.uppercased()) ? AppColors.infoText : AppColors.warningText)
     }
 }

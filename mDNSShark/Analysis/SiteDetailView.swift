@@ -26,7 +26,7 @@ struct SiteDetailView: View {
             if entry.nameSource == .sni, entry.dnsNamedConnections > 0 {
                 DetailRow(label: "Named by DNS only", value: SiteRowModel.count(entry.dnsNamedConnections))
             }
-            if let text = model.candidatesText { Text(verbatim: text).font(.subheadline).foregroundStyle(.secondary) }
+            if let text = model.candidatesText { Text(verbatim: text).font(.body).foregroundStyle(.secondary) }
         }
         Section("Traffic") {
             DetailRow(label: "Connections", value: "\(entry.connections)")
@@ -39,14 +39,14 @@ struct SiteDetailView: View {
             if let text = model.repeatText { RepeatLabel(text: text) }
         }
         Section("Addresses") {
-            ForEach(entry.addresses, id: \.self) { Text(verbatim: $0).font(.subheadline.monospacedDigit()).textSelection(.enabled) }
+            ForEach(entry.addresses, id: \.self) { Text(verbatim: $0).font(.body.monospacedDigit()).textSelection(.enabled) }
         }
         Section("Ports") {
-            Text(verbatim: entry.ports.map(String.init).joined(separator: ", ")).font(.subheadline.monospacedDigit())
+            Text(verbatim: entry.ports.map(String.init).joined(separator: ", ")).font(.body.monospacedDigit())
         }
         Section("Recent connections") {
             ForEach(Array(entry.recentStarts.sorted(by: >).prefix(20).enumerated()), id: \.offset) { _, start in
-                Text(verbatim: SiteRowModel.time(start)).font(.subheadline.monospacedDigit())
+                Text(verbatim: SiteRowModel.time(start)).font(.body.monospacedDigit())
             }
         }
     }

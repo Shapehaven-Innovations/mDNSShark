@@ -21,20 +21,20 @@ struct DetailRow: View {
         // Text with spaces can wrap between words, so it is held to one line only when stacked.
         let oneLine = whole && (stacked || !value.contains(" "))
         layout {
-            Text(label).foregroundColor(.secondary).font(.subheadline)
+            Text(label).foregroundColor(.secondary).font(.body)
             if !stacked { Spacer() }
             if literal {
-                Text(verbatim: value.wrappingWithoutHyphens(longerThan: stacked ? 8 : 24)).font(.subheadline.weight(.medium))
+                Text(verbatim: value.wrappingWithoutHyphens(longerThan: stacked ? 8 : 24)).font(.body.weight(.medium))
                     .multilineTextAlignment(stacked ? .leading : .trailing)
                     .foregroundStyle(valueColor)
                     .accessibilityLabel(Text(verbatim: value))
                     .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = value } }
             } else if selectable {
-                Text(value).font(.subheadline.weight(.medium)).multilineTextAlignment(stacked ? .leading : .trailing)
+                Text(value).font(.body.weight(.medium)).multilineTextAlignment(stacked ? .leading : .trailing)
                     .foregroundStyle(valueColor)
                     .textSelection(.enabled)
             } else {
-                Text(value).font(.subheadline.weight(.medium)).multilineTextAlignment(stacked ? .leading : .trailing)
+                Text(value).font(.body.weight(.medium)).multilineTextAlignment(stacked ? .leading : .trailing)
                     .foregroundStyle(valueColor)
             }
         }

@@ -25,26 +25,24 @@ struct LegalAdvisoriesView: View {
 
             Section("Data sources") {
                 Link(destination: URL(string: "https://www.cisa.gov/known-exploited-vulnerabilities-catalog")!) {
-                    Label("CISA Known Exploited Vulnerabilities (KEV) catalog", systemImage: "arrow.up.right.square")
+                    IconRowLabel("CISA Known Exploited Vulnerabilities (KEV) catalog", systemImage: "arrow.up.right.square")
                 }
                 Link(destination: URL(string: "https://nvd.nist.gov")!) {
-                    Label("NIST National Vulnerability Database (NVD)", systemImage: "arrow.up.right.square")
+                    IconRowLabel("NIST National Vulnerability Database (NVD)", systemImage: "arrow.up.right.square")
                 }
                 Text("This product uses the NVD API but is not endorsed or certified by the NVD.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+                    .font(.body)
             }
 
             Section("Last refresh") {
                 if let status = viewModel.threatDataStatus {
                     let summary = status.summary()
                     Text(summary.text)
-                        .font(.subheadline)
+                        .font(.body)
                         .foregroundColor(summary.isStale ? AppColors.warningText : .primary)
                 } else {
                     Text("CISA exploit data: not yet loaded.")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .font(.body)
                 }
             }
         }

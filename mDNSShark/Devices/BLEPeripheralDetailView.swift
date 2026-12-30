@@ -49,11 +49,11 @@ struct BLEPeripheralDetailView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(p.displayName).font(.title2.bold())
                         if let company = p.parsed.companyName { Text(company).foregroundColor(.secondary) }
-                        Text(p.typeLabel).font(.caption).foregroundColor(.secondary)
+                        Text(p.typeLabel).font(.body).foregroundColor(.secondary)
                         TimelineView(.periodic(from: .now, by: 1)) { context in
                             if p.lifecycle(now: context.date) != .live || !isLive {
                                 Text("Last seen \(max(0, Int(context.date.timeIntervalSince(p.lastSeen)))) s ago")
-                                    .font(.caption).foregroundColor(.secondary)
+                                    .font(.body).foregroundColor(.secondary)
                             }
                         }
                     }
@@ -87,7 +87,7 @@ struct BLEPeripheralDetailView: View {
             Button(role: .destructive) { confirmingForget = true } label: { Text("Forget").tapTarget() }
                 .accessibilityHint("Removes this Bluetooth device from Devices")
         }
-        .font(.subheadline)
+        .font(.body)
         .confirmationDialog(BLESavedDeviceRowView.forgetConfirmation(name: bluetoothVM.saved.first { $0.id == savedID }?.displayName ?? "this device"),
                             isPresented: $confirmingForget, titleVisibility: .visible) {
             Button("Forget", role: .destructive) {

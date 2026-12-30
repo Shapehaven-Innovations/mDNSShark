@@ -16,7 +16,7 @@ struct LiteralTextField: View {
         LiteralTextView(label: label, text: $text, allowsNewLines: allowsNewLines, takesCommands: takesCommands, keyboard: keyboard, color: color)
             .overlay(alignment: .topLeading) {
                 if text.isEmpty {
-                    Text(verbatim: prompt).font(.system(.subheadline, design: .monospaced)).foregroundStyle(.tertiary)
+                    Text(verbatim: prompt).font(.system(.body, design: .monospaced)).foregroundStyle(.tertiary)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }

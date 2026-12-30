@@ -170,7 +170,7 @@ struct PacketCaptureScreen: View {
             } label: {
                 Label(captureManager.isCapturing ? "Stop capture" : "Start capture",
                       systemImage: captureManager.isCapturing ? "stop.fill" : "record.circle")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.body.weight(.semibold))
                     .frame(minHeight: 30)
             }
             .buttonStyle(.borderedProminent)
@@ -272,7 +272,7 @@ struct PacketCaptureScreen: View {
     }
 
     private func caption(_ text: String) -> some View {
-        Text(verbatim: text).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 32)
+        Text(verbatim: text).font(.body).foregroundStyle(.secondary).padding(.horizontal, 32)
     }
 
     @ViewBuilder private var exportButton: some View {
@@ -389,8 +389,8 @@ struct PacketCaptureScreen: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("See what's inside HTTPS").font(.subheadline.weight(.semibold))
-                        Text("Decrypt and inspect HTTPS on this device.").font(.footnote).foregroundStyle(.secondary)
+                        Text("See what's inside HTTPS").font(.body.weight(.semibold))
+                        Text("Decrypt and inspect HTTPS on this device.").font(.body).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Button { purchase.paywallCardDismissed = true } label: {
@@ -399,7 +399,7 @@ struct PacketCaptureScreen: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Hide")
                 }
-                Button { showPaywall = true } label: { Text("See plans").font(.subheadline.weight(.semibold)).tapTarget() }
+                Button { showPaywall = true } label: { Text("See plans").font(.body.weight(.semibold)).tapTarget() }
             }
         }
         .padding(.horizontal, 16)
