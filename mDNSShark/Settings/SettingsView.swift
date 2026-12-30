@@ -295,7 +295,7 @@ struct SettingsView: View {
     }
 
     /// Status line and Manage Subscription for either plan, shown whenever StoreKit reports a subscription state.
-    /// A lifetime owner sees them only while a subscription still renews, so they can cancel it.
+    /// A lifetime owner sees them only while a subscription still renews or its payment fails, so they can cancel it.
     @ViewBuilder
     private var subscriptionStatusRows: some View {
         if showsSubscriptionStatus {
@@ -311,14 +311,18 @@ struct SettingsView: View {
 
     private var showsSubscriptionStatus: Bool {
         guard purchase.ownsLifetime else { return purchase.subscriptionState != .none }
-        if case .active = purchase.subscriptionState { return true }
-        return false
+        switch purchase.subscriptionState {
+        case .active, .billingRetry: return true
+        case .cancelled, .expired, .none: return false
+        }
     }
 
     private var accessStatusText: String? {
         switch purchase.subscriptionState {
-        case .active(let date):    return PaywallPricing.renewalStatus(plan: purchase.subscriptionPlan, renews: date, price: purchase.renewalPrice)
+        case .active(let date):    return PaywallPricing.renewalStatus(plan: purchase.subscriptionPlan, next: purchase.renewalPlan,
+                                                                       renews: date, price: purchase.renewalPrice)
         case .cancelled(let date): return "\(purchase.subscriptionPlan.map(PaywallPricing.fullName) ?? "Subscription") ends \(date.formatted(date: .abbreviated, time: .omitted))."
+        case .billingRetry where purchase.ownsLifetime: return "Payment issue. You have Pro Lifetime, so you can cancel this subscription."
         case .billingRetry:        return "Payment issue. Update your payment method in Manage Subscription to keep access."
         case .expired, .none:      return nil
         }

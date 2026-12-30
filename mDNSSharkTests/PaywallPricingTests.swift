@@ -380,8 +380,10 @@ struct PaywallPricingTests {
 
     @Test func renewalStatusNamesThePriceOnlyWhenKnown() {
         let date = Date(timeIntervalSince1970: 1_800_000_000)
-        #expect(PaywallPricing.renewalStatus(plan: .toolkitYearly, renews: date, price: dollars("1.50")).hasSuffix(" at \(dollars("1.50").text)."))
-        #expect(PaywallPricing.renewalStatus(plan: .toolkitYearly, renews: date, price: nil).hasPrefix("Toolkit Yearly renews "))
-        #expect(!PaywallPricing.renewalStatus(plan: nil, renews: date, price: nil).contains(" at "))
+        #expect(PaywallPricing.renewalStatus(plan: .toolkitYearly, next: .toolkitYearly, renews: date, price: dollars("1.50")).hasSuffix(" at \(dollars("1.50").text)."))
+        #expect(PaywallPricing.renewalStatus(plan: .toolkitYearly, next: .toolkitYearly, renews: date, price: nil).hasPrefix("Toolkit Yearly renews "))
+        #expect(!PaywallPricing.renewalStatus(plan: nil, next: nil, renews: date, price: nil).contains(" at "))
+        let changed = PaywallPricing.renewalStatus(plan: .yearly, next: .toolkitMonthly, renews: date, price: dollars("0.99"))
+        #expect(changed.hasPrefix("Pro Yearly ends ") && changed.hasSuffix("Toolkit Monthly starts then at \(dollars("0.99").text)."))
     }
 }
