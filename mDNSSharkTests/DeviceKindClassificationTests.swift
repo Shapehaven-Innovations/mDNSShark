@@ -270,6 +270,17 @@ struct DeviceKindClassificationTests {
         #expect(d.displayInferredOS == "ESP-IDF (Espressif, FreeRTOS-based, likely)")
     }
 
+    @Test("a device that describes itself as a light gets the light bulb", arguments: [("reef-lights", "lightbulb"), ("reef-ato", "cpu")])
+    @MainActor func describedLight(type: String, icon: String) throws {
+        let xml = "<?xml version=\"1.0\"?><root xmlns=\"urn:schemas-upnp-org:device-1-0\"><device><deviceType>\(type)</deviceType>"
+            + "<manufacturer>RedSea</manufacturer></device></root>"
+        let info = try #require(SSDPDeviceDescription.parse(Data(xml.utf8)))
+        var d = device(manufacturer: "RedSea", services: [])
+        d.chipMaker = "Espressif Inc."
+        d.facts = DeviceEnrichmentCoordinator.facts(ssdp: info)
+        #expect(d.deviceIcon == icon)
+    }
+
     @Test("the description is only asked of an Espressif device with port 80 open that gave none")
     @MainActor func unannouncedDescription() {
         func url(_ mac: String?, _ ports: [Int] = [80], described: Bool = false, ip: String = "192.0.2.82") -> String? {

@@ -371,9 +371,10 @@ struct DiscoveredDevice: Identifiable, Equatable {
 
     private static let lightTypes = ["_hue._tcp", "_lifx._udp", "_nanoleafapi._tcp", "_wled._tcp", "_elg._tcp"]
 
-    /// Only a light's own service or maker counts; most smart home devices are something else.
+    /// Only a light's own service, maker or description counts; most smart home devices are something else.
     private var isLight: Bool {
         bonjourServices.contains { service in Self.lightTypes.contains { service.serviceType.hasPrefix($0) } } || manufacturer.map(MakerTypeHint.isLightMaker) == true
+            || facts.contains { $0.source == .ssdpDescription && $0.label == "Device type" && $0.value.lowercased().contains("light") }
     }
 }
 
