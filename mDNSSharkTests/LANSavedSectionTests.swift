@@ -89,13 +89,13 @@ struct LANSavedSectionTests {
 
     @Test func aDeviceThatMovedNetworksIsNotCalledAbsent() {
         let inv = inventory()
-        scan(inv, home, obs("192.168.1.11", host: "laptop.local"), obs("192.168.1.12", host: "android.local"))
-        let laptop = obs("10.9.0.5", host: "laptop.local"), android = obs("10.9.0.6", host: "android.local")
+        scan(inv, home, obs("192.168.1.11", host: "den-mac.local"), obs("192.168.1.12", host: "android.local"))
+        let laptop = obs("10.9.0.5", host: "den-mac.local"), android = obs("10.9.0.6", host: "android.local")
         scan(inv, away, laptop, android)
         let shown = offline(inv, live: [laptop, android])
         #expect(shown.count == 2)
         let maybe = inv.possiblyLiveRecordIDs(liveRowIDs: [laptop.rowID, android.rowID])
-        #expect(shown.filter { maybe.contains($0.id) }.map(host) == ["laptop.local"])
+        #expect(shown.filter { maybe.contains($0.id) }.map(host) == ["den-mac.local"])
     }
 
     @Test func otherNetworkEditedIsShown() {
@@ -112,7 +112,9 @@ struct LANSavedSectionTests {
         let inv = inventory()
         scan(inv, away, obs("10.9.0.5", host: "x.local"))
         scan(inv, home, obs("192.168.1.11", host: "b.local"))
-        #expect(offline(inv, live: []).count == 1)
+        let known = offline(inv, live: [])
+        #expect(known.count == 2)
+        #expect(inv.otherNetworkIDs(among: known, cidr: home.subnet).count == 1)
         scan(inv, nil)
         #expect(offline(inv, live: []).count == 2)
     }
