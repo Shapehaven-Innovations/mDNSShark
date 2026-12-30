@@ -21,6 +21,10 @@ public struct DeviceFact: Equatable, Hashable, Codable, Sendable {
     /// Longer values end in an ellipsis, so a hostile reply cannot fill the screen and the cut is visible.
     public static let maxValueLength = 512
 
+    /// Labels that findings are derived from.
+    public static let loginPage = "Login page"
+    public static let legacySSH = "Legacy algorithms"
+
     /// What the value is, for example "Server", "Title" or "Firmware".
     public var label: String
     public var value: String

@@ -32,6 +32,7 @@ struct ScannedPort: Identifiable {
     /// What a port that speaks first said, as received.
     var rawBanner: String?
     var certificate: TLSCertificateSummary?
+    var ssh: SSHKexInit?
 }
 
 /// What one probe set learned about a device's ports. A port in no list failed in another way, such as in its TLS handshake.
@@ -79,6 +80,36 @@ class PortScanner {
         }
     }
     
+    /// Collects what an SSH port says until its algorithm lists are complete; the timeout reads what came so far.
+    final class SSHGreeting: @unchecked Sendable {
+        private var data = Data()
+        private var sentVersion = false
+        private let queue = DispatchQueue(label: "SSHGreetingQueue")
+
+        /// True when there is nothing more to wait for.
+        func add(_ chunk: Data?) -> Bool {
+            queue.sync {
+                data.append(chunk ?? Data())
+                return data.count >= SSHKexInit.maxBytes || SSHKexInit.parse(data) != nil
+            }
+        }
+
+        /// True once: when the server has named itself and may be waiting for the client's line.
+        func shouldSendVersion() -> Bool {
+            queue.sync {
+                guard !sentVersion, SSHKexInit.versionLine(in: data) != nil else { return false }
+                sentVersion = true
+                return true
+            }
+        }
+
+        func result(port: Int) -> ScannedPort {
+            let data = queue.sync { self.data }
+            let line = SSHKexInit.versionLine(in: data) ?? PortScanner.displayBanner(Data(data.prefix(256)))
+            return ScannedPort(port: port, banner: line, rawBanner: line, ssh: SSHKexInit.parse(data))
+        }
+    }
+
     /// Holds the certificate the TLS callback saw until the port's result is recorded on another queue.
     private final class CertificateBox: @unchecked Sendable {
         private var stored: TLSCertificateSummary?
@@ -115,6 +146,7 @@ class PortScanner {
         uniFiRelevantPorts + cameraProbePorts + exposedServicePorts + (cameraHint ? CameraPortBanner.connectOnlyPorts : [])
     }
 
+    private let sshPort: Int
     private let rtspPort: Int
     private let hikvisionControlPort: Int
     private let connectOnlyPorts: Set<Int>
@@ -122,8 +154,9 @@ class PortScanner {
     private let tlsPorts: Set<Int>
 
     /// The defaults are the production ports; tests pass loopback ports so no fixed port is ever bound.
-    init(rtspPort: Int = 554, hikvisionControlPort: Int = 8000, connectOnlyPorts: Set<Int> = Set(CameraPortBanner.connectOnlyPorts + PortScanner.silentServicePorts),
+    init(sshPort: Int = 22, rtspPort: Int = 554, hikvisionControlPort: Int = 8000, connectOnlyPorts: Set<Int> = Set(CameraPortBanner.connectOnlyPorts + PortScanner.silentServicePorts),
          httpPorts: Set<Int> = PortScanner.httpPlainPorts, tlsPorts: Set<Int> = PortScanner.httpTLSPorts) {
+        self.sshPort = sshPort
         self.rtspPort = rtspPort
         self.hikvisionControlPort = hikvisionControlPort
         self.connectOnlyPorts = connectOnlyPorts
@@ -157,7 +190,7 @@ class PortScanner {
     static let httpPlainPorts: Set<Int> = [80, 8080]
     /// HTTPS-shaped ports: same request, but over a TLS session.
     static let httpTLSPorts: Set<Int> = [443, 8443]
-    // Only the two sets above are sent a request. 22/23/6789/7442/7447 are left out: SSH/telnet speak first on their own, and
+    // Only the two sets above are sent a request. 22/23/6789/7442/7447 are left out: SSH (sent a version line at most) and telnet speak first, and
     // the UniFi-specific ports use an unknown/proprietary protocol that isn't safe to guess at.
 
     /// Builds the `NWParameters` for one port: plain TCP for everything
@@ -283,6 +316,22 @@ class PortScanner {
             let isHTTPShaped = httpPorts.contains(port) || tlsPorts.contains(port)
             let isConnectOnly = connectOnlyPorts.contains(port)
             let isRTSP = port == rtspPort
+            let greeting = port == sshPort ? SSHGreeting() : nil
+            func readGreeting(_ greeting: SSHGreeting) {
+                connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { data, _, isComplete, error in
+                    if greeting.add(data) || isComplete || error != nil {
+                        guard flag.setCompleted() else { return }
+                        resultsQueue.sync { results.append(greeting.result(port: port)) }
+                        connection.cancel()
+                        group.leave()
+                        return
+                    }
+                    if greeting.shouldSendVersion() {
+                        connection.send(content: SSHKexInit.clientVersionLine, completion: .contentProcessed { _ in })
+                    }
+                    readGreeting(greeting)
+                }
+            }
 
             connection.stateUpdateHandler = { state in
                 switch state {
@@ -304,6 +353,9 @@ class PortScanner {
                         resultsQueue.sync { results.append(ScannedPort(port: port, banner: nil)) }
                         connection.cancel()
                         group.leave()
+                    } else if let greeting {
+                        // Reads the version line and the algorithm lists, both sent in the clear. No login is tried.
+                        readGreeting(greeting)
                     } else if isRTSP {
                         // The only bytes ever sent to an RTSP port: one OPTIONS request, then a bounded read.
                         connection.send(content: RTSPReply.optionsRequest(ip: ip, port: port), completion: .contentProcessed { _ in
@@ -363,6 +415,7 @@ class PortScanner {
                     // TLS-min-version comment in connectionParameters(tls:ip:)
                     // for why this is intentionally not fixed here.
                     if flag.setCompleted() {
+                        if let greeting, readyTracker.wasReady() { resultsQueue.sync { results.append(greeting.result(port: port)) } }
                         if case .posix(.ECONNREFUSED) = error { resultsQueue.sync { refused.append(port) } }
                         connection.cancel()
                         group.leave()
@@ -379,7 +432,7 @@ class PortScanner {
                     // silently dropping it. This confirms, for example, a web UI on 443
                     // even without a grabbable banner.
                     if readyTracker.wasReady() {
-                        resultsQueue.sync { results.append(ScannedPort(port: port, banner: nil, certificate: certificate.value)) }
+                        resultsQueue.sync { results.append(greeting?.result(port: port) ?? ScannedPort(port: port, banner: nil, certificate: certificate.value)) }
                     } else {
                         resultsQueue.sync { timedOut.append(port) }
                     }

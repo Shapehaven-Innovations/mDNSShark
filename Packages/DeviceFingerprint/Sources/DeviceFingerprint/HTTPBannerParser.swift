@@ -8,13 +8,28 @@ public struct HTTPBannerInfo: Equatable {
     public let statusCode: Int?
     /// The `Location:` header value exactly as received.
     public let location: String?
+    /// True when the part of the page that was read has a password input.
+    public let hasPasswordField: Bool
 
-    public init(server: String?, title: String?, authRealm: String?, statusCode: Int? = nil, location: String? = nil) {
+    /// What marks the answer as a login or admin page, nil when nothing does. An error page or a redirect is never one.
+    public var loginSign: String? {
+        guard let statusCode, statusCode == 200 || statusCode == 401 else { return nil }
+        if hasPasswordField { return "Password field" }
+        if let authRealm { return "Login prompt: \(authRealm)" }
+        guard let title else { return nil }
+        let words = title.lowercased().split { !$0.isLetter }
+        let signs: Set<Substring> = ["admin", "administration", "administrator", "login", "logon", "signin", "router", "password"]
+        return words.contains(where: signs.contains) || title.range(of: "\\b(log|sign) in\\b", options: [.regularExpression, .caseInsensitive]) != nil
+            ? "Title: \(title)" : nil
+    }
+
+    public init(server: String?, title: String?, authRealm: String?, statusCode: Int? = nil, location: String? = nil, hasPasswordField: Bool = false) {
         self.server = server
         self.title = title
         self.authRealm = authRealm
         self.statusCode = statusCode
         self.location = location
+        self.hasPasswordField = hasPasswordField
     }
 }
 
@@ -64,7 +79,8 @@ public enum HTTPBannerParser {
         let title = extractTitle(body)
 
         return HTTPBannerInfo(server: server, title: title, authRealm: authRealm,
-                              statusCode: statusCode(ofHeaderBlock: headerBlock), location: headers["location"])
+                              statusCode: statusCode(ofHeaderBlock: headerBlock), location: headers["location"],
+                              hasPasswordField: body.range(of: "type\\s*=\\s*[\"']?password", options: [.regularExpression, .caseInsensitive]) != nil)
     }
 
     /// The status code from a leading "HTTP/x.y NNN ..." line, nil for anything else.
