@@ -387,7 +387,10 @@ enum MDNSListenerMeta {
         }
         var text = "listening on " + listening.map { "\($0.name) (ifindex \($0.index))" }.joined(separator: ", ")
         if !interfaces.contains(where: { $0.status.isListening }) { text += ", IPv6 only" }
+        // An interface that went away is named once, and not at all when it came back: its old report stays only for the counters.
+        var named = Set(listening.map(\.name))
         for failed in interfaces where !failed.isListening {
+            if failed.isRemoved, !named.insert(failed.name).inserted { continue }
             text += "; \(failed.name) \((failed.status.isFailed ? failed.status : failed.ipv6Status).description)"
         }
         return text
