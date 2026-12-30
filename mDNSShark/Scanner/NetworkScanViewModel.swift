@@ -43,6 +43,8 @@ final class NetworkScanViewModel: ObservableObject {
     private(set) var launchGateInFlight = false
     /// Set when the first scan ran before permission was granted, so granting later restarts it instead of leaving it near empty.
     private var autoScanNeedsRedo = false
+    /// Rows the user deleted since the last scan started; the next scan may list them again.
+    private var deletedRowIDs = Set<UUID>()
     /// The current scan's own Local Network check, nil until it resolves; the widget writer reads it to keep a denied result out.
     private(set) var scanPermissionDecision: LocalNetworkPermissionGate.Decision?
 
@@ -239,6 +241,7 @@ final class NetworkScanViewModel: ObservableObject {
     /// Per-scan state reset. `knownIDs` persists so rows keep their identity; remembered identities and carried enrichment persist until
     /// their address goes unseen for three whole scans, so a recycled DHCP address does not inherit a long-gone host.
     func resetForNewScan() {
+        deletedRowIDs.removeAll()
         enrichmentCoordinator.cancelAll()
         rechecking.removeAll()
         recheckedAt.removeAll()
@@ -501,11 +504,18 @@ final class NetworkScanViewModel: ObservableObject {
         lastRaw = raw
         holdingUntilFirstResult = false
         let merged = overlayingHeld(mergeScan(raw: raw), raw: raw)
-        let rows = withSaved(merged.devices)
+        let rows = withSaved(merged.devices.filter { !deletedRowIDs.contains($0.id) })
         let devicesChanged = rows != devices
         if devicesChanged { devices = rows }
         if merged.services != unattachedServices { unattachedServices = merged.services }
         if !devicesChanged, !scanner.isScanning { evidenceChanged.send() }
+    }
+
+    /// Takes a row off every screen until the next scan starts, also when a late answer arrives.
+    func deleteRow(_ id: UUID) {
+        deletedRowIDs.insert(id)
+        heldDevicesByID[id] = nil
+        devices.removeAll { $0.id == id }
     }
 
     /// Sets each row's saved fields from the inventory before the rows are published; a row the inventory has not decided keeps its previous ones.

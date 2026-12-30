@@ -194,6 +194,51 @@ struct LANSavedSectionTests {
         #expect(offline(inv, live: []).isEmpty)
     }
 
+    @Test func deletedLiveDeviceStaysAwayUntilTheNextScan() {
+        let inv = inventory()
+        let vm = NetworkScanViewModel(ownAddresses: { ["192.168.1.2"] }, probe: { _, _ in })
+        inv.connect(to: vm, requiresGrant: { false })
+        let raw = ["192.168.1.10", "192.168.1.11"].map { ip in
+            let row = NetworkScanner.Device(serviceName: ip, serviceDomain: "local", serviceType: "tcp")
+            row.resolvedIPAddress = ip
+            return row
+        }
+        vm.apply(raw: raw)
+        #expect(vm.devices.map(\.ipAddress) == ["192.168.1.10", "192.168.1.11"])
+        let gone = vm.devices[0].id, kept = vm.devices[1].id
+        let rows = vm.devices.map { LANObservation(rowID: $0.id, name: nil, ip: $0.ipAddress, ipv4s: [$0.ipAddress], settled: true, answered: true, seenAt: t0) }
+        inv.scanDidFinish(LANScanInput(observations: rows, network: home, macsHidden: false))
+        inv.save(LANEdit(name: "Desk"), forRow: gone, input: LANScanInput(observations: rows, network: home, macsHidden: false))
+        inv.save(LANEdit(name: "Lamp"), forRow: kept, input: LANScanInput(observations: rows, network: home, macsHidden: false))
+        #expect(inv.records.compactMap(\.userName).sorted() == ["Desk", "Lamp"])
+
+        #expect(inv.deleteDevice(rowID: gone))
+        #expect(vm.devices.map(\.id) == [kept])
+        #expect(inv.records.map(\.userName) == ["Lamp"])
+        // A late answer in the same scan brings back neither the row nor its record.
+        vm.apply(raw: raw)
+        inv.scanDidFinish(LANScanInput(observations: rows, network: home, macsHidden: false))
+        #expect(vm.devices.map(\.id) == [kept])
+        #expect(inv.records.map(\.userName) == ["Lamp"])
+
+        vm.resetForNewScan()
+        #expect(vm.devices.map(\.id) == [kept])
+        vm.apply(raw: raw)
+        #expect(vm.devices.map(\.ipAddress) == ["192.168.1.10", "192.168.1.11"])
+        #expect(vm.devices.first?.saved?.name == nil)
+    }
+
+    @Test func aDeviceWithNoRecordCanBeDeleted() {
+        let inv = inventory()
+        let vm = NetworkScanViewModel(ownAddresses: { ["192.168.1.2"] }, probe: { _, _ in })
+        inv.connect(to: vm, requiresGrant: { false })
+        let row = NetworkScanner.Device(serviceName: "192.168.1.10", serviceDomain: "local", serviceType: "tcp")
+        row.resolvedIPAddress = "192.168.1.10"
+        vm.apply(raw: [row])
+        #expect(inv.deleteDevice(rowID: vm.devices[0].id))
+        #expect(vm.devices.isEmpty)
+    }
+
     @Test func oldFileWithoutOwnPhoneStillDecodes() throws {
         let json = #"{"id":"6F1B0E0A-0000-4000-8000-000000000001","firstSeen":"2026-11-01T10:00:00Z","lastSeen":"2026-11-02T10:00:00Z"}"#
         let decoder = JSONDecoder()

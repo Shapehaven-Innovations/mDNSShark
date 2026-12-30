@@ -8,6 +8,12 @@ struct SavedRecordLink: Hashable { let id: UUID }
 /// The device a deep link opens.
 private struct LiveDeviceLink: Hashable { let id: UUID }
 
+/// A delete that waits for the user's answer, because something they entered goes with the device.
+private struct PendingDelete {
+    let name: String
+    let action: () -> Void
+}
+
 struct DevicesView: View {
     @EnvironmentObject var scanVM: NetworkScanViewModel
     @EnvironmentObject var securityVM: SecurityViewModel
@@ -17,6 +23,7 @@ struct DevicesView: View {
     @State private var filter: DevicesFilter = .lan
     @State private var path = NavigationPath()
     @State private var editingDevice: DiscoveredDevice?
+    @State private var pendingDelete: PendingDelete?
     @State private var export = ExportState()
     @State private var openRequest: RequestOpening?
     /// Read here so changing the Settings choice re-sorts the list at once.
@@ -49,10 +56,18 @@ struct DevicesView: View {
             }
             .titleRow(.devices)
         }
+        .alert("Delete \(pendingDelete?.name ?? "this device")?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+               presenting: pendingDelete) { pending in
+            Button("Delete", role: .destructive, action: pending.action)
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("What you saved for it is deleted too. A device that is still on the network comes back with the next scan.")
+        }
         // On the stable stack, away from the list's own edit sheet, so each presentation has its own host.
         .exports(kind: DeviceListExport.fileKind, state: $export)
         .onLinkArrival {
             editingDevice = nil
+            pendingDelete = nil
             // Two screens deep (history, then a device), the screens' own dismissals close only one.
             path = NavigationPath()
         }
@@ -193,17 +208,34 @@ struct DevicesView: View {
                 LANSavedRowView(record: record, maybeLive: maybeLive, otherNetwork: otherNetwork)
                 NavigationLink(value: SavedRecordLink(id: record.id)) { EmptyView() }.opacity(0)
             }
+            .deleteSwipes(delete(record.offlineTitle, asksFirst: record.isEdited) { lanInventory.forget(recordID: record.id) }, isEnabled: lanInventory.isWritable)
         } else if case .lan(let device) = row {
             let findings = securityVM.findings.filter { $0.deviceID == device.id }
+            let isOwnPhone = device.isOwnPhone(ownKeys: scanVM.ownAddressMatchKeys)
             ZStack {
                 DeviceRowView(model: DeviceRowModel(device: device, findings: findings,
-                                                    isOwnPhone: device.isOwnPhone(ownKeys: scanVM.ownAddressMatchKeys)))
+                                                    isOwnPhone: isOwnPhone))
                 NavigationLink(destination: DeviceDetailView(device: device)) { EmptyView() }.opacity(0)
             }
             .swipeActions(edge: .leading, allowsFullSwipe: false) {
                 Button { editingDevice = device } label: { Label("Edit", systemImage: "pencil") }
                     .tint(AppColors.info)
+                // This phone is always listed, so it has no Delete.
+                if !isOwnPhone { deleteLive(device) }
             }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) { if !isOwnPhone { deleteLive(device) } }
+        }
+    }
+
+    private func deleteLive(_ device: DiscoveredDevice) -> some View {
+        delete(device.shownName, asksFirst: device.saved?.isEdited == true) { lanInventory.deleteDevice(rowID: device.id) }
+            .disabled(!lanInventory.isWritable)
+    }
+
+    /// Deletes at once, or asks first when the user saved something for the device.
+    private func delete(_ name: String, asksFirst: Bool, action: @escaping () -> Void) -> DeleteSwipeButton {
+        DeleteSwipeButton(asksFirst: asksFirst) {
+            if asksFirst { pendingDelete = PendingDelete(name: name, action: action) } else { action() }
         }
     }
 
@@ -213,6 +245,7 @@ struct DevicesView: View {
             mergeTargets: bluetoothVM.saved.filter { $0.id != entry.id },
             onForget: { bluetoothVM.forgetSaved(entry.id) },
             onMerge: { target in bluetoothVM.mergeSaved(entry.id, into: target) })
+            .deleteSwipes(delete(entry.displayName, asksFirst: true) { bluetoothVM.forgetSaved(entry.id) })
     }
 
     // MARK: Requests
@@ -282,16 +315,20 @@ struct DevicesView: View {
                     Button { bluetoothVM.addToDevices(p.id) } label: { Label("Add", systemImage: "plus.circle") }
                         .tint(AppColors.info)
                 }
+                deleteBluetooth(p)
             }
-            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                if canAdd {
-                    Button(role: .destructive) { bluetoothVM.removeFromList(p.id) } label: { Label("Remove", systemImage: "trash") }
-                }
-            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: canAdd) { deleteBluetooth(p) }
         case .saved(let entry):
             savedRow(entry)
         case .lan, .savedLAN, .change:
             EmptyView()
+        }
+    }
+
+    private func deleteBluetooth(_ p: BLEPeripheral) -> some View {
+        let saved = p.savedID.flatMap { id in bluetoothVM.saved.first { $0.id == id } }
+        return delete(saved?.displayName ?? "", asksFirst: p.savedID != nil) {
+            if let id = p.savedID { bluetoothVM.forgetSaved(id) } else { bluetoothVM.removeFromList(p.id) }
         }
     }
 
@@ -362,6 +399,24 @@ struct DevicesView: View {
         case .requests:
             EmptyView()
         }
+    }
+}
+
+/// Red either way; without the destructive role the row stays in place while the question is open.
+private struct DeleteSwipeButton: View {
+    let asksFirst: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button("Delete", systemImage: "trash", role: asksFirst ? nil : .destructive, action: action).tint(.red)
+    }
+}
+
+private extension View {
+    /// Delete on both sides of a row, for either swipe direction.
+    func deleteSwipes(_ button: DeleteSwipeButton, isEnabled: Bool = true) -> some View {
+        swipeActions(edge: .leading, allowsFullSwipe: false) { button.disabled(!isEnabled) }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) { button.disabled(!isEnabled) }
     }
 }
 

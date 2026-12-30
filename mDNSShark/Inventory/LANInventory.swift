@@ -380,6 +380,15 @@ final class LANInventory: ObservableObject {
         return true
     }
 
+    /// Forgets a live row's record, if it has one, and takes the row off the list. False when the record could not be removed.
+    @discardableResult
+    func deleteDevice(rowID: UUID) -> Bool {
+        if let id = recordID(forRow: rowID), !forget(recordID: id) { return false }
+        suppressedRows.insert(rowID)
+        scanVM?.deleteRow(rowID)
+        return true
+    }
+
     /// Removes the saved file, the change history and their aside copies. The widget snapshot is last-scan data and is left alone.
     @discardableResult
     func deleteAll() -> DeleteAllResult {
