@@ -314,7 +314,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
         case .watch: return .watch
         case nil: break
         }
-        if detected == .unknown, namesATV { return .tv }
+        if detected == .unknown, namesATV || facts.contains(where: { $0.source == .samsungTV }) { return .tv }
         // An iPhone or iPad that does not say which; phones are the common case.
         if hasAppleSyncPort { return .phone }
         guard detected == .unknown, let manufacturer else { return detected }

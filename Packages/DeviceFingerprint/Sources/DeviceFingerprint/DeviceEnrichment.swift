@@ -10,7 +10,7 @@ public enum EnrichmentSource: Int, Comparable, Codable, Sendable {
     case ssdpDescription     // UPnP device-description XML
     case portBanner          // TCP banner-grab guess
     case ttlGuess            // weakest: IP TTL heuristic
-    case samsungTV           // the TV's own description; last so older raw values keep their meaning
+    case samsungTV           // ground truth: the TV's own description
 
     public static func < (lhs: EnrichmentSource, rhs: EnrichmentSource) -> Bool {
         lhs.rawValue < rhs.rawValue
@@ -33,8 +33,8 @@ public enum EnrichmentSource: Int, Comparable, Codable, Sendable {
     /// never overrides an already-known field the way ground truth does.
     public var isGroundTruth: Bool {
         switch self {
-        case .ubiquitiDiscovery, .asusDiscovery, .jnapHnapDiscovery, .googleWifiDiscovery: return true
-        case .arpTableLookup, .ouiLookup, .ssdpDescription, .portBanner, .ttlGuess, .samsungTV: return false
+        case .ubiquitiDiscovery, .asusDiscovery, .jnapHnapDiscovery, .googleWifiDiscovery, .samsungTV: return true
+        case .arpTableLookup, .ouiLookup, .ssdpDescription, .portBanner, .ttlGuess: return false
         }
     }
 }

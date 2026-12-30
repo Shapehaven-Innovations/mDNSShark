@@ -169,6 +169,14 @@ struct OwnDeviceMergeTests {
                                                               facts: [DeviceFact(label: "Name", value: "55\" Crystal UHD", source: .samsungTV)].compactMap { $0 })],
                             completesProbeSet: false, upnpName: "55\" Crystal UHD")
         #expect(asked == ["192.168.8.45"])
+        // A renamed TV says nothing about being one in its name, and a TTL guess must not hide its system.
+        vm.ingestEnrichment(ip: "192.168.8.46", enrichments: [
+            DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: "Linux/Unix-like (likely)", openPorts: [], source: .ttlGuess),
+            DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: "Tizen (Samsung)", openPorts: [], source: .samsungTV,
+                             facts: [DeviceFact(label: "Name", value: "Living Room", source: .samsungTV)].compactMap { $0 })
+        ], completesProbeSet: false, upnpName: "Living Room")
+        let renamed = vm.devices.first { $0.ipAddress == "192.168.8.46" }
+        #expect(renamed?.deviceType == .tv && renamed?.displayInferredOS == "Tizen (Samsung)")
         let tv = vm.devices.first { $0.ipAddress == "192.168.8.45" }
         #expect(tv?.deviceType == .tv && tv?.shownName == "55\" Crystal UHD" && tv?.displayInferredOS?.hasPrefix("Tizen (Samsung") == true)
     }
