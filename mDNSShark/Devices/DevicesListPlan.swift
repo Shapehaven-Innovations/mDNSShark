@@ -32,6 +32,7 @@ struct DevicesListPlan: Equatable {
     }
 
     static let savedTitle = "Saved"
+    static let otherNetworksTitle = "Other networks"
     static let changesTitle = "Changes since last scan"
     /// More than this would push the devices off the screen; the rest are one tap away in the history.
     static let shownChanges = 5
@@ -69,14 +70,15 @@ struct DevicesListPlan: Equatable {
 
         switch filter {
         case .lan:
-            // Devices of the current network come first.
             let sorted = savedLANSorted(savedLAN, order: lanOrder)
-            let offline = (sorted.filter { !otherNetwork.contains($0.id) } + sorted.filter { otherNetwork.contains($0.id) })
                 .map { Row.savedLAN($0, maybeLive: maybeLive.contains($0.id), otherNetwork: otherNetwork.contains($0.id)) }
+            let offline = sorted.filter { if case .savedLAN(_, _, true) = $0 { false } else { true } }
+            let elsewhere = sorted.filter { if case .savedLAN(_, _, true) = $0 { true } else { false } }
             let changed = changes.prefix(shownChanges).map(Row.change)
             return DevicesListPlan(sections: (changed.isEmpty ? [] : [Section(title: changesTitle, rows: changed)])
                                    + (lanRows.isEmpty ? [] : [Section(title: "", rows: lanRows)])
-                                   + (offline.isEmpty ? [] : [Section(title: savedTitle, rows: offline)]))
+                                   + (offline.isEmpty ? [] : [Section(title: savedTitle, rows: offline)])
+                                   + (elsewhere.isEmpty ? [] : [Section(title: otherNetworksTitle, rows: elsewhere)]))
         case .bluetooth:
             return DevicesListPlan(sections: [
                 Section(title: "", rows: live.filter { $0.savedID == nil }.map(Row.peripheral)),
