@@ -12,8 +12,9 @@ struct DeviceRowModel: Equatable {
 
     let icon: String
     let title: String
-    /// "192.168.1.30 · Synology NAS"; nil when it would only repeat the title.
-    let detail: String?
+    /// "192.168.1.30" and "Synology NAS". A device known only by its address repeats it, so every row has three lines.
+    let address: String
+    let maker: String
     let mac: String
     /// True for a real address, which must stay on one line; the "MAC unknown" notes may wrap.
     let macIsAddress: Bool
@@ -33,8 +34,8 @@ struct DeviceRowModel: Equatable {
         title = device.listName
         // The title already names the maker.
         let maker = device.makerName != nil ? "" : [device.manufacturer, Self.typeName(device.shownType)].compactMap { $0 }.joined(separator: " ")
-        let parts = [title == device.ipAddress ? "" : device.ipAddress, maker].filter { !$0.isEmpty }
-        detail = parts.isEmpty ? nil : parts.joined(separator: " · ")
+        self.maker = maker
+        address = title == device.ipAddress && !maker.isEmpty ? "" : device.ipAddress
         let shownMAC = device.macDisplay(isOwnPhone: isOwnPhone)
         switch shownMAC {
         case "Unknown": mac = "MAC unknown"
@@ -78,36 +79,69 @@ struct DeviceRowView: View {
     let model: DeviceRowModel
 
     var body: some View {
-        // At accessibility sizes the badge moves under the text, so nothing is squeezed.
+        DeviceRowLayout(icon: model.icon, iconColor: model.status.color, title: model.title, badge: model.badge, badgeColor: model.status.badgeColor) {
+            secondLine
+        } third: {
+            Text(verbatim: model.mac).monospaced().wholeValue(model.macIsAddress || !dynamicTypeSize.isAccessibilitySize)
+        }
+    }
+
+    /// The address comes before the longer marks and the maker, so a full line never cuts it.
+    private var secondLine: Text {
+        var parts: [Text] = model.isNew ? [Text("New").fontWeight(.medium).foregroundStyle(AppColors.infoText)] : []
+        if !model.address.isEmpty { parts.append(Text(verbatim: model.address)) }
+        parts += model.marks.map { mark in
+            let text = Text(verbatim: mark.text).fontWeight(.medium)
+            return mark.isCritical ? text.foregroundStyle(AppColors.criticalText) : text
+        }
+        if !model.maker.isEmpty { parts.append(Text(verbatim: model.maker)) }
+        return parts.dropFirst().reduce(parts.first ?? Text(verbatim: "")) { $0 + Text(verbatim: " · ") + $1 }
+    }
+}
+
+/// The one shape of a device row: name and badge, then two lines. One line each, so all rows are equally high;
+/// at accessibility sizes the lines wrap and the badge moves under them.
+struct DeviceRowLayout<Second: View, Third: View>: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let icon: String
+    let iconColor: Color
+    var iconOpacity = 1.0
+    let title: String
+    var badge: String?
+    var badgeColor = Color.clear
+    @ViewBuilder let second: Second
+    @ViewBuilder let third: Third
+
+    var body: some View {
         let stacked = dynamicTypeSize.isAccessibilitySize
-        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                             : AnyLayout(HStackLayout(spacing: 12))
-        layout {
-            Image(systemName: model.icon).font(.title2).foregroundStyle(model.status.color)
+        AdaptiveRow(spacing: 12) {
+            Image(systemName: icon).font(.title2).foregroundStyle(iconColor).opacity(iconOpacity)
                 .frame(width: stacked ? nil : 36).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(verbatim: model.title).font(.body.weight(.semibold))
-                    if model.isNew { Text("New").font(.body.weight(.medium)).foregroundStyle(AppColors.infoText).fixedSize() }
+                HStack(spacing: 8) {
+                    Text(verbatim: title).font(.body.weight(.semibold)).foregroundStyle(Color.primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if !stacked { pill }
                 }
-                if let detail = model.detail { Text(verbatim: detail).font(.body).foregroundStyle(.secondary) }
-                Text(verbatim: model.mac).font(.body.monospaced()).foregroundStyle(.secondary)
-                    .wholeValue(model.macIsAddress && (stacked || !model.mac.contains(" ")))
-                if !model.marks.isEmpty {
-                    FlowLayout(spacing: 6) {
-                        ForEach(model.marks) { mark in
-                            AppBadge(text: mark.text, color: mark.isCritical ? AppColors.Badge.critical : AppColors.Badge.neutral)
-                        }
-                    }
-                    .padding(.top, 2)
-                }
+                second
+                third
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            AppBadge(text: model.badge, color: model.status.badgeColor, sizedFor: DeviceRowModel.badgeTexts).fixedSize()
+            .font(.body).foregroundStyle(.secondary)
+            .lineLimit(stacked ? nil : 1)
+            if stacked, badge != nil { pill }
         }
         .padding(.vertical, 4)
-        .frame(minHeight: 44)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+
+    /// Without a badge its height stays, so the row is as high as the others.
+    @ViewBuilder private var pill: some View {
+        if let badge {
+            AppBadge(text: badge, color: badgeColor, sizedFor: DeviceRowModel.badgeTexts).fixedSize()
+        } else {
+            AppBadge(text: " ", color: .clear).frame(width: 0).hidden()
+        }
     }
 }

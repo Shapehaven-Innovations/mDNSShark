@@ -23,31 +23,19 @@ struct LANSavedRowView: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            // Only the icon dims, so the text keeps full contrast.
-            Image(systemName: record.offlineIcon).font(.title2).foregroundColor(AppColors.info)
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .frame(width: 36)
-                .opacity(Self.dimmedIconOpacity)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: record.offlineTitle).font(.body.weight(.semibold))
-                if let host = record.offlineRawHost {
-                    Text(verbatim: host).font(.body).foregroundColor(.secondary)
-                }
-                Text(maybeLive ? Self.maybeLiveText : Self.lastSeenText(record.lastSeen)).font(.body).foregroundColor(.secondary)
-                if otherNetwork {
-                    Text(verbatim: record.subnetsText).font(.body.monospaced()).foregroundColor(.secondary)
-                }
-            }
-            Spacer()
-            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(.secondary)
-                .accessibilityHidden(true)
+        // Only the icon dims, so the text keeps full contrast.
+        DeviceRowLayout(icon: record.offlineIcon, iconColor: AppColors.info, iconOpacity: Self.dimmedIconOpacity, title: record.offlineTitle) {
+            Text(verbatim: Self.place(record, otherNetwork: otherNetwork))
+        } third: {
+            Text(maybeLive ? Self.maybeLiveText : Self.lastSeenText(record.lastSeen))
         }
-        .padding(.vertical, 4)
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+    }
+
+    /// The name on the network when a saved name replaces it, then the last address, or the address range on another network.
+    static func place(_ record: LANRecord, otherNetwork: Bool) -> String {
+        let address = otherNetwork ? record.subnetsText : record.lastObserved.ip ?? ""
+        let parts = [record.offlineRawHost ?? "", address].filter { !$0.isEmpty }
+        return parts.isEmpty ? "Address unknown" : parts.joined(separator: " · ")
     }
 }
 
