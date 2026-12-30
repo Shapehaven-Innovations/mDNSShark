@@ -106,6 +106,8 @@ struct PacketCaptureScreen: View {
                     }
                     .padding(.vertical, 8)
                 }
+                // The keyboard covers the tab bar, so it leaves as soon as the results are read.
+                .scrollDismissesKeyboard(.immediately)
             }
             .background(Color(.systemGroupedBackground))
             .titleRow(.packets)
@@ -121,7 +123,7 @@ struct PacketCaptureScreen: View {
                     },
                     isPresented: $showWarning
                 )
-                .presentationDetents([PresentationDetent.medium])
+                .presentationDetents([.medium, .large])
             }
             .sheet(isPresented: $showingBluetoothLog) {
                 BLEAdvertisementLogView()

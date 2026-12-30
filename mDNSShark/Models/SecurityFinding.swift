@@ -73,6 +73,10 @@ struct SecurityFinding: Identifiable, Equatable {
     var firstSeen: Date?
     /// True when the latest scan is the first to see it on a device that was known before.
     var isNew = false
+    /// What an SSH server said it accepts, once the user asked it.
+    var loginMethods: String?
+    /// True only when that check got an answer.
+    var knowsLoginMethods = false
 
     init(
         id: UUID = UUID(),
@@ -121,13 +125,16 @@ struct SecurityFinding: Identifiable, Equatable {
 extension SecurityFinding {
     static let advisoryLabel = "Vendor advisory"
 
+    /// The open SSH port itself, not the finding about its algorithms.
+    var isSSH: Bool { source == .portRule && port == 22 && severity == .warning }
+
     /// What the app did not check, so the finding is not read as more than it is.
     var notVerified: [String] {
         let version = "Whether this software version has known vulnerabilities"
         switch (source, port) {
         case (.vendorAdvisory, _): return ["Whether this model and its firmware are affected"]
         case (.bonjourRule, _): return ["Whether the service answers: only its announcement was heard"]
-        case (.portRule, 22?): return ["Which login methods it accepts", version]
+        case (.portRule, 22?): return (isSSH && !knowsLoginMethods ? ["Which login methods it accepts"] : []) + [version]
         case (.portRule, 21?), (.portRule, 23?): return ["Which accounts it accepts: no login was tried", version]
         case (.portRule, 80?), (.portRule, 8080?), (.portRule, 443?), (.portRule, 8443?): return ["The strength of its password: no login was tried", version]
         case (.portRule, 139?), (.portRule, 445?): return ["Which shares open without a password", version]

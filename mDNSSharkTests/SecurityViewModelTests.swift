@@ -269,6 +269,25 @@ struct SecurityViewModelTests {
         #expect(defaults.dictionary(forKey: AcceptedFindings.firstSeenKey)?.isEmpty != false || vm.findings.allSatisfy { !$0.isNew })
     }
 
+    @Test("the login methods an SSH server names stay on its finding until the next scan")
+    func loginMethodsCheck() async {
+        let vm = makeViewModel()
+        let device = DiscoveredDevice(hostname: "router", ipAddress: "192.168.1.1", openPorts: [22]), start = Date()
+        vm.assess(devices: [device], scannedAt: start)
+        await vm.checkLoginMethods(of: device) { ip in ip == "192.168.1.1" ? .methods(["publickey", "password"]) : .unsupported }
+        let ssh = vm.findings.first { $0.port == 22 }
+        #expect(ssh?.loginMethods == "publickey, password" && ssh?.notVerified.contains("Which login methods it accepts") == false)
+        #expect(vm.exportText.contains("Login methods: publickey, password") && vm.checkingLogin.isEmpty)
+        vm.assess(devices: [device])
+        #expect(vm.findings.first { $0.port == 22 }?.loginMethods != nil)
+        await vm.checkLoginMethods(of: device) { _ in .failed("No answer in time") }
+        let failed = vm.findings.first { $0.port == 22 }
+        #expect(failed?.loginMethods == "Not known: No answer in time" && failed?.notVerified.first == "Which login methods it accepts")
+        vm.assess(devices: [device], scannedAt: start.addingTimeInterval(9))
+        #expect(vm.findings.first { $0.port == 22 }?.loginMethods == nil)
+        #expect(await SSHLoginCheck.run(ip: "93.184.216.34") == .failed("Not an address on the local network"))
+    }
+
     // Issue #4: only cleartext-credential open ports are critical.
     @Test("an open VNC port is a warning, not critical")
     func vncOpenPortIsWarning() {

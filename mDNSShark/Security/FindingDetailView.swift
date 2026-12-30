@@ -1,8 +1,10 @@
 // mDNSShark/Security/FindingDetailView.swift
+import DeviceFingerprint
 import SwiftUI
 
 /// One finding on its own page: what it means, its remediation, evidence and what was not verified, and Check again, Accept and Open device.
 struct FindingDetailView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var securityVM: SecurityViewModel
     @EnvironmentObject private var scanVM: NetworkScanViewModel
     /// As it was when the page opened; shown on when the device no longer has it.
@@ -23,6 +25,8 @@ struct FindingDetailView: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 4) {
+                    // The bar cuts a long title at these sizes.
+                    if dynamicTypeSize.isAccessibilitySize { Text(verbatim: finding.title).fontWeight(.bold) }
                     Label(finding.statusLabel, systemImage: finding.statusSymbol).foregroundStyle(finding.statusColor).fontWeight(.semibold)
                     Text(verbatim: finding.deviceName).textSelection(.enabled)
                 }
@@ -72,6 +76,7 @@ struct FindingDetailView: View {
         if device != nil || key != nil {
             Section {
                 if finding.source == .portRule, let device { RecheckButton(device: device) }
+                if finding.isSSH, live != nil, let device, device.deviceType != .paymentTerminal { loginCheck(device) }
                 if key != nil, live != nil {
                     if finding.acceptedAt == nil {
                         Button("Accept", systemImage: "checkmark.circle") { securityVM.setAccepted(Date(), for: finding) }
@@ -83,9 +88,26 @@ struct FindingDetailView: View {
                     NavigationLink { DeviceDetailView(device: device) } label: { Label("Open device", systemImage: device.shownIcon) }
                 }
             } footer: {
-                if key != nil, live != nil { Text(acceptNote) }
+                VStack(alignment: .leading, spacing: 8) {
+                    if key != nil, live != nil { Text(acceptNote) }
+                    if finding.isSSH, live != nil {
+                        Text("Check login methods opens one SSH connection and asks, as user \(SSHLoginMethods.userName), without a password. The device may log it as a failed login.")
+                    }
+                }
             }
         }
+    }
+
+    private func loginCheck(_ device: DiscoveredDevice) -> some View {
+        let isRunning = securityVM.checkingLogin.contains(device.id)
+        return Button { Task { await securityVM.checkLoginMethods(of: device) } } label: {
+            HStack {
+                Label(isRunning ? "Checking…" : "Check login methods", systemImage: "key")
+                Spacer()
+                if isRunning { ProgressView() }
+            }
+        }
+        .disabled(isRunning)
     }
 
     private var acceptNote: String {
@@ -108,6 +130,7 @@ struct FindingDetailView: View {
                 ForEach(facts, id: \.self) { SeenRow(label: $0.label, value: $0.value) }
                 if facts.isEmpty, live != nil { SeenRow(label: "Answer", value: "Accepted a connection") }
             }
+            if let methods = finding.loginMethods { SeenRow(label: "Login methods", value: methods) }
             SeenRow(label: "Found by", value: finding.source == .portRule ? "Port scan" : "Bonjour announcement")
             if let first = finding.firstSeen { SeenRow(label: "On record since", value: first.formatted(date: .abbreviated, time: .shortened)) }
             if let checked = scanVM.recheckedAt[snapshot.deviceID] ?? securityVM.scannedAt {
@@ -159,15 +182,36 @@ private struct SeenRow: View {
     let label: String
     let value: String
 
-    var body: some View {
+    /// A long list, such as SSH algorithms, gets one line per name, so no name is broken.
+    private var items: [String] { value.count > 40 ? value.components(separatedBy: ", ") : [] }
+
+    @ViewBuilder var body: some View {
+        if items.count > 1 { list } else { single }
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).foregroundStyle(.secondary)
+            ForEach(items, id: \.self) { Text(verbatim: $0.wrappingWithoutHyphens(longerThan: 24)).monospaced() }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: "\(label), \(value)"))
+        .contextMenu { copyButton }
+    }
+
+    private var single: some View {
         AdaptiveRow(spacing: 12) {
             Text(label).foregroundStyle(.secondary)
             Text(verbatim: value.wrappingWithoutHyphens(longerThan: 24)).monospaced().frame(maxWidth: .infinity, alignment: .trailing)
                 .multilineTextAlignment(.trailing)
+                // An address never breaks inside a number.
+                .wholeValue(value.count <= 24 && !value.contains(" "))
                 .accessibilityLabel(Text(verbatim: value))
         }
-        .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = value } }
+        .contextMenu { copyButton }
     }
+
+    private var copyButton: some View { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = value } }
 }
 
 /// The flaws of one group, each linked to its NVD page.
@@ -218,7 +262,7 @@ struct FindingDevicesView: View {
 }
 
 extension SecurityFinding {
-    static let advisoryNote = "Known flaws in products from this maker. Not checked on your device."
+    static let advisoryNote = "Known vulnerabilities in products from this maker. Not verified on your device."
 }
 
 /// The ports every checked device is asked about, from the scanner's own list.
@@ -227,9 +271,9 @@ struct CheckedPortsView: View {
         List {
             Section {
                 ForEach(PortScanner.ports(cameraHint: false).sorted(), id: \.self) { port in
-                    HStack {
+                    AdaptiveRow {
                         Text(verbatim: String(port)).monospacedDigit()
-                        Spacer()
+                        Spacer(minLength: 0)
                         Text(PortScanner.serviceNames[port] ?? "").foregroundStyle(.secondary)
                     }
                     .accessibilityElement(children: .combine)

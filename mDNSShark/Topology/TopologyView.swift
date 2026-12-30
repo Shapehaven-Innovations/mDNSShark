@@ -59,6 +59,9 @@ struct TopologyView: View {
     /// Eleven nodes fit the ring at full size; pins can add more, which are drawn smaller.
     static func nodeScale(count: Int) -> CGFloat { min(1, max(0.5, 11 / CGFloat(max(1, count)))) }
 
+    /// A map of up to four nodes needs less room than a full ring.
+    static func canvasHeight(nodes: Int) -> CGFloat { nodes <= 1 ? 160 : nodes <= 4 ? 300 : 400 }
+
     /// The widest ring and labels where no label reaches the box of the next node or leaves the canvas.
     static func ring(count: Int, in size: CGSize) -> (radius: CGSize, labelWidth: CGFloat) {
         let scale = nodeScale(count: count), clear = 22 * scale
@@ -186,7 +189,7 @@ struct TopologyView: View {
                                     // Nodes glide to their new slots when devices join or leave, instead of jumping.
                                     .animation(.snappy(duration: 0.3), value: nodes.map(\.id))
                                 }
-                                .frame(height: 400)
+                                .frame(height: Self.canvasHeight(nodes: nodes.count + (services.isEmpty ? 0 : 1)))
                                 // The map is a fixed drawing; larger text would cover other nodes. Devices has the same facts at full size.
                                 .dynamicTypeSize(...DynamicTypeSize.xLarge)
 
