@@ -5,6 +5,7 @@ final class ManufacturerOSHintTests: XCTestCase {
     func test_synologyAndMikroTik_returnVendorSpecificOS() {
         XCTAssertEqual(inferredOSFamily(forManufacturer: "Synology Inc."), "DSM (Synology, Linux-based, likely)")
         XCTAssertEqual(inferredOSFamily(forManufacturer: "MikroTik"), "RouterOS (MikroTik, Linux-based, likely)")
+        XCTAssertEqual(inferredOSFamily(forManufacturer: "Routerboard.com"), "RouterOS (MikroTik, Linux-based, likely)")
     }
 
     func test_espressif_returnsESPIDF() {
