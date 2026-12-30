@@ -113,6 +113,12 @@ enum LANRouteSelection {
         }
         return nil
     }
+
+    /// The default gateways inside the LAN subnet, in the reported order, without this device's own address or repeats.
+    static func routers(among gateways: [String], in lan: LANIPv4Route) -> [String] {
+        var seen = Set<String>()
+        return gateways.filter { $0 != lan.addressText && $0 != lan.networkText && lan.contains($0) && seen.insert($0).inserted }
+    }
 }
 
 /// An interface the listener opens its sockets on.

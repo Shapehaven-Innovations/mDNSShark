@@ -147,7 +147,7 @@ enum SharedSettings {
         set { suite.set(newValue, forKey: "mdnsListenerStatus") }
     }
 
-    /// When on, the tunnel adds a Wi-Fi subnet included route and `excludeLocalNetworks` flips off, but router traffic stays on Wi-Fi uncaptured.
+    /// When on, the tunnel adds included routes for the Wi-Fi subnet and the router, and `excludeLocalNetworks` flips off.
     static var includeAllNetworksInCapture: Bool {
         get { suite.bool(forKey: "includeAllNetworksInCapture") }
         set { suite.set(newValue, forKey: "includeAllNetworksInCapture") }
