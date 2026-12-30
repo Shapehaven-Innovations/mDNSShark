@@ -1,4 +1,5 @@
 import Foundation
+import Network
 
 /// Remembers which addresses and ports this app's scanner asked, so the Packets tab can hide that traffic.
 /// Kept in memory only: probes from before this launch are unknown.
@@ -11,25 +12,47 @@ final class ScanTrafficLedger: @unchecked Sendable {
         let ip: String
         let port: Int
         let at: Date
+        /// The connection's own port, once the sender knows it.
+        var localPort: Int?
     }
 
     private let lock = NSLock()
     private var stored: [Probe] = []
+    /// How many probes were trimmed, so that an id still finds its probe.
+    private var trimmed = 0
     private var cached: ScanTrafficFilter?
 
-    func record(ip: String, port: Int, at date: Date = Date()) {
+    /// Returns an id for `setLocalPort`.
+    @discardableResult
+    func record(ip: String, port: Int, at date: Date = Date()) -> Int {
         lock.withLock {
+            let id = trimmed + stored.count
             stored.append(Probe(ip: ip, port: port, at: date))
             // Trimmed in large steps, because dropping one probe from the front moves all others.
-            if stored.count >= 2 * Self.maxProbes { stored.removeFirst(stored.count - Self.maxProbes) }
+            if stored.count >= 2 * Self.maxProbes {
+                trimmed += stored.count - Self.maxProbes
+                stored.removeFirst(stored.count - Self.maxProbes)
+            }
+            cached = nil
+            return id
+        }
+    }
+
+    /// Narrows a probe to one connection, so another app's packets to the same address and port stay visible.
+    func setLocalPort(_ localPort: Int?, of id: Int?) {
+        guard let localPort, localPort > 0, let id else { return }
+        lock.withLock {
+            guard stored.indices.contains(id - trimmed), stored[id - trimmed].localPort != localPort else { return }
+            stored[id - trimmed].localPort = localPort
             cached = nil
         }
     }
 
     /// For probes sent through URLSession.
-    func record(_ url: URL) {
-        guard let host = url.host else { return }
-        record(ip: host, port: url.port ?? (url.scheme?.lowercased() == "https" ? 443 : 80))
+    @discardableResult
+    func record(_ url: URL) -> Int? {
+        guard let host = url.host else { return nil }
+        return record(ip: host, port: url.port ?? (url.scheme?.lowercased() == "https" ? 443 : 80))
     }
 
     /// The newest `maxProbes`, oldest first.
@@ -37,7 +60,7 @@ final class ScanTrafficLedger: @unchecked Sendable {
 
     var hasProbes: Bool { lock.withLock { !stored.isEmpty } }
 
-    /// Built again only after another probe, because the packet list asks for it on every update.
+    /// Built again only after another probe or a newly known local port, because the packet list asks for it on every update.
     func filter() -> ScanTrafficFilter {
         lock.withLock {
             if let cached { return cached }
@@ -48,7 +71,15 @@ final class ScanTrafficLedger: @unchecked Sendable {
     }
 }
 
-/// Tells the scanner's own packets by address, port and time.
+extension NWConnection {
+    /// The port this side uses; nil until the connection has a path.
+    var localPort: Int? {
+        guard case .hostPort(_, let port)? = currentPath?.localEndpoint else { return nil }
+        return Int(port.rawValue)
+    }
+}
+
+/// Tells the scanner's own packets by address, port, time and, when the sender knew it, the connection's own port.
 struct ScanTrafficFilter: Sendable {
     /// Longer than any probe's timeout.
     static let secondsAfterProbe: TimeInterval = 10
@@ -58,13 +89,13 @@ struct ScanTrafficFilter: Sendable {
         let port: Int
     }
 
-    private let times: [Target: [Date]]
+    private let probes: [Target: [ScanTrafficLedger.Probe]]
     private let covered: ClosedRange<Date>?
     private let before: TimeInterval, after: TimeInterval
 
     init(probes: [ScanTrafficLedger.Probe], before: TimeInterval = 1, after: TimeInterval = ScanTrafficFilter.secondsAfterProbe) {
         // Packets carry IPv6 addresses without the interface suffix a scan target can have.
-        times = Dictionary(grouping: probes) { Target(ip: String($0.ip.prefix { $0 != "%" }), port: $0.port) }.mapValues { $0.map(\.at) }
+        self.probes = Dictionary(grouping: probes) { Target(ip: String($0.ip.prefix { $0 != "%" }), port: $0.port) }
         let dates = probes.map(\.at)
         covered = dates.min().flatMap { first in dates.max().map { first.addingTimeInterval(-before)...$0.addingTimeInterval(after) } }
         self.before = before
@@ -77,10 +108,11 @@ struct ScanTrafficFilter: Sendable {
               packet.protocolName != "DNS", packet.protocolName != "mDNS" else { return false }
         let isOutbound = packet.direction == .outbound
         guard let port = isOutbound ? packet.destinationPort : packet.sourcePort,
-              let probed = times[Target(ip: isOutbound ? packet.destinationIP : packet.sourceIP, port: port)] else { return false }
+              let probed = probes[Target(ip: isOutbound ? packet.destinationIP : packet.sourceIP, port: port)] else { return false }
+        let localPort = isOutbound ? packet.sourcePort : packet.destinationPort
         return probed.contains {
-            let age = packet.timestamp.timeIntervalSince($0)
-            return age >= -before && age <= after
+            let age = packet.timestamp.timeIntervalSince($0.at)
+            return age >= -before && age <= after && ($0.localPort == nil || $0.localPort == localPort)
         }
     }
 }

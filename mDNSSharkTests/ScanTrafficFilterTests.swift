@@ -1,5 +1,6 @@
 import DeviceFingerprint
 import Foundation
+import Network
 import Testing
 @testable import mDNSShark
 
@@ -9,10 +10,10 @@ struct ScanTrafficFilterTests {
     private let filter = ScanTrafficFilter(probes: [.init(ip: "192.168.1.20", port: 554, at: probed)])
 
     private func packet(to ip: String = "192.168.1.20", port: Int = 554, after seconds: TimeInterval = 0, direction: PacketDirection = .outbound,
-                        name: String = "TCP", decrypted: Int? = nil) -> PacketModel {
+                        local: Int = 51_000, name: String = "TCP", decrypted: Int? = nil) -> PacketModel {
         let isOut = direction == .outbound
         return PacketModel(frameNumber: 1, timestamp: Self.probed + seconds, sourceIP: isOut ? "100.64.0.2" : ip,
-                           destinationIP: isOut ? ip : "100.64.0.2", sourcePort: isOut ? 51_000 : port, destinationPort: isOut ? port : 51_000,
+                           destinationIP: isOut ? ip : "100.64.0.2", sourcePort: isOut ? local : port, destinationPort: isOut ? port : local,
                            protocolName: name, length: 40, info: "SYN", hexDump: "", direction: direction, decryptedSequence: decrypted)
     }
 
@@ -53,6 +54,37 @@ struct ScanTrafficFilterTests {
         #expect(!ScanTrafficLedger().hasProbes && !ScanTrafficLedger().filter().hides(packet()))
     }
 
+    @Test func aKnownLocalPortHidesOnlyThatConnection() {
+        let exact = ScanTrafficFilter(probes: [.init(ip: "192.168.1.20", port: 554, at: Self.probed, localPort: 51_000)])
+        #expect(exact.hides(packet()) && exact.hides(packet(direction: .inbound)))
+        #expect(!exact.hides(packet(local: 51_001)) && !exact.hides(packet(direction: .inbound, local: 51_001)))
+        // The port can belong to another app later.
+        #expect(!exact.hides(packet(after: 11)))
+    }
+
+    @Test func aProbeWithoutALocalPortKeepsTheWiderRule() {
+        let mixed = ScanTrafficFilter(probes: [.init(ip: "192.168.1.20", port: 554, at: Self.probed, localPort: 51_000),
+                                               .init(ip: "192.168.1.20", port: 554, at: Self.probed + 60)])
+        #expect(!mixed.hides(packet(after: 5, local: 51_001)) && mixed.hides(packet(after: 61, local: 51_001)))
+    }
+
+    @Test func aLocalPortReachesItsOwnProbe() {
+        let ledger = ScanTrafficLedger()
+        let first = ledger.record(ip: "192.168.1.20", port: 554, at: Self.probed)
+        let second = ledger.record(ip: "192.168.1.20", port: 554, at: Self.probed)
+        #expect(ledger.filter().hides(packet(local: 51_002)))
+        ledger.setLocalPort(51_001, of: second)
+        ledger.setLocalPort(51_000, of: first)
+        ledger.setLocalPort(nil, of: first)
+        #expect(ledger.probes().map(\.localPort) == [51_000, 51_001])
+        #expect(!ledger.filter().hides(packet(local: 51_002)))
+        for port in 0..<(2 * ScanTrafficLedger.maxProbes) { ledger.record(ip: "192.168.1.9", port: port) }
+        ledger.setLocalPort(1, of: first)
+        let last = ledger.record(ip: "192.168.1.20", port: 80)
+        ledger.setLocalPort(51_003, of: last)
+        #expect(ledger.probes().filter { $0.localPort != nil }.map(\.port) == [80])
+    }
+
     @Test func ledgerKeepsTheNewestProbes() {
         let ledger = ScanTrafficLedger()
         let count = 2 * ScanTrafficLedger.maxProbes + 5
@@ -83,8 +115,24 @@ struct ScanTrafficFilterTests {
         _ = await NetBIOSProbe().probe(ip: "127.0.0.1", pacer: pacer, timeout: 0.1)
         _ = await ASUSDiscoveryProbe().probe(ip: "127.0.0.1", pacer: pacer, timeout: 0.1)
         _ = await UbiquitiDiscoveryProbe().probe(ip: "127.0.0.1", pacer: pacer, timeout: 0.1)
-        let ports = ScanTrafficLedger.shared.probes().filter { $0.ip == "127.0.0.1" && $0.at >= before }.map(\.port)
-        #expect(Set(ports).isSuperset(of: [9, 11, 80, 137, 9_999, 10_001]))
+        let probes = ScanTrafficLedger.shared.probes().filter { $0.ip == "127.0.0.1" && $0.at >= before }
+        #expect(Set(probes.map(\.port)).isSuperset(of: [9, 11, 80, 137, 9_999, 10_001]))
+    }
+
+    @Test func aScannedOpenPortKnowsItsLocalPort() async throws {
+        let listener = try NWListener(using: .tcp, on: .any)
+        listener.newConnectionHandler = { $0.start(queue: .global()) }
+        await withCheckedContinuation { ready in
+            listener.stateUpdateHandler = { if case .ready = $0 { ready.resume() } }
+            listener.start(queue: .global())
+        }
+        defer { listener.cancel() }
+        let port = Int(try #require(listener.port).rawValue)
+        _ = await withCheckedContinuation { done in
+            PortScanner().scan(ip: "127.0.0.1", ports: [port], timeout: 1) { done.resume(returning: $0) }
+        }
+        let probe = try #require(ScanTrafficLedger.shared.probes().last { $0.ip == "127.0.0.1" && $0.port == port })
+        #expect(try #require(probe.localPort) != port)
     }
 
     @Test func theListIsFilteredBetweenChipAndSearch() {
