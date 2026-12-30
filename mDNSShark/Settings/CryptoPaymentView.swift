@@ -3,7 +3,7 @@ import SwiftUI
 /// How to pay with crypto through an Apple gift card. Text only: the purchase itself is always Apple's own.
 struct CryptoPaymentView: View {
     private static let steps = [
-        "Buy a US Apple gift card with crypto from a third party, such as Bitrefill.",
+        "Buy a US Apple gift card with crypto from a third-party seller. Bitrefill is one option.",
         "Redeem it in the App Store. The amount is added to your Apple Account balance.",
         "Buy Pro Tools or a TLS Inspection plan here as usual. Apple uses your balance first."
     ]
