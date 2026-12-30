@@ -28,11 +28,11 @@ struct DeviceRowModelTests {
     }
 
     @Test("second line is address, maker and type") func detail() {
-        #expect(model(nas).detail == "192.168.1.30 · Synology printer")
+        #expect(model(nas).address == "192.168.1.30" && model(nas).maker == "Synology printer")
         var plain = DiscoveredDevice(hostname: "a", ipAddress: "192.168.1.9")
-        #expect(model(plain).detail == "192.168.1.9")
+        #expect(model(plain).address == "192.168.1.9" && model(plain).maker.isEmpty)
         plain.hostname = "192.168.1.9"
-        #expect(model(plain).detail == "192.168.1.9", "every row keeps three lines")
+        #expect(model(plain).address == "192.168.1.9", "every row keeps three lines")
     }
 
     @Test("the MAC line is the literal address, or says why there is none") func mac() {

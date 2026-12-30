@@ -30,6 +30,8 @@ struct DevicesView: View {
 
     @AppStorage(FoldedSections.devicesKey) private var folded = FoldedSections.devicesDefault
 
+    @State private var listHeight: CGFloat = 0
+
     private var accessState: BluetoothAccessState {
         BluetoothAccessState.from(authorization: bluetoothVM.authorization, power: bluetoothVM.powerState)
     }
@@ -119,6 +121,7 @@ struct DevicesView: View {
         .listSectionSpacing(.compact)
         .animation(.default, value: plan.sections.flatMap(\.rows).map(\.id))
         .animation(.default, value: folded)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
         .sheet(item: $editingDevice) { device in
             LANRecordEditSheet(device: device, isOwnPhone: device.isOwnPhone(ownKeys: scanVM.ownAddressMatchKeys))
         }
@@ -378,7 +381,7 @@ struct DevicesView: View {
     @ViewBuilder private var emptyState: some View {
         switch filter {
         case .lan:
-            ScanEmptyState(symbol: "laptopcomputer.and.iphone", title: "No devices yet", text: ScanEmptyState.scanForDevices, fillsScreen: true)
+            ScanEmptyState(symbol: "laptopcomputer.and.iphone", title: "No devices yet", text: ScanEmptyState.scanForDevices, listHeight: listHeight)
         case .bluetooth:
             if accessState == .ready, !bluetoothVM.isScanning {
                 Text(bluetoothVM.hasScannedThisSession ? "No Bluetooth devices nearby." : "Tap the Bluetooth button to list nearby devices.")

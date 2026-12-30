@@ -12,8 +12,9 @@ struct DeviceRowModel: Equatable {
 
     let icon: String
     let title: String
-    /// "192.168.1.30 · Synology NAS". A device known only by its address repeats it, so every row has three lines.
-    let detail: String
+    /// "192.168.1.30" and "Synology NAS". A device known only by its address repeats it, so every row has three lines.
+    let address: String
+    let maker: String
     let mac: String
     /// True for a real address, which must stay on one line; the "MAC unknown" notes may wrap.
     let macIsAddress: Bool
@@ -33,8 +34,8 @@ struct DeviceRowModel: Equatable {
         title = device.listName
         // The title already names the maker.
         let maker = device.makerName != nil ? "" : [device.manufacturer, Self.typeName(device.shownType)].compactMap { $0 }.joined(separator: " ")
-        let parts = [title == device.ipAddress ? "" : device.ipAddress, maker].filter { !$0.isEmpty }
-        detail = parts.isEmpty ? device.ipAddress : parts.joined(separator: " · ")
+        self.maker = maker
+        address = title == device.ipAddress && !maker.isEmpty ? "" : device.ipAddress
         let shownMAC = device.macDisplay(isOwnPhone: isOwnPhone)
         switch shownMAC {
         case "Unknown": mac = "MAC unknown"
@@ -85,13 +86,16 @@ struct DeviceRowView: View {
         }
     }
 
+    /// The address comes before the longer marks and the maker, so a full line never cuts it.
     private var secondLine: Text {
-        var line = model.isNew ? Text("New").fontWeight(.medium).foregroundStyle(AppColors.infoText) + Text(verbatim: " · ") : Text(verbatim: "")
-        for mark in model.marks {
+        var parts: [Text] = model.isNew ? [Text("New").fontWeight(.medium).foregroundStyle(AppColors.infoText)] : []
+        if !model.address.isEmpty { parts.append(Text(verbatim: model.address)) }
+        parts += model.marks.map { mark in
             let text = Text(verbatim: mark.text).fontWeight(.medium)
-            line = line + (mark.isCritical ? text.foregroundStyle(AppColors.criticalText) : text) + Text(verbatim: " · ")
+            return mark.isCritical ? text.foregroundStyle(AppColors.criticalText) : text
         }
-        return line + Text(verbatim: model.detail)
+        if !model.maker.isEmpty { parts.append(Text(verbatim: model.maker)) }
+        return parts.dropFirst().reduce(parts.first ?? Text(verbatim: "")) { $0 + Text(verbatim: " · ") + $1 }
     }
 }
 

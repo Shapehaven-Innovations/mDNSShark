@@ -5,29 +5,21 @@ import SwiftUI
 struct ScanEmptyState: View {
     static let scanForDevices = "Tap Scan to find the devices on your network."
 
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var scanVM: NetworkScanViewModel
     let symbol: String
     let title: String
     let text: String
-    /// Centres it in the space under the top controls, for a screen that shows nothing else.
-    var fillsScreen = false
+    /// The height of the list around it: centres it there, for a screen that shows nothing else.
+    var listHeight: CGFloat = 0
 
     var body: some View {
-        // At accessibility sizes the text may need more than the screen, so it keeps its own height.
-        if fillsScreen, !dynamicTypeSize.isAccessibilitySize {
-            content.containerRelativeFrame(.vertical) { height, _ in max(height - 120, 280) }
-        } else {
-            content
-        }
-    }
-
-    private var content: some View {
         ContentUnavailableView {
             Label(scanVM.isScanning ? "Scanning…" : title, systemImage: symbol)
         } description: {
             if !scanVM.isScanning { Text(text) }
         }
+        // Less the controls above it. A minimum, so large text can still take more.
+        .frame(minHeight: max(listHeight - 120, 0))
     }
 }
 

@@ -12,6 +12,7 @@ struct TopologyView: View {
     // already-open detail view keeps reflecting enrichment as it streams
     // in, instead of getting stuck on "Unknown" if tapped before it lands.
     @State private var selectedDeviceID: UUID? = nil
+    @State private var listHeight: CGFloat = 0
     @State private var navigateToDetail = false
     // Fallback while a rescan has not re-found the tapped device, so the pushed screen never goes blank.
     @State private var selectedDevice: DiscoveredDevice? = nil
@@ -97,7 +98,7 @@ struct TopologyView: View {
                     TabBannerCards(tab: .topology)
                     if scanVM.devices.isEmpty && services.isEmpty {
                         ScanEmptyState(symbol: "point.3.connected.trianglepath.dotted", title: "No devices yet",
-                                       text: ScanEmptyState.scanForDevices, fillsScreen: true)
+                                       text: ScanEmptyState.scanForDevices, listHeight: listHeight)
                     } else {
                         CardView {
                             VStack(alignment: .leading, spacing: 0) {
@@ -216,6 +217,7 @@ struct TopologyView: View {
                 }
                 .padding(.top, 8)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
             .background(Color(.systemGroupedBackground))
             .titleRow(.topology)
             .onLinkArrival {

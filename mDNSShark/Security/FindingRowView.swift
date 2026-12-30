@@ -15,7 +15,7 @@ struct FindingRowView: View {
             Image(systemName: finding.statusSymbol).foregroundStyle(finding.statusColor).frame(minWidth: 28).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: finding.title).fontWeight(.semibold).foregroundStyle(.primary)
-                if isNew || place != nil { secondLine.foregroundStyle(.secondary).truncationMode(.middle) }
+                if isNew || place != nil { secondLine.foregroundStyle(.secondary) }
             }
             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -31,10 +31,22 @@ struct FindingRowView: View {
         .accessibilityLabel(Text(verbatim: [finding.statusLabel, finding.title, isNew ? SecurityListText.new : nil, place].compactMap { $0 }.joined(separator: ", ")))
     }
 
-    private var secondLine: Text {
-        guard isNew else { return Text(verbatim: place ?? "") }
-        let new = Text("New").fontWeight(.medium).foregroundStyle(AppColors.infoText)
-        return place.map { new + Text(verbatim: " · \($0)") } ?? new
+    /// Name and the rest apart, so a long name is cut before the address and the port are.
+    private var secondLine: some View {
+        let parts = (place ?? "").components(separatedBy: " · ")
+        let hasName = group.count <= 1 && showDeviceName && parts.count > 1
+        let rest = (hasName ? Array(parts.dropFirst()) : parts).joined(separator: " · ")
+        let new = isNew ? Text("New").fontWeight(.medium).foregroundStyle(AppColors.infoText) + Text(verbatim: place == nil ? "" : " · ") : Text(verbatim: "")
+        return Group {
+            if hasName, !dynamicTypeSize.isAccessibilitySize {
+                HStack(spacing: 0) {
+                    new + Text(verbatim: parts[0])
+                    Text(verbatim: " · \(rest)").layoutPriority(1)
+                }
+            } else {
+                new + Text(verbatim: place ?? "")
+            }
+        }
     }
 
     private var isNew: Bool { finding.isNew || group.contains(where: \.isNew) }
