@@ -97,8 +97,7 @@ struct TopologyView: View {
                     TabBannerCards(tab: .topology)
                     if scanVM.devices.isEmpty && services.isEmpty {
                         ScanEmptyState(symbol: "point.3.connected.trianglepath.dotted", title: "No devices yet",
-                                       text: "Scan to discover your network.")
-                            .padding(.top, 40)
+                                       text: ScanEmptyState.scanForDevices, fillsScreen: true)
                     } else {
                         CardView {
                             VStack(alignment: .leading, spacing: 0) {

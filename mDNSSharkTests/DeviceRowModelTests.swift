@@ -32,7 +32,7 @@ struct DeviceRowModelTests {
         var plain = DiscoveredDevice(hostname: "a", ipAddress: "192.168.1.9")
         #expect(model(plain).detail == "192.168.1.9")
         plain.hostname = "192.168.1.9"
-        #expect(model(plain).detail == nil)
+        #expect(model(plain).detail == "192.168.1.9", "every row keeps three lines")
     }
 
     @Test("the MAC line is the literal address, or says why there is none") func mac() {

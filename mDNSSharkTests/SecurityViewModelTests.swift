@@ -346,25 +346,25 @@ struct SecurityViewModelTests {
     }
 
     @Test("the list texts say what was looked for, and count what is new") func listTexts() {
-        #expect(SecurityFilter.all.emptyText(ScanCoverage(checked: 3, notProbed: 0)) == "No findings on the checked ports.")
-        #expect(SecurityFilter.all.emptyText(ScanCoverage(checked: 0, notProbed: 3)) == "Nothing checked")
-        #expect(SecurityFilter.only(.critical).emptyText(nil) == "No critical findings on the checked ports.")
+        #expect(SecurityListText.empty(ScanCoverage(checked: 3, notProbed: 0)) == "No findings on the checked ports.")
+        #expect(SecurityListText.empty(ScanCoverage(checked: 0, notProbed: 3)) == "Nothing checked")
         #expect(SecurityListText.scanned(at: nil, new: 2) == nil)
         #expect(SecurityListText.scanned(at: Date(), new: 0)?.contains("new") == false)
         #expect(SecurityListText.scanned(at: Date(), new: 2)?.hasSuffix(" · 2 new since the last scan") == true)
     }
 
-    @Test("devices are listed by their worst finding, with their findings worst first") func byDevice() {
+    @Test("the list has a section per severity, worst first, then the accepted findings") func sections() throws {
         let vm = makeViewModel()
-        let web = DiscoveredDevice(hostname: "web", ipAddress: "192.168.1.10", openPorts: [80], probesSettled: true)
-        let telnet = DiscoveredDevice(hostname: "telnet", ipAddress: "192.168.1.11", openPorts: [23, 80], probesSettled: true)
-        let one = DiscoveredDevice(hostname: "a-one", ipAddress: "192.168.1.12", openPorts: [5900], probesSettled: true)
-        let two = DiscoveredDevice(hostname: "b-two", ipAddress: "192.168.1.13", openPorts: [5900, 3389], probesSettled: true)
-        vm.assess(devices: [web, one, two, telnet])
-        let groups = SecurityViewModel.groupedByDeviceID(vm.openFindings)
-        #expect(groups.map(\.id) == [telnet.id, two.id, one.id, web.id])
-        #expect(groups[0].findings.map(\.severity) == [.critical, .informational])
-        #expect(SecurityFilter.allCases.map(\.label) == ["All findings", "Critical", "Warnings", "Informational", "Accepted"])
+        let telnet = DiscoveredDevice(hostname: "telnet", ipAddress: "192.168.1.11", openPorts: [23, 5900], probesSettled: true)
+        let vnc = DiscoveredDevice(hostname: "vnc", ipAddress: "192.168.1.12", openPorts: [5900], probesSettled: true)
+        vm.assess(devices: [vnc, telnet])
+        let sections = SecurityListSection.all(open: vm.openFindings, accepted: [])
+        #expect(sections.map(\.title) == ["Critical", "Warnings"], "empty sections are left out")
+        #expect(sections.map { $0.groups.count } == [1, 1])
+        #expect(sections[1].groups[0].findings.count == 2, "one row stands for both devices")
+        let accepted = SecurityListSection.all(open: [], accepted: vm.openFindings)
+        #expect(accepted.map(\.title) == ["Accepted"] && accepted[0].groups.count == 2)
+        #expect(FoldedSections.securityDefault == FoldedSections(titles: ["Informational", "Accepted"]))
     }
 
     @Test("every checked port has a name") func portNames() {

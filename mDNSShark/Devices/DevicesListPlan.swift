@@ -95,19 +95,9 @@ struct DevicesListPlan: Equatable {
     }
 }
 
-/// Which sections of the LAN list are folded, as one stored string.
-struct FoldedSections: RawRepresentable, Equatable {
-    static let storageKey = "foldedDeviceSections"
-    static let `default` = FoldedSections(titles: [DevicesListPlan.notSeenTitle, DevicesListPlan.otherNetworksTitle, DevicesListPlan.changesTitle])
-
-    private(set) var titles: Set<String>
-
-    init(titles: Set<String>) { self.titles = titles }
-    init(rawValue: String) { titles = Set(rawValue.split(separator: "|").map(String.init)) }
-    var rawValue: String { titles.sorted().joined(separator: "|") }
-
-    func contains(_ title: String) -> Bool { titles.contains(title) }
-    mutating func toggle(_ title: String) { titles.formSymmetricDifference([title]) }
+extension FoldedSections {
+    static let devicesKey = "foldedDeviceSections"
+    static let devicesDefault = FoldedSections(titles: [DevicesListPlan.notSeenTitle, DevicesListPlan.otherNetworksTitle, DevicesListPlan.changesTitle])
 }
 
 /// What the Bluetooth part of Devices can show, from authorization first and then the radio's power.

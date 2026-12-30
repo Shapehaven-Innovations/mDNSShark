@@ -149,7 +149,7 @@ import DeviceFingerprint
     }
 
     @Test func foldsAreRememberedAsText() {
-        var folded = FoldedSections.default
+        var folded = FoldedSections.devicesDefault
         #expect(folded.contains(DevicesListPlan.notSeenTitle) && !folded.contains(DevicesListPlan.onlineTitle))
         folded.toggle(DevicesListPlan.notSeenTitle)
         folded.toggle(DevicesListPlan.onlineTitle)

@@ -2,24 +2,22 @@
 import SwiftUI
 import WidgetSnapshot
 
-/// One finding in a list: what it is, where, and the first thing to do. One text size, with weight and colour for order.
+/// One finding in a list: what it is and where, one line each. The remediation is on its page.
 struct FindingRowView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let finding: SecurityFinding
     /// All findings with this title, when the row stands for several devices.
     var group: [SecurityFinding] = []
     var showDeviceName = true
-    var showStep = true
 
     var body: some View {
         AdaptiveRow(spacing: 12) {
             Image(systemName: finding.statusSymbol).foregroundStyle(finding.statusColor).frame(minWidth: 28).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: finding.title).fontWeight(.semibold).foregroundStyle(.primary)
-                if isNew { Text(SecurityListText.new).fontWeight(.semibold).foregroundStyle(.secondary) }
-                if let place { Text(verbatim: place).foregroundStyle(.secondary) }
-                if showStep, let step = finding.steps.first { Text(verbatim: step.text).foregroundStyle(.primary) }
+                if isNew || place != nil { secondLine.foregroundStyle(.secondary).truncationMode(.middle) }
             }
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
             .frame(maxWidth: .infinity, alignment: .leading)
             if !dynamicTypeSize.isAccessibilitySize {
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
@@ -30,7 +28,13 @@ struct FindingRowView: View {
         .padding(.vertical, 4)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(verbatim: ([finding.statusLabel, finding.title, isNew ? SecurityListText.new : nil, place] + [showStep ? finding.steps.first?.text : nil]).compactMap { $0 }.joined(separator: ", ")))
+        .accessibilityLabel(Text(verbatim: [finding.statusLabel, finding.title, isNew ? SecurityListText.new : nil, place].compactMap { $0 }.joined(separator: ", ")))
+    }
+
+    private var secondLine: Text {
+        guard isNew else { return Text(verbatim: place ?? "") }
+        let new = Text("New").fontWeight(.medium).foregroundStyle(AppColors.infoText)
+        return place.map { new + Text(verbatim: " · \($0)") } ?? new
     }
 
     private var isNew: Bool { finding.isNew || group.contains(where: \.isNew) }

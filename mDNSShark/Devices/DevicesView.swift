@@ -28,7 +28,7 @@ struct DevicesView: View {
     /// Read here so changing the Settings choice re-sorts the list at once.
     @AppStorage(LANViewOrder.storageKey) private var lanOrderRaw = LANViewOrder.default.rawValue
 
-    @AppStorage(FoldedSections.storageKey) private var folded = FoldedSections.default
+    @AppStorage(FoldedSections.devicesKey) private var folded = FoldedSections.devicesDefault
 
     private var accessState: BluetoothAccessState {
         BluetoothAccessState.from(authorization: bluetoothVM.authorization, power: bluetoothVM.powerState)
@@ -96,7 +96,7 @@ struct DevicesView: View {
         List {
             Section {
                 filterPicker
-                networkLine
+                if !plan.isEmpty || !scanVM.unattachedServices.isEmpty { networkLine }
                 if scanVM.showsFewDevicesHint { FewDevicesNote().clearListRow() }
             }
             TabBanners(tab: .devices)
@@ -187,30 +187,8 @@ struct DevicesView: View {
         }
     }
 
-    /// A section whose header folds it; what is folded is remembered.
     private func foldable(_ section: DevicesListPlan.Section, footer: String? = nil, @ViewBuilder content: () -> some View) -> some View {
-        let isFolded = folded.contains(section.title)
-        return Section {
-            if !isFolded { content() }
-        } header: {
-            Button { folded.toggle(section.title) } label: {
-                HStack(spacing: 8) {
-                    Text(section.title).fontWeight(.semibold).foregroundStyle(Color.primary)
-                    Text(verbatim: "\(section.rows.count + section.hidden)").monospacedDigit().foregroundStyle(Color.secondary)
-                    Spacer(minLength: 0)
-                    Image(systemName: isFolded ? "chevron.right" : "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(AppColors.infoText)
-                }
-                .font(.body).textCase(nil)
-                .frame(minHeight: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(section.title), \(section.rows.count + section.hidden)")
-            .accessibilityValue(isFolded ? "Collapsed" : "Expanded")
-            .accessibilityAddTraits([.isHeader, .isButton])
-        } footer: {
-            if !isFolded, let footer { Text(footer) }
-        }
+        FoldableSection(title: section.title, count: section.rows.count + section.hidden, footer: footer, folded: $folded, content: content)
     }
 
     /// The latest scan's changes, with the way to the full history in its last row.
@@ -400,7 +378,7 @@ struct DevicesView: View {
     @ViewBuilder private var emptyState: some View {
         switch filter {
         case .lan:
-            ScanEmptyState(symbol: "magnifyingglass", title: "No devices yet", text: "Scan to find the devices on your network.")
+            ScanEmptyState(symbol: "laptopcomputer.and.iphone", title: "No devices yet", text: ScanEmptyState.scanForDevices, fillsScreen: true)
         case .bluetooth:
             if accessState == .ready, !bluetoothVM.isScanning {
                 Text(bluetoothVM.hasScannedThisSession ? "No Bluetooth devices nearby." : "Tap the Bluetooth button to list nearby devices.")
