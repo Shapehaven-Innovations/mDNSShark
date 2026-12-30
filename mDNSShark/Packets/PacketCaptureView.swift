@@ -18,6 +18,7 @@ enum PacketsSegment: String, CaseIterable, Identifiable {
 }
 
 struct PacketCaptureScreen: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject var captureManager: PacketCaptureManager
     @ObservedObject private var exchanges: ExchangeStore
     @StateObject private var packetDevices: PacketDevicesSource
@@ -178,8 +179,9 @@ struct PacketCaptureScreen: View {
         }
         // The keyboard covers the tab bar, so it leaves as soon as the results are read.
         .scrollDismissesKeyboard(.immediately)
-        // Pulled down when it is empty; a search that is on stays in sight.
-        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: isSearching ? .always : .automatic), prompt: "Search traffic")
+        // Hides on scroll when it is empty; a search that is on stays in sight. At accessibility sizes a field that hides is
+        // drawn too low for its text, so it stays too.
+        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: isSearching || dynamicTypeSize.isAccessibilitySize ? .always : .automatic), prompt: "Search traffic")
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
     }
@@ -232,7 +234,7 @@ struct PacketCaptureScreen: View {
             if segment == .requests {
                 Button { openRequest = .new } label: { Image(systemName: "plus.circle.fill").font(.title3).tapTarget() }
                     .accessibilityLabel("New request")
-            } else if !captureManager.packets.isEmpty || canExport {
+            } else if canFilterScan || canExport {
                 moreMenu
             }
         }
@@ -241,12 +243,13 @@ struct PacketCaptureScreen: View {
         .padding(.horizontal, 16).padding(.top, 8)
     }
 
+    private var canFilterScan: Bool { !captureManager.packets.isEmpty && !showsExchanges }
     private var canExport: Bool { captureManager.hasCapture && !captureManager.isCapturing }
 
     private var moreMenu: some View {
         let canHide = ScanTrafficLedger.shared.hasProbes
         return Menu {
-            if !captureManager.packets.isEmpty, !showsExchanges {
+            if canFilterScan {
                 Section {
                     Toggle("Hide my scan traffic", isOn: $hideOwnScan).disabled(!canHide)
                     // Short sentences, because a menu cuts text after three lines.
