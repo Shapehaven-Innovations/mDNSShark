@@ -13,11 +13,16 @@ enum HexDump {
         .joined(separator: "\n")
     }
 
+    /// The bytes of the space-separated hex stored in packets.log, without the line that counts what was left out.
+    static func bytes(stored raw: String) -> [UInt8] {
+        (raw.split(separator: "\n", maxSplits: 1).first ?? "").split(separator: " ").compactMap { UInt8($0, radix: 16) }
+    }
+
     /// The same for the space-separated hex stored in packets.log. A capped dump ends with a line that counts
     /// the bytes left out; it is shown as is.
     static func format(stored raw: String) -> String {
         let parts = raw.split(separator: "\n", maxSplits: 1)
-        let bytes = (parts.first ?? "").split(separator: " ").compactMap { UInt8($0, radix: 16) }
+        let bytes = bytes(stored: raw)
         guard !bytes.isEmpty else { return raw }
         return format(bytes) + (parts.count > 1 ? "\n" + parts[1] : "")
     }

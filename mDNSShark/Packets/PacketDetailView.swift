@@ -2,14 +2,27 @@
 import SwiftUI
 
 struct PacketDetailView: View {
-    let packet: PacketModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var packet: PacketModel
+    private let list: [PacketModel]
+    private let names: PacketNames
+    private let showConnection: ((String) -> Void)?
+
+    init(packet: PacketModel, list: [PacketModel] = [], names: PacketNames = PacketNames(), showConnection: ((String) -> Void)? = nil) {
+        _packet = State(initialValue: packet)
+        self.list = list
+        self.names = names
+        self.showConnection = showConnection
+    }
 
     static let proxiedNote = "The payload is what the server sent. Headers, sequence numbers, window size and timing are the relay's (stream-proxied, not wire-captured)."
     /// The packet itself does not record whether its connection was inspected.
     static let inspectedNote = "Stream-proxied, not wire-captured. If TLS Inspection was on, mDNSShark answered this handshake and encrypted these bytes itself, so they are not the server's; the decrypted request shows what the server sent. Without it, the payload is the server's."
 
     var body: some View {
-        ScrollView {
+        // Decoded once per update; a decrypted request's bytes are plain text, not a packet.
+        let groups = packet.isDecryptedRequest ? [] : PacketFields.groups(HexDump.bytes(stored: packet.hexDump))
+        return ScrollView {
             VStack(spacing: 16) {
                 CardView {
                     VStack(alignment: .leading, spacing: 10) {
@@ -27,9 +40,10 @@ struct PacketDetailView: View {
                             row("Frame", packet.frameLabel)
                         }
                         row("Timestamp",   packet.formattedTimestamp)
+                        if let name = names.name(of: packet) { row("Remote name", name) }
                         row("Source",      packet.sourceIP + (packet.sourcePort.map { ":\($0)" } ?? ""))
                         row("Destination", packet.destinationIP + (packet.destinationPort.map { ":\($0)" } ?? ""))
-                        row("Protocol",    packet.protocolName)
+                        row("Protocol", protocolText(groups))
                         row("Length",      "\(packet.length) bytes")
                         if !packet.info.isEmpty { row("Info", packet.info) }
                         if (packet.isReconstructed || packet.hasRelayHeaders) && !packet.isDecryptedRequest {
@@ -67,6 +81,22 @@ struct PacketDetailView: View {
                             .padding(10)
                             .background(Color.orange.opacity(0.08))
                             .cornerRadius(8)
+                        }
+                    }
+                }
+                if let showConnection, let search = packet.connectionSearch {
+                    Button {
+                        showConnection(search)
+                        dismiss()
+                    } label: {
+                        Label("Show this connection", systemImage: "line.3.horizontal.decrease").frame(maxWidth: .infinity).tapTarget()
+                    }
+                    .buttonStyle(.bordered)
+                }
+                ForEach(groups, id: \.self) { group in
+                    TitledCard(title: group.title) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            ForEach(Array(group.fields.enumerated()), id: \.offset) { row($0.element.label, $0.element.value) }
                         }
                     }
                 }
@@ -115,6 +145,32 @@ struct PacketDetailView: View {
             .padding(.horizontal).padding(.top, 8)
         }
         .detailScreen(packet.isDecryptedRequest ? "Decrypted \(packet.frameLabel)" : "Frame \(packet.frameNumber)")
+        .toolbar {
+            // Looked up each time, because the list can change while the page is open.
+            if let position = list.firstIndex(where: { $0.id == packet.id }) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button("Previous packet", systemImage: "chevron.up") { show(position - 1) }.disabled(position == 0)
+                    Button("Next packet", systemImage: "chevron.down") { show(position + 1) }.disabled(position + 1 >= list.count)
+                }
+            }
+        }
+    }
+
+    private func show(_ index: Int) {
+        guard list.indices.contains(index) else { return }
+        packet = list[index]
+    }
+
+    /// Says so when only the port number, and nothing in the packet, makes it HTTP or HTTPS.
+    private func protocolText(_ groups: [PacketFields.Group]) -> String {
+        let content = groups.first { $0.title == "Content" }?.fields.first?.value
+        let isTLS = content?.hasPrefix("TLS ") == true
+        let isGuess = switch packet.protocolName {
+        case "HTTPS": !isTLS && !packet.isDecryptedRequest
+        case "HTTP": content == nil || isTLS
+        default: false
+        }
+        return isGuess ? "\(packet.protocolName), by port number" : packet.protocolName
     }
 
     private func row(_ label: String, _ value: String) -> some View {

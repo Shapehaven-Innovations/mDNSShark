@@ -3,6 +3,8 @@ import SwiftUI
 
 struct PacketRowView: View {
     let packet: PacketModel
+    /// The remote end's name in this capture, when a DNS reply or a TLS handshake gave one.
+    var name: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -16,7 +18,8 @@ struct PacketRowView: View {
                     tag("reconstructed", AppColors.warningText)
                 }
             }
-            Text(verbatim: "\(packet.sourceIP) → \(packet.destinationIP)").font(.subheadline.weight(.semibold))
+            if let name { Text(verbatim: (packet.direction == .outbound ? "to " : "from ") + name).font(.subheadline.weight(.semibold)) }
+            Text(verbatim: "\(packet.sourceIP) → \(packet.destinationIP)").font(name == nil ? .subheadline.weight(.semibold) : .footnote)
             Text(verbatim: "\(packet.formattedTimestamp) · \(packet.length) bytes")
                 .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
             if !packet.info.isEmpty {

@@ -106,6 +106,7 @@
 				MDNSListener.swift,
 				PacketDirection.swift,
 				PacketLogWriter.swift,
+				PacketDecoder.swift,
 				PacketParser.swift,
 				PCAPWriter.swift,
 				RelayPacing.swift,
