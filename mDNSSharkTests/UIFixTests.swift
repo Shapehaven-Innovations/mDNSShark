@@ -42,6 +42,13 @@ struct UIFixTests {
         #expect(ring.labelWidth >= 110 && ring.radius.width + ring.labelWidth / 2 <= 311 / 2 + 0.01)
     }
 
+    /// The outermost nodes, or the hub when it is lowest, touch the top and bottom of the map.
+    @Test(arguments: [1, 2, 3, 4, 5, 10, 11]) func theMapFillsItsHeight(count: Int) {
+        let ring = TopologyView.ring(count: count, in: CGSize(width: 361, height: 520)), half = 37 * TopologyView.nodeScale(count: count)
+        let ys = [ring.hubY] + (0..<count).map { ring.hubY - ring.radius.height * cos(2 * .pi / CGFloat(count) * CGFloat($0)) }
+        #expect(abs((ys.min() ?? 0) - half) < 0.01 && abs((ys.max() ?? 0) - (520 - half)) < 0.01)
+    }
+
     /// The top node's label sits beside the boxes of its two neighbours.
     @Test(arguments: [5, 8, 10, 11, 22, 40], [256.0, 311, 361]) func mapLabelsStayClearOfTheNextBox(count: Int, width: Double) {
         let ring = TopologyView.ring(count: count, in: CGSize(width: width, height: 470))

@@ -63,16 +63,19 @@ struct TopologyView: View {
     static func minCanvasHeight(nodes: Int) -> CGFloat { nodes <= 1 ? 160 : nodes <= 4 ? 400 : 470 }
 
     /// The widest ring and labels where no label reaches the box of the next node or leaves the canvas.
-    static func ring(count: Int, in size: CGSize) -> (radius: CGSize, labelWidth: CGFloat) {
+    /// An odd ring reaches less far down than up, so the hub moves down and the ring grows to fill the height.
+    static func ring(count: Int, in size: CGSize) -> (radius: CGSize, labelWidth: CGFloat, hubY: CGFloat) {
         let scale = nodeScale(count: count), clear = 22 * scale
+        let lowest = count % 2 == 0 ? 1 : max(0, cos(.pi / CGFloat(max(1, count))))
+        // A node is about 74 points high.
+        let height = max(0, (size.height - 74 * scale) / (1 + lowest)), hubY = size.height / 2 + height * (1 - lowest) / 2
         // Up to two nodes stand above and below the hub, so nothing is beside a label.
-        if count <= 2 { return (CGSize(width: 0, height: max(0, size.height / 2 - 37 * scale)), min(size.width, 160 * scale)) }
+        if count <= 2 { return (CGSize(width: 0, height: height), min(size.width, 160 * scale), hubY) }
         // How far apart the top two nodes are across, as a share of the radius.
         let step = count > 4 ? sin(2 * .pi / CGFloat(count)) : 1
         let widest = (size.width / 2 + clear) / (1 + step)
         let label = max(0, min(110 * scale, 2 * (step * widest - clear)))
-        // A node is about 74 points high.
-        return (CGSize(width: max(0, (size.width - label) / 2), height: max(0, size.height / 2 - 37 * scale)), label)
+        return (CGSize(width: max(0, (size.width - label) / 2), height: height), label, hubY)
     }
 
     private func unitPosition(index: Int, of total: Int) -> CGPoint {
@@ -136,8 +139,8 @@ struct TopologyView: View {
                                 GeometryReader { geo in
                                     let count  = nodes.count - 1 + (services.isEmpty || nodes.isEmpty ? 0 : 1)
                                     let scale  = Self.nodeScale(count: count)
-                                    let (radius, labelWidth) = Self.ring(count: count, in: geo.size)
-                                    let center = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
+                                    let (radius, labelWidth, hubY) = Self.ring(count: count, in: geo.size)
+                                    let center = CGPoint(x: geo.size.width / 2, y: hubY)
                                     let pixelPos: (CGPoint) -> CGPoint = { unit in
                                         CGPoint(x: center.x + unit.x * radius.width, y: center.y + unit.y * radius.height)
                                     }
