@@ -16,6 +16,7 @@ struct AnalysisView: View {
                 MostDataSection(store: captureManager.sites)
                 InsightsSection(store: captureManager.sites)
                 if captureManager.dns.queries > 0 { DNSSection(dns: captureManager.dns, captureEnd: analysisVM.timeline.end) }
+                if !captureManager.connections.isEmpty { ConnectionsSection(stats: captureManager.connections) }
                 if !analysisVM.protocols.isEmpty { protocolsSection }
                 PortsSection(store: captureManager.sites, ports: analysisVM.ports)
                 SitesSectionView(store: captureManager.sites, isCapturing: captureManager.isCapturing)
@@ -26,6 +27,9 @@ struct AnalysisView: View {
             .navigationDestination(for: SiteLink.self) { SiteDetailView(store: captureManager.sites, key: $0.key) }
             .navigationDestination(for: SiteList.self) { SiteListView(store: captureManager.sites, list: $0) }
             .navigationDestination(for: DNSDetail.self) { _ in DNSDetailView(dns: captureManager.dns) }
+            .navigationDestination(for: ConnectionDetail.self) { _ in
+                ConnectionDetailView(stats: captureManager.connections, store: captureManager.sites)
+            }
             .navigationDestination(for: PortList.self) { _ in PortListView(store: captureManager.sites) }
         }
     }

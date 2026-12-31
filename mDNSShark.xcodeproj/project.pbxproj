@@ -97,7 +97,9 @@
 			membershipExceptions = (
 				CaptureFileProtection.swift,
 				ChecksumHelpers.swift,
+				ConnectionLog.swift,
 				ConnectionRefusal.swift,
+				ConnectionWatch.swift,
 				DeviceStream.swift,
 				DNSResponseParser.swift,
 				ExchangeRecorder.swift,
@@ -128,6 +130,7 @@
 		9AEA1A3C2FABF86600D8F38C /* Exceptions for "mDNSShark" folder in "PacketTunnel" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				Models/ConnectionEvent.swift,
 				Models/PacketModel.swift,
 				Models/SiteSnapshot.swift,
 				Shared/KeychainStore.swift,

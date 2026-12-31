@@ -294,4 +294,39 @@ struct SiteTrackerTests {
         #expect(!tracker.isDirty)
         #expect(try JSONDecoder().decode(SiteSnapshot.self, from: JSONEncoder().encode(snapshot)) == snapshot)
     }
+
+    // MARK: - Measured connections
+
+    private func note(_ kind: ConnectionEvent.Kind, roundTrip: Int? = nil, from devicePort: UInt16 = 50_000) -> String? {
+        tracker.note(ConnectionEvent(kind: kind, address: "203.0.113.10", port: 443, devicePort: devicePort, startedAt: Self.start, roundTrip: roundTrip))
+    }
+
+    @Test func aRoundTripFollowsItsConnectionToTheSite() throws {
+        tcp(Self.syn, seq: 99)
+        #expect(note(.opened, roundTrip: 38) == nil)
+        tcp(Self.ack, seq: 100, hello("a.example"))
+        #expect(try only().roundTrips == [38])
+        _ = note(.opened, roundTrip: 40)
+        #expect(try only().roundTrips == [38, 40])
+        #expect(note(.reset) == "a.example")
+        #expect(try only().failedConnections == 1 && only().measuredConnections == 2)
+    }
+
+    @Test func aResetReportedAfterItsPacketStillFindsTheSite() throws {
+        tcp(Self.syn, seq: 99)
+        tcp(Self.ack, seq: 100, hello("a.example"))
+        tcp(Self.rst, inbound: true)
+        #expect(note(.reset) == "a.example")
+        #expect(try only().failedConnections == 1)
+    }
+
+    @Test func aRefusedConnectionCountsForItsDNSNameOnlyWhenListed() throws {
+        dns("a.example")
+        #expect(note(.refused, from: 50_001) == "a.example")
+        #expect(sites().isEmpty)
+        tcp(Self.syn, seq: 99)
+        tcp(Self.ack, seq: 100, hello("a.example"))
+        _ = note(.noAnswer, from: 50_002)
+        #expect(try only().failedConnections == 1)
+    }
 }

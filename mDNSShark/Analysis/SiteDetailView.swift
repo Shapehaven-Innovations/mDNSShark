@@ -33,6 +33,13 @@ struct SiteDetailView: View {
             DetailRow(label: "Sent", value: SiteRowModel.size(entry.bytesOut))
             DetailRow(label: "Received", value: SiteRowModel.size(entry.bytesIn))
         }
+        if entry.medianRoundTrip != nil || entry.failedConnections != nil {
+            Section("Connection quality") {
+                if let median = entry.medianRoundTrip { DetailRow(label: "Round trip, median", value: AnalysisText.answerTime(median)) }
+                if let slowest = entry.slowestRoundTrip { DetailRow(label: "Round trip, slowest", value: AnalysisText.answerTime(slowest)) }
+                DetailRow(label: "Failed", value: (entry.failedConnections ?? 0).formatted())
+            }
+        }
         Section("Timing") {
             DetailRow(label: "First contact", value: Self.dateAndTime(entry.firstSeen))
             DetailRow(label: "Last contact", value: Self.dateAndTime(entry.lastSeen))

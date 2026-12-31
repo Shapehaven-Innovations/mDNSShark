@@ -13,17 +13,17 @@ struct DNSDetailView: View {
             if servers.isEmpty { Text("No DNS queries in this capture.").font(.body).foregroundStyle(.secondary) }
             if !servers.isEmpty {
                 Section("Servers asked") {
-                    ForEach(servers) { DNSRow(name: $0.address, detail: AnalysisText.serverDetail($0)) }
+                    ForEach(servers) { NameRow(name: $0.address, detail: AnalysisText.serverDetail($0)) }
                 }
             }
             if !failures.isEmpty {
                 Section("Failed") {
-                    ForEach(failures, id: \.self) { DNSRow(name: $0.name, detail: AnalysisText.failureDetail($0)) }
+                    ForEach(failures, id: \.self) { NameRow(name: $0.name, detail: AnalysisText.failureDetail($0)) }
                 }
             }
             if !dns.slowest.isEmpty {
                 Section("Slowest") {
-                    ForEach(Array(dns.slowest.enumerated()), id: \.offset) { DNSRow(name: $1.name, detail: AnalysisText.lookupDetail($1)) }
+                    ForEach(Array(dns.slowest.enumerated()), id: \.offset) { NameRow(name: $1.name, detail: AnalysisText.lookupDetail($1)) }
                 }
             }
         }
@@ -33,7 +33,8 @@ struct DNSDetailView: View {
     }
 }
 
-private struct DNSRow: View {
+/// A name or address with one line about it.
+struct NameRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let name: String
     let detail: String
