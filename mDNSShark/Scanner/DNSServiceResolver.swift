@@ -139,3 +139,44 @@ public class DNSServiceResolver {
     }
 }
 
+// MARK: - Address lookup on one interface
+extension DNSServiceResolver {
+    /// One running lookup; every member is used on `queue` only.
+    private final class AddressLookup {
+        let queue = DispatchQueue(label: "com.mDNSShark.addressLookup")
+        var ref: DNSServiceRef?
+        var completion: ((String?) -> Void)?
+
+        func finish(_ address: String?) {
+            guard let completion else { return }
+            self.completion = nil
+            if let ref { DNSServiceRefDeallocate(ref) }
+            ref = nil
+            DispatchQueue.main.async { completion(address) }
+        }
+    }
+
+    /// The first IPv4 of `host` answered on the given interface that is neither self-assigned nor loopback; nil after `timeout`.
+    static func lanIPv4(host: String, interfaceIndex: UInt32, timeout: TimeInterval = 5, completion: @escaping (String?) -> Void) {
+        let lookup = AddressLookup()
+        lookup.completion = completion
+        lookup.queue.async {
+            let reply: DNSServiceGetAddrInfoReply = { _, flags, _, error, _, address, _, context in
+                guard let context, error == kDNSServiceErr_NoError, flags & kDNSServiceFlagsAdd != 0, let address,
+                      Int32(address.pointee.sa_family) == AF_INET else { return }
+                let data = Data(bytes: address, count: MemoryLayout<sockaddr_in>.size)
+                guard let ip = NetworkScanner.ipAddress(fromSockaddr: data), !ip.hasPrefix("169.254."), !ip.hasPrefix("127.") else { return }
+                Unmanaged<AddressLookup>.fromOpaque(context).takeUnretainedValue().finish(ip)
+            }
+            let error = DNSServiceGetAddrInfo(&lookup.ref, 0, interfaceIndex, DNSServiceProtocol(kDNSServiceProtocol_IPv4), host, reply,
+                                              Unmanaged.passUnretained(lookup).toOpaque())
+            guard error == kDNSServiceErr_NoError, let ref = lookup.ref,
+                  DNSServiceSetDispatchQueue(ref, lookup.queue) == kDNSServiceErr_NoError else {
+                dnsLogger.error("Address lookup did not start: \(error, privacy: .public)")
+                return lookup.finish(nil)
+            }
+            // Also keeps the lookup alive until the timeout, past its last callback.
+            lookup.queue.asyncAfter(deadline: .now() + timeout) { lookup.finish(nil) }
+        }
+    }
+}

@@ -129,6 +129,13 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
     lazy var discover: (TimeInterval, Int) -> Void = { [weak self] duration, token in
         self?.startDiscovery(duration: duration, token: token)
     }
+    /// Asks for a host's IPv4 over Wi-Fi only and completes on the main queue; a seam so tests send nothing on the network.
+    lazy var wifiLookup: (String, @escaping (String?) -> Void) -> Void = { host, completion in
+        guard let index = LocalInterfaces.wifiIndex() else { return completion(nil) }
+        DNSServiceResolver.lanIPv4(host: host, interfaceIndex: index, completion: completion)
+    }
+    /// Hosts already asked for over Wi-Fi in this scan, by host key. Main queue only.
+    private var wifiLookupStarted = Set<String>()
     // Held so cancelScan() can close the previous scan's SSDP socket instead of leaving it listening.
     private var ssdpSource: DispatchSourceRead?
 
@@ -275,6 +282,7 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         activeNetServices.removeAll()
         serviceToDeviceId.removeAll()
         fallbackStarted.removeAll()
+        wifiLookupStarted.removeAll()
         for service in inFlight { service.stop() }
     }
     
@@ -487,9 +495,8 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         let hostName = sender.hostName
         let port = sender.port
         DispatchQueue.main.async {
-            device.resolvedIPAddress = foundIP
-            device.resolvedAddresses.formUnion(parsed)
             if let hostName { device.hostName = hostName }
+            self.recordAddresses(parsed, for: device)
             if port > 0 { device.port = port }
             if let txt, !txt.isEmpty {
                 device.txtRecords = txt
@@ -499,6 +506,22 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
             self.logger.info("Resolved \(sender.name) to IP: \(foundIP) on port: \(port) from \(parsed.count) address(es)")
             // Settled on the first address so the row shows promptly; later callbacks only refine and republish it.
             self.settleResolve(device, reason: "address")
+        }
+    }
+
+    /// Adds resolved addresses to a row and keys it by the best one known. A host that answered only over a direct link, such as a USB
+    /// cable, is asked for once more over Wi-Fi, so it is not listed apart from its Wi-Fi address. Main queue only.
+    func recordAddresses(_ addresses: [String], for device: Device) {
+        device.resolvedAddresses.formUnion(addresses)
+        device.resolvedIPAddress = Self.preferredAddress(from: Array(device.resolvedAddresses))
+        guard device.resolvedIPAddress?.hasPrefix("169.254.") == true, let host = device.hostName, let key = device.hostKey,
+              wifiLookupStarted.insert(key).inserted else { return }
+        let token = scanToken
+        wifiLookup(host) { [weak self] address in
+            guard let self, token == self.scanToken, let address else { return }
+            self.logger.info("Wi-Fi lookup of \(host) found \(address)")
+            self.recordAddresses([address], for: device)
+            self.republishDevices()
         }
     }
 
