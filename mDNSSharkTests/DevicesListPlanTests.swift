@@ -167,9 +167,13 @@ import DeviceFingerprint
         certificate.previousSHA256 = "aa"
         certificate.currentSHA256 = "bb"
         #expect(LANChangeRowModel(event: certificate).detail == "Port 443")
-        #expect(LANChangeRowModel(event: certificate).hashes == ["Was aa", "Now bb"])
+        #expect(ChangeLogLine(time: Date(), event: certificate).detail == "443 · aa → bb")
+        certificate.previousSHA256 = "913724bf483e"
+        #expect(ChangeLogLine(time: Date(), event: certificate).detail == "443 · 913724 → bb")
+        #expect(ChangeLogLine(time: Date(), event: certificate).warning == nil)
         certificate.identityChanged = true
         #expect(LANChangeRowModel(event: certificate).detail == "Port 443 · new name or issuer")
+        #expect(ChangeLogLine(time: Date(), event: certificate).warning == "New name or issuer")
         #expect(LANChangeRowModel(event: event()).detail == "192.168.1.30")
         #expect(LANChangeRowModel(event: event(), maker: "Hewlett Packard").name == "Hewlett Packard · \(event().name)")
         var missing = event(.notSeen)
@@ -177,6 +181,21 @@ import DeviceFingerprint
         #expect(LANChangeRowModel(event: missing).detail.isEmpty)
         missing.lastSeen = Date(timeIntervalSince1970: 1_800_000_000)
         #expect(LANChangeRowModel(event: missing).detail.hasPrefix("Last seen "))
+    }
+
+    @Test func theLogGroupsADayAndKeepsNetworksApart() throws {
+        let calendar = Calendar.current, noon = try #require(calendar.date(bySettingHour: 12, minute: 0, second: 0, of: Date(timeIntervalSince1970: 1_800_000_000)))
+        func scan(_ hours: Double, _ subnet: String, _ changes: Int = 1) -> LANScanEntry {
+            let start = noon.addingTimeInterval(hours * 3600)
+            return LANScanEntry(startedAt: start, updatedAt: start, network: LANNetwork(subnet: subnet), wifi: nil, bound: [], seen: [], snapshots: [:],
+                                events: (0..<changes).map { _ in LANChangeEvent(kind: .notSeen, recordID: UUID(), name: "tv") })
+        }
+        let home = "192.168.1.0/24", other = "10.0.0.0/24"
+        let days = ChangeLogDay.days([scan(3, home), scan(2, home, 2), scan(1, other), scan(0, home), scan(-24, home), scan(-25, home, 0)])
+        #expect(days.map(\.network) == [home, other, home, home])
+        #expect(days.map(\.lines.count) == [3, 1, 1, 1])
+        #expect(days[0].lines.map(\.clock) == ["15:00", "14:00", "14:00"])
+        #expect(days[0].lines[0].tag == "GONE")
     }
 
     @Test func theFooterSaysWhenANetworkCannotBeRecognised() {

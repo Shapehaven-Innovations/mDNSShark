@@ -43,9 +43,8 @@ struct AnalysisView: View {
             if analysisVM.ownScanPackets > 0 { DetailRow(label: "Own scan packets", value: analysisVM.ownScanPackets.formatted()) }
             if analysisVM.decryptedRequests > 0 { DetailRow(label: "Decrypted requests", value: analysisVM.decryptedRequests.formatted()) }
         } header: {
-            Text("This capture")
-        } footer: {
-            if analysisVM.ownScanPackets > 0 { Text("Received, sent, average, the graph, protocols and ports leave out this app's own scan.") }
+            InfoTitle("This capture", points: analysisVM.ownScanPackets > 0
+                      ? ["Received, sent, average, the graph, protocols and ports leave out this app's own scan."] : [])
         }
     }
 
@@ -58,9 +57,7 @@ struct AnalysisView: View {
                     .accessibilityLabel(Text(verbatim: AnalysisText.spoken(item.name, detail)))
             }
         } header: {
-            Text("Protocols")
-        } footer: {
-            Text("Bars show the share of packets.")
+            InfoTitle("Protocols", points: ["Bars show the share of packets."])
         }
     }
 }
@@ -78,9 +75,7 @@ private struct DNSSection: View {
             DetailRow(label: "No answer", value: dns.unanswered(at: captureEnd).formatted())
             NavigationLink(value: DNSDetail()) { Text("Servers, failed and slowest").font(.body) }
         } header: {
-            Text("DNS")
-        } footer: {
-            Text("Time from the query to its answer, as this phone saw it. Names asked over encrypted DNS are not visible here.")
+            InfoTitle("DNS", points: ["Time from the query to its answer, as this phone saw it.", "Names asked over encrypted DNS are not visible here."])
         }
     }
 }
@@ -101,9 +96,7 @@ private struct PortsSection: View {
                     NavigationLink(value: PortList()) { Text(verbatim: "All \(ports.count) ports").font(.body) }
                 }
             } header: {
-                Text("Ports contacted")
-            } footer: {
-                Text(PortRows.footer)
+                InfoTitle("Ports contacted", points: [PortRows.footer])
             }
         }
     }

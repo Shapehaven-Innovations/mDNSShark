@@ -40,6 +40,10 @@ struct ChangesView: View {
     @EnvironmentObject private var lanInventory: LANInventory
     @ObservedObject private var purchase = PurchaseManager.shared
     @State private var showPaywall = false
+    @State private var selected: ChangeLogLine?
+    /// Opens once the sheet is closed, because a page cannot be pushed under it.
+    @State private var opening: ChangedDeviceLink?
+    @State private var opened: ChangedDeviceLink?
 
     var body: some View {
         let access = ChangeHistoryAccess(entries: lanInventory.historyEntries, hasToolkit: purchase.hasToolkit)
@@ -62,32 +66,35 @@ struct ChangesView: View {
                 .bareRow()
                 if let newest, !newest.hasAnchor { Text(ChangeHistoryText.noAnchor).boxFooter() }
             }
-            ForEach(entries, id: \.startedAt) { entry in
+            ForEach(ChangeLogDay.days(entries)) { day in
                 BoxSection {
-                    ForEach(entry.events) { LANChangeLink(event: $0, showsHashes: true) }
-                } header: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(entry.startedAt.formatted(date: .abbreviated, time: .shortened)).font(.body.weight(.semibold))
-                        Text(verbatim: ChangeHistoryText.network(entry)).font(.body)
-                        if entry.network.knownGatewayMAC != nil, let mac = entry.network.gatewayMAC {
-                            AdaptiveRow(spacing: 4) {
-                                Text("Router")
-                                Text(verbatim: mac).wholeValue()
-                            }
-                            .font(.body)
-                        }
+                    ForEach(day.lines) { line in
+                        Button { selected = line } label: { ChangeLogRow(line: line) }.buttonStyle(.plain)
                     }
-                    // Section headers are capitalised by default, which would change the network's own values.
-                    .textCase(nil)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isHeader)
+                } header: {
+                    ChangeLogHeader(day: day, points: day.id == entries.first?.startedAt ? [ChangeHistoryText.addressOnly] : [])
                 } footer: {
-                    if entry.startedAt == entries.first?.startedAt { Text(ChangeHistoryText.footer(for: entry)) }
+                    if day.id == entries.first?.startedAt, entries.first?.hasAnchor == false { Text(ChangeHistoryText.noAnchor) }
                 }
             }
             if access.lockedCount > 0 { lockedRow(access.lockedCount) }
         }
-        .onLinkArrival { showPaywall = false }
+        .onLinkArrival {
+            showPaywall = false
+            selected = nil
+            opening = nil
+            opened = nil
+        }
+        .sheet(item: $selected, onDismiss: {
+            opened = opening
+            opening = nil
+        }, content: { line in
+            ChangeSheet(line: line) { link in
+                opening = link
+                selected = nil
+            }
+        })
+        .navigationDestination(item: $opened) { ChangedDeviceView(link: $0).environment(\.closedByPath, true) }
         .sheet(isPresented: $showPaywall) { PaywallView(purchase: purchase, context: .toolkit) }
         .boxList()
         .detailScreen("Change history")

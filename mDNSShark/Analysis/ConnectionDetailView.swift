@@ -14,9 +14,11 @@ struct ConnectionsSection: View {
             if stats.bytesSent > 0 { DetailRow(label: "Retransmitted", value: AnalysisText.retransmitted(stats)) }
             NavigationLink(value: ConnectionDetail()) { Text("Slowest and failed").font(.body) }
         } header: {
-            Text("Connections")
-        } footer: {
-            Text("Measured by iOS on this phone's TCP connections. Retransmitted is data this phone had to send again, counted when a connection ends. What servers sent again is not visible here.")
+            InfoTitle("Connections", points: [
+                "Measured by iOS on this phone's TCP connections.",
+                "Retransmitted is data this phone had to send again, counted when a connection ends.",
+                "What servers sent again is not visible here."
+            ])
         }
     }
 }

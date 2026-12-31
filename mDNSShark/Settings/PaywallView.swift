@@ -15,7 +15,6 @@ struct PaywallView: View {
     /// True after a fetch has ended, so a missing product means "not for sale" and not "still loading".
     @State private var loadFinished = false
     @State private var context: PaywallContext
-    @State private var restoreMessage: String?
 
     // Vertical rhythm, scaled with Dynamic Type so the gaps grow with the text.
     /// Header and feature list read as one group, so their gap stays close to the
@@ -103,11 +102,6 @@ struct PaywallView: View {
             set: { if !$0 { purchase.pendingMessage = nil } }
         ), actions: { Button("OK") { purchase.pendingMessage = nil } },
            message: { Text(purchase.pendingMessage ?? "") })
-        .alert("Restore finished", isPresented: Binding(
-            get: { restoreMessage != nil },
-            set: { if !$0 { restoreMessage = nil } }
-        ), actions: { Button("OK") { restoreMessage = nil } },
-           message: { Text(restoreMessage ?? "") })
         .alert("Store Error", isPresented: Binding(
             get: { purchase.lastError != nil },
             set: { if !$0 { purchase.lastError = nil } }
@@ -117,13 +111,9 @@ struct PaywallView: View {
 
     // MARK: - Top bar
 
-    /// Fixed above the content, so neither button covers text while it scrolls. Capped, because it never scrolls away.
+    /// Fixed above the content, so the button never covers text while it scrolls. Capped, because it never scrolls away.
     private var topBar: some View {
         HStack {
-            Button { restore() } label: { Text("Restore").font(.subheadline).tapTarget() }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .disabled(inFlight)
             Spacer()
             Button { dismiss() } label: {
                 Image(systemName: "xmark.circle.fill")
@@ -497,18 +487,6 @@ struct PaywallView: View {
             loading = false
         }
         loadFinished = true
-    }
-
-    /// Says what Restore found, unless it found what this sheet sells and the sheet is closing.
-    private func restore() {
-        let had = shown == .toolkit ? purchase.hasToolkit : purchase.hasAccess
-        run {
-            guard await purchase.restore() else { return }
-            let has = shown == .toolkit ? purchase.hasToolkit : purchase.hasAccess
-            if had || !has {
-                restoreMessage = PaywallPricing.restoreMessage(hasTLS: purchase.hasAccess, hasToolkit: purchase.hasToolkit)
-            }
-        }
     }
 
     private func run(_ operation: @escaping () async -> Void) {

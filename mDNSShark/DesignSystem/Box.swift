@@ -51,6 +51,9 @@ extension BoxRows where Item: Identifiable, ID == Item.ID {
     }
 }
 
+/// A box title that holds more than its heading, such as a button, and marks the heading itself.
+protocol MarksOwnHeading: View {}
+
 /// A titled box in a `boxList` for rows of different kinds, used like `Section`.
 struct BoxSection<Content: View, Header: View, Footer: View>: View {
     @ViewBuilder let content: Content
@@ -61,7 +64,7 @@ struct BoxSection<Content: View, Header: View, Footer: View>: View {
         header.font(.body.weight(.semibold))
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .accessibilityAddTraits(.isHeader)
+            .accessibilityAddTraits(Header.self is any MarksOwnHeading.Type ? [] : .isHeader)
             .boxHeader()
         // Reads the rows one by one to round the first and the last; `Group(subviews:)` needs iOS 18.
         _VariadicView.Tree(BoxSectionRows(gap: Header.self == EmptyView.self ? Box.gap : 0)) { content }
