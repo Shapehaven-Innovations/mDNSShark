@@ -161,6 +161,13 @@ enum LocalInterfaces {
         return ethernetLike.min(by: { rank($0) < rank($1) })
     }
 
+    /// The index of the Wi-Fi interface when the network gave it an address, else nil.
+    static func wifiIndex(from interfaces: [Interface] = interfaces()) -> UInt32? {
+        guard ownAddresses(from: interfaces).isOnWiFi, let name = primaryInterface(from: interfaces)?.name else { return nil }
+        let index = if_nametoindex(name)
+        return index == 0 ? nil : index
+    }
+
     /// Every address of the primary interface, IPv4 first, then IPv6 with scope.
     static func primaryAddresses() -> [String] { primaryInterface()?.addresses ?? [] }
 

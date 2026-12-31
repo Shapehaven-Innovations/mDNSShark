@@ -22,10 +22,7 @@ final class ScanRoute: @unchecked Sendable {
     static func wifiIndex(isCapturing: Bool, includesLAN: Bool, leavesOutScan: Bool,
                           interfaces: () -> [LocalInterfaces.Interface] = { LocalInterfaces.interfaces() }) -> UInt32? {
         guard isCapturing, includesLAN, leavesOutScan else { return nil }
-        let list = interfaces()
-        guard LocalInterfaces.ownAddresses(from: list).isOnWiFi, let name = LocalInterfaces.primaryInterface(from: list)?.name else { return nil }
-        let index = if_nametoindex(name)
-        return index == 0 ? nil : index
+        return LocalInterfaces.wifiIndex(from: interfaces())
     }
 
     /// True when the connection goes directly, outside the capture.
