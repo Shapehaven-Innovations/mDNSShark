@@ -6,6 +6,8 @@ import os
 final class LANChangeStore {
     nonisolated static let schemaVersion = 1
     static let maxEntries = 60
+    /// Older scans that found a change stay longer, so quiet scans do not push a change out of the history.
+    static let maxOlderChanges = 100
     static let maxEvents = 2000
 
     let fileURL: URL
@@ -163,7 +165,8 @@ final class LANChangeStore {
     func flush() { writer.sync {} }
 
     private static func bounded(_ entries: [LANScanEntry]) -> [LANScanEntry] {
-        var next = Array(entries.suffix(maxEntries))
+        let older = entries.dropLast(maxEntries).filter { !$0.events.isEmpty }.suffix(maxOlderChanges)
+        var next = Array(older) + entries.suffix(maxEntries)
         var excess = next.reduce(0) { $0 + $1.events.count } - maxEvents
         for index in next.indices where excess > 0 {
             let dropped = min(excess, next[index].events.count)

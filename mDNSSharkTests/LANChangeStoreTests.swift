@@ -59,11 +59,24 @@ struct LANChangeStoreTests {
         #expect(store.revision == revision)
     }
 
+    @Test func quietScansDoNotPushAChangeOut() throws {
+        let store = LANChangeStore(fileURL: makeURL())
+        try store.upsert(entry(0, events: 1), keeping: [device])
+        for minute in 1...(LANChangeStore.maxEntries * 2) { try store.upsert(entry(minute), keeping: [device]) }
+        #expect(store.entries.count == LANChangeStore.maxEntries + 1)
+        #expect(store.entries.first?.events.map(\.name) == ["0-0"])
+    }
+
     @Test func theFileIsBounded() throws {
         let store = LANChangeStore(fileURL: makeURL())
         for minute in 0...LANChangeStore.maxEntries { try store.upsert(entry(minute), keeping: [device]) }
         #expect(store.entries.count == 60)
         #expect(store.entries.first?.startedAt == t0.addingTimeInterval(60))
+
+        let changed = LANChangeStore(fileURL: makeURL())
+        for minute in 0..<(LANChangeStore.maxEntries + LANChangeStore.maxOlderChanges + 5) { try changed.upsert(entry(minute, events: 1), keeping: [device]) }
+        #expect(changed.entries.count == LANChangeStore.maxEntries + LANChangeStore.maxOlderChanges)
+        #expect(changed.entries.first?.startedAt == t0.addingTimeInterval(5 * 60))
 
         let full = LANChangeStore(fileURL: makeURL())
         try full.upsert(entry(0, events: 1500), keeping: [device])
