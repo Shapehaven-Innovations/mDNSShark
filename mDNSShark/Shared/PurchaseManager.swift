@@ -424,6 +424,12 @@ final class PurchaseManager: ObservableObject {
     // didn't see this transaction, apply it directly: it is already verified.
     private func applyIfMissing(_ transaction: Transaction) {
         guard transaction.revocationDate == nil, !transaction.isUpgraded else { return }
+        // Pro replaces Toolkit in the group, and an empty list would keep the stored Toolkit date.
+        if TLSInspectionProduct.subscriptions.contains(transaction.productID),
+           let e = transaction.expirationDate, e > Date(), toolkitExpiry != nil {
+            logger.notice("handle: Pro replaces Toolkit; clearing its expiry")
+            publish(toolkitExpiry: nil)
+        }
         if ToolkitProduct.all.contains(transaction.productID) {
             if let e = transaction.expirationDate, e > (toolkitExpiry ?? .distantPast) { publish(toolkitExpiry: e) }
         } else if transaction.productID == TLSInspectionProduct.lifetime, expiry != .distantFuture {
