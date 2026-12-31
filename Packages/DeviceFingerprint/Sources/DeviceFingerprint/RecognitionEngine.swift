@@ -24,7 +24,10 @@ public enum RecognitionEngine {
     public static func recognize(_ evidence: RecognitionEvidence, table: RecognitionTable = .bundled) -> Recognition {
         var result = Recognition()
         guard !evidence.isEmpty else { return result }
+        let apple = AppleVersionTable.answer(evidence)
         for entry in table.ranked {
+            // The AirPlay version is a mapped number, so weaker rules come after it.
+            if result.system == nil, let apple, entry.rule.strength.rank > RecognitionTable.Strength.mappedNumber.rank { result.system = apple }
             guard let match = match(entry, evidence) else { continue }
             func answer(_ value: String) -> Recognition.Answer { .init(value: value, certainty: entry.rule.certainty, reason: entry.rule.reason) }
             if result.type == nil, let type = entry.row.type { result.type = answer(type) }
@@ -34,6 +37,7 @@ public enum RecognitionEngine {
                 result.system = answer(entry.rule.certainty == .likely ? likely(filled) : filled)
             }
         }
+        result.system = result.system ?? apple
         return result
     }
 
