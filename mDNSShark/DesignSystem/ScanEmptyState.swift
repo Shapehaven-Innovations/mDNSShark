@@ -22,12 +22,3 @@ struct ScanEmptyState: View {
         .frame(minHeight: max(listHeight - 120, 0))
     }
 }
-
-extension View {
-    /// A grouped List row with no surface of its own, lined up with the groups.
-    func clearListRow() -> some View {
-        listRowSeparator(.hidden)
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-    }
-}

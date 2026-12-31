@@ -27,3 +27,8 @@ custom_rules:
     excluded: "mDNSSharkWidgets/.*" # widgets are drawn at fixed sizes
     regex: 'font\(\.system\(size'
     message: "Use a text style so the text follows the user's size setting."
+  system_grouped_list:
+    included: "mDNSShark/.*"
+    regex: '\.insetGrouped|\bForm \{'
+    match_kinds: [identifier]
+    message: "Use a List with boxList() and BoxSection, so every screen has the same box."

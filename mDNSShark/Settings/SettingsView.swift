@@ -77,7 +77,7 @@ struct SettingsView: View {
                     coordinator.navigation.settingsRowShown()
                 }
             }
-            .listStyle(.insetGrouped)
+            .boxList()
             .changedDeviceDestination()
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
@@ -85,7 +85,7 @@ struct SettingsView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             // Presentation modifiers (.sheet/.alert) must live on the List, not on a
-            // Section inside it: List's row machinery (_VariadicView) enumerates a
+            // section inside it: List's row machinery (_VariadicView) enumerates a
             // Section's children and reapplies ambient modifiers to each one, so a
             // .sheet attached to a Section opens one PresentationHostingController per
             // row simultaneously. Only the first succeeds; the rest fail with "already
@@ -169,7 +169,7 @@ struct SettingsView: View {
     private var upgradeSection: some View {
         let tlsStatus = UpgradeRowModel.tlsStatus(hasAccess: purchase.hasAccess, ownsLifetime: purchase.ownsLifetime, state: purchase.subscriptionState,
                                                   plan: purchase.subscriptionPlan)
-        return Section("Upgrade") {
+        return BoxSection("Upgrade") {
             ForEach(UpgradeRowModel.rows(toolkit: purchase.toolkitOffer, tlsStatus: tlsStatus,
                                           tlsFrom: purchase.lowestBilledText(in: PurchaseManager.Plan.pro))) { row in
                 Button { activeSheet = .paywall(row.context) } label: { upgradeRow(row) }
@@ -203,7 +203,7 @@ struct SettingsView: View {
     // MARK: - TLS Inspection
 
     private var tlsSection: some View {
-        Section {
+        BoxSection {
             if purchase.hasAccess {
                 Toggle("Enable TLS Inspection", isOn: Binding(
                     get: { tlsEnabled },
@@ -236,9 +236,9 @@ struct SettingsView: View {
                     .onChange(of: recordResponseBodies) { SharedSettings.exchangeResponseBodies = recordResponseBodies }
                     .id(SettingsRow.responseBodies)
 
-                Button("Import from Files…") { activeSheet = .importPicker }
-                Button("Paste PEM / P12…")   { activeSheet = .pastePEM }
-                Button("Generate CA…")       { activeSheet = .generateCA }
+                Button("Import from Files…") { activeSheet = .importPicker }.boxAction()
+                Button("Paste PEM / P12…") { activeSheet = .pastePEM }.boxAction()
+                Button("Generate CA…") { activeSheet = .generateCA }.boxAction()
 
                 if installedCert != nil {
                     Button("Remove Certificate", role: .destructive) { showRemoveCertConfirm = true }
@@ -268,7 +268,6 @@ struct SettingsView: View {
             Text("TLS Inspection")
         } footer: {
             Text(purchase.hasAccess ? "Needs a trusted CA certificate. HTTPS is decrypted only while this is on. Recording changes apply from the next capture. With recording off, only request text is logged. Headers and sizes are always recorded; response bodies use more memory during a capture." : "TLS Inspection is part of \(PlanName.pro), which also includes everything in \(PlanName.toolkit).")
-                .font(.caption)
         }
     }
 
@@ -290,7 +289,7 @@ struct SettingsView: View {
                     .foregroundColor(Color(.tertiaryLabel))
             }
         }
-        .tint(AppColors.info)
+        .boxAction()
         // The launch-time fetch can fail (offline, sandbox); retry so the price is never missing.
         .task { await purchase.loadProducts(reportErrors: false) }
     }
@@ -306,7 +305,7 @@ struct SettingsView: View {
                     .foregroundColor(purchase.subscriptionState == .billingRetry ? AppColors.warningText : .secondary)
             }
             Button("Manage Subscription") { showManageSubscriptions = true }
-                .font(.body)
+                .font(.body).boxAction()
         }
     }
 
@@ -342,7 +341,7 @@ struct SettingsView: View {
     @ViewBuilder
     private var lastTLSErrorRow: some View {
         if !lastTLSError.isEmpty {
-            DisclosureGroup("Last TLS drop reason") {
+            FoldRow("Last TLS drop reason") {
                 Text(lastTLSError)
                     .font(.body.monospaced())
                     .foregroundColor(.secondary)
@@ -354,7 +353,7 @@ struct SettingsView: View {
 
     /// The only place for the legal links; the paywalls keep just their own Restore.
     private var accountSection: some View {
-        Section {
+        BoxSection {
             Button {
                 isRestoring = true
                 Task {
@@ -530,7 +529,7 @@ struct SettingsView: View {
     // MARK: - TLS Bypass List
 
     private var bypassListSection: some View {
-        Section {
+        BoxSection {
             HStack {
                 TextField("Add domain (e.g. bank.com)", text: $newBypassDomain)
                     .autocapitalization(.none)
@@ -549,16 +548,17 @@ struct SettingsView: View {
             if let bypassProblem { Text(bypassProblem).font(.body).foregroundStyle(AppColors.criticalText) }
             ForEach(bypassList, id: \.self) { domain in
                 Text(domain).font(.body)
-            }
-            .onDelete { idxs in
-                bypassList.remove(atOffsets: idxs)
-                SharedSettings.tlsBypassList = bypassList
+                    .swipeActions(edge: .trailing) {
+                        Button("Delete", systemImage: "trash", role: .destructive) {
+                            bypassList.removeAll { $0 == domain }
+                            SharedSettings.tlsBypassList = bypassList
+                        }
+                    }
             }
         } header: {
             Text("TLS Bypass List")
         } footer: {
             Text("Domains excluded from inspection. Add certificate-pinned apps (banking, health) or they will fail.")
-                .font(.caption)
         }
     }
 
@@ -579,7 +579,7 @@ struct SettingsView: View {
     // MARK: - DNS Server
 
     private var dnsSection: some View {
-        Section {
+        BoxSection {
             AdaptiveRow {
                 Text("Primary").fixedSize()
                 TextField("8.8.8.8", text: $dnsPrimary)
@@ -602,7 +602,6 @@ struct SettingsView: View {
             Text("DNS Server")
         } footer: {
             Text("Defaults to Google. This provider sees your DNS lookups. Standard reverse lookups of private addresses are not sent to a public server. Applies on next capture.")
-                .font(.caption)
         }
     }
 
@@ -632,7 +631,7 @@ struct SettingsView: View {
     // MARK: - Capture Filters
 
     private var captureFiltersSection: some View {
-        Section("Capture") {
+        BoxSection("Capture") {
             FlowLayout(spacing: 4) {
                 ForEach(SharedSettings.allProtocols.sorted(), id: \.self) { proto in
                     let on = activeFilters.contains(proto)
@@ -659,7 +658,7 @@ struct SettingsView: View {
     // AppCoordinator auto-starts a network scan once the tunnel connects,
     // so the user never has to know about the separate header Scan button.
     private var captureRoutingSection: some View {
-        Section {
+        BoxSection {
             Toggle("Include LAN traffic", isOn: Binding(
                 get: { includeAllNetworks },
                 set: { val in
@@ -675,7 +674,7 @@ struct SettingsView: View {
     // MARK: - LAN Devices
 
     private var lanDevicesSection: some View {
-        Section {
+        BoxSection {
             Picker("View order", selection: $lanViewOrder) {
                 ForEach(LANViewOrder.allCases) { Text($0.label).tag($0.rawValue) }
             }
@@ -685,7 +684,7 @@ struct SettingsView: View {
         } header: {
             Text("LAN Devices")
         } footer: {
-            VStack(alignment: .leading, spacing: 8) {
+            Group {
                 if let notice = lanInventory.historyNotice { Text(notice).foregroundStyle(AppColors.warningText) }
                 Text("Name endings are .lan and .local. When off, printer.lan is listed as printer in Devices and Topology.")
                 Text("Saved names, icons and notes stay on this device and in your device backups. Change history (ports, certificates, when a device was not seen) is stored with them. Bluetooth saved devices are not affected.")
@@ -698,7 +697,7 @@ struct SettingsView: View {
     private static let writeReviewURL = URL(string: "https://apps.apple.com/app/id6741874026?action=write-review")!
 
     private var aboutSection: some View {
-        Section("About") {
+        BoxSection("About") {
             Link(destination: URL(string: "https://github.com/Shapehaven-Innovations/mDNSShark#setting-up-tls-inspection")!) {
                 IconRowLabel("Setup guide", systemImage: "arrow.up.right.square")
             }
@@ -770,16 +769,17 @@ private struct PastePEMSheet: View {
     let onDone: (String, String) -> Void
     var body: some View {
         NavigationStack {
-            Form {
-                Section("PEM / P12 Data") {
+            List {
+                BoxSection("PEM / P12 Data") {
                     TextEditor(text: $text)
                         .font(.system(.caption, design: .monospaced))
                         .frame(minHeight: 180)
                 }
-                Section("Password (P12 only)") {
+                BoxSection("Password (P12 only)") {
                     SecureField("Leave blank for PEM", text: $password)
                 }
             }
+            .boxList()
             .navigationTitle("Paste Certificate")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

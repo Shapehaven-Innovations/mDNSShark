@@ -55,15 +55,16 @@ struct RequestsHomeSections: View {
     private var isEmpty: Bool { store.drafts.isEmpty && store.saved.isEmpty && store.history.isEmpty }
 
     var body: some View {
-        if isEmpty { Section { emptyState } }
-        Section {
+        if isEmpty { emptyState }
+        BoxSection {
             Button(action: paste) {
                 AdaptiveRow(spacing: 8) {
                     Label("Paste cURL command", systemImage: "doc.on.clipboard").frame(maxWidth: .infinity, alignment: .leading)
-                    if !purchase.hasToolkit { Text(PlanName.toolkit).font(.body).foregroundStyle(.secondary) }
+                    if !purchase.hasToolkit { Text(PlanName.toolkit).font(.body).foregroundStyle(Color.secondary) }
                 }
                 .frame(minHeight: 28)
             }
+            .boxAction()
             .alert("No cURL command found", isPresented: $isPasteEmpty) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -71,14 +72,14 @@ struct RequestsHomeSections: View {
             }
         }
         if !store.drafts.isEmpty {
-            Section {
+            BoxSection {
                 ForEach(store.drafts) { draft in
                     row(RequestRowModel(request: draft), .draft(draft)) { store.remove(draft: draft.id) }
                 }
             } header: { header("Drafts") }
         }
         if !store.saved.isEmpty {
-            Section {
+            BoxSection {
                 ForEach(store.saved) { request in
                     row(RequestRowModel(request: request), .saved(request), asksFirst: true) { deleting = request.id }
                         .alert("Delete saved request?", isPresented: Binding(get: { deleting == request.id }, set: { if !$0 { deleting = nil } })) {
@@ -95,7 +96,7 @@ struct RequestsHomeSections: View {
             }
         }
         if !store.history.isEmpty {
-            Section {
+            BoxSection {
                 ForEach(store.history) { entry in
                     row(RequestRowModel(entry: entry), .history(entry)) { store.remove(entry: entry.id) }
                 }
@@ -120,7 +121,7 @@ struct RequestsHomeSections: View {
         } actions: {
             Button("New request") { open(.new) }.buttonStyle(.borderedProminent).controlSize(.large)
         }
-        .clearListRow()
+        .bareRow()
     }
 
     private func paste() {
@@ -132,7 +133,7 @@ struct RequestsHomeSections: View {
         open(.prepared(parsed.draft, note: parsed.note))
     }
 
-    private func header(_ title: String) -> some View { Text(title).accessibilityAddTraits(.isHeader) }
+    private func header(_ title: String) -> some View { Text(title) }
 
     private func row(_ model: RequestRowModel, _ opening: RequestOpening, asksFirst: Bool = false, delete: @escaping () -> Void) -> some View {
         Button { open(opening) } label: { RequestRowView(model: model) }

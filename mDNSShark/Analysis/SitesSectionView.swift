@@ -43,7 +43,7 @@ struct SitesSectionView: View {
 
     var body: some View {
         let sites = SiteList.all.sites(in: store.snapshot)
-        Section {
+        BoxSection {
             if sites.isEmpty {
                 Text(emptyText).font(.body).foregroundStyle(.secondary)
             }
@@ -73,7 +73,7 @@ struct SiteListView: View {
     var body: some View {
         let sites = list.sites(in: store.snapshot)
         List {
-            Section {
+            BoxSection {
                 if sites.isEmpty { Text(list.emptyText).font(.body).foregroundStyle(.secondary) }
                 ForEach(sites) { site in
                     NavigationLink(value: SiteLink(key: site.key)) { SiteRowView(model: SiteRowModel(entry: site)) }
@@ -82,7 +82,7 @@ struct SiteListView: View {
                 if let snapshot = store.snapshot, !sites.isEmpty { Text(snapshot.note) }
             }
         }
-        .listStyle(.insetGrouped)
+        .boxList()
         .navigationTitle(list.title)
         .navigationBarTitleDisplayMode(.inline)
     }

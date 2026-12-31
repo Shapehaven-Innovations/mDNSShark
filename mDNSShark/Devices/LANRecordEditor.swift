@@ -15,7 +15,7 @@ enum LANIconChoices {
 }
 
 /// The one field set for describing a LAN device: name, type, optional icon, notes, status, and for this phone
-/// its Wi-Fi address. Renders as `Form` sections; `LANRecordEditSheet` is the only place that shows it.
+/// its Wi-Fi address. Renders as `boxList` sections; `LANRecordEditSheet` is the only place that shows it.
 struct LANRecordEditor: View {
     @Binding var draft: LANEdit
     /// The raw network name, shown as the name field's placeholder.
@@ -33,7 +33,7 @@ struct LANRecordEditor: View {
     private var followsScan: Bool { draft.typeOverride == nil }
 
     var body: some View {
-        Section {
+        BoxSection {
             LabeledContent("Name") {
                 TextField(rawName, text: $draft.name)
                     .multilineTextAlignment(.trailing)
@@ -48,7 +48,7 @@ struct LANRecordEditor: View {
                              : "Set by you. Choose \(detectedType.label) to follow the scan again.")
         }
 
-        Section {
+        BoxSection {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 8)], alignment: .leading, spacing: 8) {
                 ForEach(LANIconChoices.symbols, id: \.self) { symbol in iconButton(symbol) }
             }
@@ -60,13 +60,15 @@ struct LANRecordEditor: View {
                                    : "Tap the chosen icon again to go back to the detected one.")
         }
 
-        Section("Notes") {
+        BoxSection("Notes") {
             TextField("Where it is, who owns it, anything worth remembering", text: $draft.notes, axis: .vertical)
                 .lineLimit(3...8)
                 .accessibilityLabel("Notes")
         }
 
-        Section {
+        // Without a box: the segmented control is its own capsule.
+        BoxSection { } header: { Text("Status") }
+        Group {
             Picker("Status", selection: $draft.known) {
                 Text("Not set").tag(Bool?.none)
                 Text("Known").tag(Bool?.some(true))
@@ -75,17 +77,12 @@ struct LANRecordEditor: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .accessibilityLabel("Status")
-            // The segmented control is its own capsule; a row card around it reads as a second one.
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets())
-        } header: {
-            Text("Status")
-        } footer: {
-            statusFooter
+            .bareRow()
+            statusFooter.boxFooter()
         }
 
         if isOwnPhone {
-            Section {
+            BoxSection {
                 HStack(spacing: 12) {
                     TextField("aa:bb:cc:dd:ee:ff", text: $draft.enteredMAC)
                         .textInputAutocapitalization(.never)
@@ -147,7 +144,7 @@ struct LANRecordEditor: View {
             Image(systemName: symbol)
                 .font(.body)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(RoundedRectangle(cornerRadius: 8)
+                .background(RoundedRectangle(cornerRadius: Box.corner)
                     .fill(selected ? AppColors.info.opacity(0.18) : Color(.tertiarySystemFill)))
                 .foregroundStyle(selected ? AppColors.info : .secondary)
         }
@@ -289,9 +286,9 @@ struct LANRecordEditSheet: View {
     var body: some View {
         let availability = self.availability
         NavigationStack {
-            Form {
+            List {
                 if case .disabled(let reason) = availability {
-                    Section {
+                    BoxSection {
                         Label { Text(reason) } icon: { Image(systemName: "lock") }
                             .font(.body)
                             .foregroundStyle(.secondary)
@@ -303,13 +300,12 @@ struct LANRecordEditSheet: View {
                                 header: availability == .available ? subtitle : nil)
                     .disabled(availability != .available)
                 if let errorMessage {
-                    Section {
-                    } footer: {
-                        Label { Text(errorMessage) } icon: { Image(systemName: "exclamationmark.circle") }
-                            .foregroundStyle(AppColors.criticalText)
-                    }
+                    Label { Text(errorMessage) } icon: { Image(systemName: "exclamationmark.circle") }
+                        .foregroundStyle(AppColors.criticalText)
+                        .boxFooter()
                 }
             }
+            .boxList()
             .navigationTitle("Edit Device")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

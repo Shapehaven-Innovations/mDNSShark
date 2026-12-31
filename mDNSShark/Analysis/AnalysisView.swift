@@ -11,7 +11,7 @@ struct AnalysisView: View {
                 if analysisVM.totalPackets + analysisVM.decryptedRequests > 0 { captureSection }
                 // One step is a single block, not a graph.
                 if analysisVM.timeline.buckets.count > 1, analysisVM.timeline.peakBytesPerSecond > 0 {
-                    Section("Traffic over time") { TrafficChart(timeline: analysisVM.timeline) }
+                    BoxSection("Traffic over time") { TrafficChart(timeline: analysisVM.timeline) }
                 }
                 MostDataSection(store: captureManager.sites)
                 InsightsSection(store: captureManager.sites)
@@ -21,8 +21,7 @@ struct AnalysisView: View {
                 PortsSection(store: captureManager.sites, ports: analysisVM.ports)
                 SitesSectionView(store: captureManager.sites, isCapturing: captureManager.isCapturing)
             }
-            .listStyle(.insetGrouped)
-            .contentMargins(.top, 8, for: .scrollContent)
+            .boxList()
             .titleRow(.analysis)
             .navigationDestination(for: SiteLink.self) { SiteDetailView(store: captureManager.sites, key: $0.key) }
             .navigationDestination(for: SiteList.self) { SiteListView(store: captureManager.sites, list: $0) }
@@ -35,7 +34,7 @@ struct AnalysisView: View {
     }
 
     private var captureSection: some View {
-        Section {
+        BoxSection {
             DetailRow(label: "Duration", value: AnalysisText.duration(analysisVM.timeline.duration))
             DetailRow(label: "Packets", value: analysisVM.totalPackets.formatted())
             DetailRow(label: "Received", value: SiteRowModel.size(analysisVM.inboundBytes))
@@ -51,7 +50,7 @@ struct AnalysisView: View {
     }
 
     private var protocolsSection: some View {
-        Section {
+        BoxSection {
             ForEach(analysisVM.protocols) { item in
                 let detail = "\(AnalysisText.count(item.packets, "packet")) · \(SiteRowModel.size(item.bytes))"
                 BarRow(name: item.name, detail: detail, bar: ShareBar(received: analysisVM.share(of: item)))
@@ -71,7 +70,7 @@ private struct DNSSection: View {
     let captureEnd: Date?
 
     var body: some View {
-        Section {
+        BoxSection {
             DetailRow(label: "Queries", value: dns.queries.formatted())
             if let median = dns.median { DetailRow(label: "Median answer", value: AnalysisText.answerTime(median)) }
             if let slowest = dns.slowest.first { DetailRow(label: "Slowest answer", value: AnalysisText.answerTime(slowest.seconds)) }
@@ -96,7 +95,7 @@ private struct PortsSection: View {
 
     var body: some View {
         if !ports.isEmpty {
-            Section {
+            BoxSection {
                 PortRows(ports: Array(ports.prefix(Self.shown)), sites: store.snapshot?.sites ?? [])
                 if ports.count > Self.shown {
                     NavigationLink(value: PortList()) { Text(verbatim: "All \(ports.count) ports").font(.body) }
@@ -116,14 +115,14 @@ private struct PortListView: View {
 
     var body: some View {
         List {
-            Section {
+            BoxSection {
                 if analysisVM.ports.isEmpty { Text("No ports in this capture.").font(.body).foregroundStyle(.secondary) }
                 PortRows(ports: analysisVM.ports, sites: store.snapshot?.sites ?? [])
             } footer: {
                 if !analysisVM.ports.isEmpty { Text(PortRows.footer) }
             }
         }
-        .listStyle(.insetGrouped)
+        .boxList()
         .navigationTitle("Ports contacted")
         .navigationBarTitleDisplayMode(.inline)
     }

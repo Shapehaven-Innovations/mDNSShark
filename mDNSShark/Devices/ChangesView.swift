@@ -47,26 +47,23 @@ struct ChangesView: View {
         let newest = lanInventory.latestEntry ?? lanInventory.historyEntries.last
         List {
             if let notice = lanInventory.historyNotice {
-                Section { Label(notice, systemImage: "exclamationmark.triangle") }
+                BoxSection { Label(notice, systemImage: "exclamationmark.triangle") }
             }
             if !lanInventory.historyLoaded {
-                ProgressView("Loading change history").frame(maxWidth: .infinity, minHeight: 88).clearListRow()
+                ProgressView("Loading change history").frame(maxWidth: .infinity, minHeight: 88).bareRow()
             } else if entries.isEmpty, access.lockedCount > 0 {
-                Section { Text("The latest scan found no changes.") }
+                BoxSection { Text("The latest scan found no changes.") }
             } else if entries.isEmpty, lanInventory.historyNotice == nil {
-                Section {
-                    ContentUnavailableView {
-                        Label("No changes recorded yet", systemImage: "clock.arrow.circlepath")
-                    } description: {
-                        Text("Changes appear after two scans on the same network.")
-                    }
-                    .clearListRow()
-                } footer: {
-                    if let newest, !newest.hasAnchor { Text(ChangeHistoryText.noAnchor) }
+                ContentUnavailableView {
+                    Label("No changes recorded yet", systemImage: "clock.arrow.circlepath")
+                } description: {
+                    Text("Changes appear after two scans on the same network.")
                 }
+                .bareRow()
+                if let newest, !newest.hasAnchor { Text(ChangeHistoryText.noAnchor).boxFooter() }
             }
             ForEach(entries, id: \.startedAt) { entry in
-                Section {
+                BoxSection {
                     ForEach(entry.events) { LANChangeLink(event: $0, showsHashes: true) }
                 } header: {
                     VStack(alignment: .leading, spacing: 2) {
@@ -92,12 +89,12 @@ struct ChangesView: View {
         }
         .onLinkArrival { showPaywall = false }
         .sheet(isPresented: $showPaywall) { PaywallView(purchase: purchase, context: .toolkit) }
-        .listStyle(.insetGrouped)
+        .boxList()
         .detailScreen("Change history")
     }
 
     private func lockedRow(_ count: Int) -> some View {
-        Section {
+        BoxSection {
             Button { showPaywall = true } label: {
                 AdaptiveRow(spacing: 12) {
                     Image(systemName: "lock.fill").foregroundStyle(.secondary).accessibilityHidden(true)

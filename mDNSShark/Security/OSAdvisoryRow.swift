@@ -51,16 +51,18 @@ struct OSAdvisoryDetailsView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section { Text(advisory.details).textSelection(.enabled) }
+                BoxSection { Text(advisory.details).textSelection(.enabled) }
                 if let path = advisory.path {
-                    Section("How to update") { Text(path) }
+                    BoxSection("How to update") { Text(path) }
                 }
-                Section {
+                BoxSection {
                     Link(destination: OSAdvisoryRule.referenceURL) {
                         Label("Apple security releases", systemImage: "arrow.up.right.square")
                     }
+                    .boxAction()
                 }
             }
+            .boxList()
             .navigationTitle(advisory.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
