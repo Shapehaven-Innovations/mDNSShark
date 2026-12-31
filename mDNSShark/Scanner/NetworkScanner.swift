@@ -577,12 +577,21 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         }
     }
 
-    /// TXT record values as UTF-8 strings, raw; entries that are not UTF-8 are left out.
-    private static func txtRecords(from data: Data?) -> [String: String]? {
+    /// The entries of a TXT record (RFC 6763, 6.4), the first of equal keys. A key without "=" gets an empty value, and one whose
+    /// value is not text is "key (hex)". Read here because NetService crashes on a missing value and NWTXTRecord keeps the last key.
+    static func txtRecords(from data: Data?) -> [String: String]? {
         guard let data else { return nil }
-        var records: [String: String] = [:]
-        for (key, value) in NetService.dictionary(fromTXTRecord: data) {
-            if let text = String(data: value, encoding: .utf8) { records[key] = text }
+        var records: [String: String] = [:], seen = Set<String>()
+        var rest = data[...]
+        while let length = rest.popFirst() {
+            // A length past the end takes what is there.
+            let entry = rest.prefix(Int(length))
+            rest = rest.dropFirst(Int(length))
+            guard !entry.isEmpty else { continue }
+            let name = entry.prefix { $0 != UInt8(ascii: "=") }, value = entry.dropFirst(name.count + 1)
+            let key = String(data: name, encoding: .utf8) ?? HTTPBannerParser.hex(name)
+            guard seen.insert(key.lowercased()).inserted else { continue }
+            if let text = String(data: value, encoding: .utf8) { records[key] = text } else { records[key + " (hex)"] = HTTPBannerParser.hex(value) }
         }
         return records
     }
