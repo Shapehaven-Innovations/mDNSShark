@@ -56,8 +56,8 @@ struct TopologyView: View {
         return (hub, rest.filter { $0.isOnLocalSubnet != false } + rest.filter { $0.isOnLocalSubnet == false })
     }
 
-    /// Eleven nodes fit the ring at full size; pins can add more, which are drawn smaller. Up to three have room to be larger.
-    static func nodeScale(count: Int) -> CGFloat { count <= 3 ? 1.4 : min(1, max(0.5, 11 / CGFloat(count))) }
+    /// Eleven nodes fit the ring at full size; pins can add more, which are drawn smaller. One or two have nothing beside them, so they are larger.
+    static func nodeScale(count: Int) -> CGFloat { count <= 2 ? 1.4 : min(1, max(0.5, 11 / CGFloat(count))) }
 
     /// The least height the nodes need; the map grows from there to fill the screen.
     static func minCanvasHeight(nodes: Int) -> CGFloat { nodes <= 1 ? 160 : nodes <= 4 ? 400 : 470 }
