@@ -18,8 +18,9 @@ struct DeviceRecognitionTests {
     func debianLine() {
         let d = device(os: "Linux (likely)", facts: [fact("Banner", debian)])
         #expect(d.displayInferredOS == "Debian 13" && d.systemReason == "From the SSH line it sent")
-        // The same text on another port is no SSH server's answer.
-        let other = device(os: "Linux (likely)", facts: [fact("Banner", debian, port: 23)])
+        // SSH moved to another port still says so itself; other text about Debian is no SSH line.
+        #expect(device(os: "Linux (likely)", facts: [fact("Banner", debian, port: 2222)]).displayInferredOS == "Debian 13")
+        let other = device(os: "Linux (likely)", facts: [fact("Banner", "220 den ESMTP " + debian, port: 25)])
         #expect(other.displayInferredOS == "Linux (likely)" && other.systemReason == nil)
         #expect(device(os: "RouterOS (MikroTik, Linux-based, likely)", facts: [fact("Server", "RouterOS/7.1UPnP/1.0 MikroTik UPnP/1.0", port: 80)]).displayInferredOS == "RouterOS 7.1")
     }
@@ -35,6 +36,18 @@ struct DeviceRecognitionTests {
     func productStays(os: String) {
         let d = device(os: os, facts: [fact("Banner", debian)])
         #expect(d.displayInferredOS == os && d.systemReason == nil)
+    }
+
+    @Test("a product known by its certificate or header is not renamed after the system under it")
+    func productOverSystem() {
+        var firewall = device(os: "Linux/Unix-like (likely)", facts: [fact("Banner", "SSH-2.0-OpenSSH_9.9 FreeBSD-20250801")])
+        #expect(firewall.displayInferredOS == "FreeBSD")
+        firewall.certificatesByPort = [443: TLSCertificateSummary(subjectCN: "pfSense-58fb5b0b06777", sha256: "aa", isSelfSigned: true)]
+        #expect(firewall.displayInferredOS == "pfSense (likely)" && firewall.systemReason == "From the name in its certificate")
+        // The older rules read this header.
+        var router = device(facts: [fact("Banner", debian)])
+        router.ssdpServer = "OpenWRT/19.07 UPnP/1.1 MiniUPnPd/2.2.0"
+        #expect(router.displayInferredOS == "OpenWrt 19.07" && router.systemReason == nil)
     }
 
     @Test("a version the device states beats one worked out from the AirPlay version")

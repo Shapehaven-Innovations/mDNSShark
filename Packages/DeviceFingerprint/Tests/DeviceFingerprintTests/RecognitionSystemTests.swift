@@ -127,4 +127,60 @@ struct RecognitionSystemTests {
         evidence.add(.serverHeader, "RouterOS/7.1UPnP/1.0")
         #expect(RecognitionEngine.recognize(evidence).system?.value == "RouterOS 7.1")
     }
+
+    /// Values that name a product, by themselves and in the order of the notes.
+    private static let products: [(field: RecognitionEvidence.Field, value: String, system: String)] = [
+        (.certificateSubject, "pfSense-58fb5b0b06777", "pfSense (likely)"), (.certificateSubject, "QNAP NAS", "QTS or QuTS hero (likely)"),
+        (.certificateSubject, "OpenWrt", "OpenWrt (likely)"), (.serverHeader, "Synology/DSM/nas-1", "Synology DSM"),
+        (.serverHeader, "RouterOS/7.1UPnP/1.0", "RouterOS 7.1"), (.sshBanner, "SSH-2.0-ROSSSH", "RouterOS (likely)"),
+        (.service, "_home-assistant._tcp", "Home Assistant"), (.serverHeader, "Box UPnP/1.0 AVM FRITZ!Box", "FRITZ!OS (likely)"),
+        (.serverHeader, "WebOS/1.0", "webOS (likely)"), (.sshBanner, "SSH-2.0-OpenSSH_for_Windows_9.5", "Windows")
+    ]
+    private static let raspberry = [("SSH-2.0-OpenSSH_10.0p2 Raspbian-7+deb13u4", "Raspberry Pi OS (Debian 13)"), ("SSH-2.0-OpenSSH_10.0p2 Raspbian-7", "Raspberry Pi OS")]
+    private static let distributions = [
+        "SSH-2.0-OpenSSH_10.0p1 Debian-7+deb13u4", "SSH-2.0-OpenSSH_10.6p2 Debian-2", "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.20",
+        "SSH-2.0-OpenSSH_9.7p1 Ubuntu-7ubuntu4", "SSH-2.0-OpenSSH_9.9 FreeBSD-20250801"
+    ]
+
+    /// The bundled rows as they are and reversed.
+    private func inBothOrders(_ values: [(RecognitionEvidence.Field, String)]) throws -> Set<String?> {
+        let rows = RecognitionTable.bundled.rows
+        return try Set([rows, rows.reversed()].flatMap { rows in
+            let table = try RecognitionTable(rows: rows)
+            return [values, values.reversed()].map { values in
+                var evidence = RecognitionEvidence()
+                for (field, value) in values { evidence.add(field, value) }
+                return RecognitionEngine.recognize(evidence, table: table).system?.value
+            }
+        })
+    }
+
+    @Test func aProductBeatsTheSystemUnderIt() throws {
+        for product in Self.products {
+            for line in Self.distributions + Self.raspberry.map(\.0) {
+                #expect(try inBothOrders([(product.field, product.value), (.sshBanner, line)]) == [product.system], "\(product.system) \(line)")
+            }
+        }
+        for (line, system) in Self.raspberry {
+            for distribution in Self.distributions {
+                #expect(try inBothOrders([(.sshBanner, line), (.sshBanner, distribution)]) == [system], "\(system) \(distribution)")
+            }
+        }
+    }
+
+    /// The AirPlay version ranks under a service of one platform and above a product header.
+    @Test func theAirPlayVersionKeepsItsRank() {
+        func mac(_ field: RecognitionEvidence.Field, _ value: String) -> String? {
+            var evidence = RecognitionEvidence()
+            evidence.add(.manufacturer, "Apple")
+            evidence.addService(type: "_airplay._tcp", name: "Den", txt: ["model": "Mac14,2", "srcvers": "860.7.1"])
+            evidence.add(field, value)
+            return RecognitionEngine.recognize(evidence).system?.value
+        }
+        #expect(mac(.service, "_home-assistant._tcp") == "Home Assistant")
+        #expect(mac(.sshBanner, "SSH-2.0-OpenSSH_10.0p1 Debian-7+deb13u4") == "Debian 13")
+        #expect(mac(.sshBanner, "SSH-2.0-OpenSSH_9.9 FreeBSD-20250801") == "FreeBSD")
+        #expect(mac(.certificateSubject, "QNAP NAS") == "macOS 15 (likely)")
+        #expect(mac(.title, "x") == "macOS 15 (likely)")
+    }
 }

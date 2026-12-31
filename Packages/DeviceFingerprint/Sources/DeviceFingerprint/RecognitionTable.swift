@@ -12,6 +12,13 @@ public struct RecognitionTable: Sendable {
         var rank: Int { Self.allCases.firstIndex(of: self) ?? Self.allCases.count }
     }
 
+    /// What a row's system is. A product runs on a distribution and a derived system is built from one, so the more specific one is shown.
+    public enum Layer: String, CaseIterable, Codable, Sendable {
+        case product, derived, distribution
+
+        var rank: Int { Self.allCases.firstIndex(of: self) ?? 0 }
+    }
+
     /// One test on one field; exactly one of `equals`, `prefix` and `regex` is set, and all ignore case.
     public struct Condition: Codable, Sendable {
         /// A `RecognitionEvidence.Field` raw value, or `txt:<service type>:<key>`.
@@ -39,6 +46,8 @@ public struct RecognitionTable: Sendable {
         public var name: String?
         /// A `DeviceKind` raw value.
         public var type: String?
+        /// Nil means a product.
+        public var layer: Layer?
         public var rules: [Rule]
     }
 

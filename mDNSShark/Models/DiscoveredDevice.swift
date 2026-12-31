@@ -247,7 +247,8 @@ struct DiscoveredDevice: Identifiable, Equatable {
     /// Where the shown system came from, nil when an older rule answered.
     var systemReason: String? { shownSystem.reason }
 
-    private var shownSystem: (name: String?, reason: String?) {
+    /// Both at once, for a view that shows both.
+    var shownSystem: (name: String?, reason: String?) {
         let older = ruleFileOS
         guard ownModel == nil, let answer = recognition.system, !keeps(older, over: answer) else { return (older, nil) }
         return (answer.value, answer.reason)
@@ -257,7 +258,10 @@ struct DiscoveredDevice: Identifiable, Equatable {
     private func keeps(_ older: String?, over answer: Recognition.Answer) -> Bool {
         // A product that named itself in its own protocol, such as "UniFi (UDM)", is more than the distribution under it.
         if let inferredOS, !hasOnlyFamilyOS { return answer.certainty == .likely || !inferredOS.hasSuffix("likely)") }
-        guard answer.certainty == .likely, let older else { return false }
+        guard let older else { return false }
+        // Only a system that named itself has no "likely", so it is a product or a version, and either says more than a distribution.
+        if answer.isDistribution { return !(older.hasSuffix("likely)") || Self.isFamily(older)) }
+        guard answer.certainty == .likely else { return false }
         return older.hasPrefix(answer.value.replacingOccurrences(of: " (likely)", with: "")) || !(older.hasSuffix("likely)") || Self.isFamily(older))
     }
 
@@ -271,7 +275,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
             case "Server": evidence.add(.serverHeader, fact.value)
             case "Title": evidence.add(.title, fact.value)
             case "Realm": evidence.add(.realm, fact.value)
-            case "Banner" where fact.port == 22: evidence.add(.sshBanner, fact.value)
+            case "Banner" where fact.value.hasPrefix("SSH-"): evidence.add(.sshBanner, fact.value)
             case "Device type": evidence.add(.upnpType, fact.value)
             case "Name", "Model": evidence.add(.productName, fact.value)
             default: break

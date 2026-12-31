@@ -2,6 +2,7 @@
   "rows": [
     {
       "id": "debian",
+      "layer": "distribution",
       "rules": [
         {
           "all": [
@@ -26,7 +27,7 @@
           ],
           "system": "Debian",
           "certainty": "stated",
-          "strength": "productHeader",
+          "strength": "mappedNumber",
           "reason": "From the SSH line it sent",
           "source": "https://github.com/rapid7/recog/blob/main/xml/ssh_banners.xml",
           "testedOnHardware": false
@@ -35,6 +36,7 @@
     },
     {
       "id": "freebsd",
+      "layer": "distribution",
       "rules": [
         {
           "all": [
@@ -45,7 +47,7 @@
           ],
           "system": "FreeBSD",
           "certainty": "stated",
-          "strength": "productHeader",
+          "strength": "mappedNumber",
           "reason": "From the SSH line it sent",
           "source": "https://github.com/rapid7/recog/blob/main/xml/ssh_banners.xml",
           "testedOnHardware": false
@@ -177,6 +179,7 @@
     },
     {
       "id": "raspberry-pi-os",
+      "layer": "derived",
       "rules": [
         {
           "all": [
@@ -201,7 +204,7 @@
           ],
           "system": "Raspberry Pi OS",
           "certainty": "stated",
-          "strength": "productHeader",
+          "strength": "mappedNumber",
           "reason": "From the SSH line it sent",
           "source": "https://github.com/rapid7/recog/blob/main/xml/ssh_banners.xml",
           "testedOnHardware": false
@@ -262,6 +265,7 @@
     },
     {
       "id": "ubuntu",
+      "layer": "distribution",
       "rules": [
         {
           "all": [
@@ -370,7 +374,7 @@
           ],
           "system": "Ubuntu",
           "certainty": "stated",
-          "strength": "productHeader",
+          "strength": "mappedNumber",
           "reason": "From the SSH line it sent",
           "source": "https://github.com/rapid7/recog/blob/main/xml/ssh_banners.xml",
           "testedOnHardware": false

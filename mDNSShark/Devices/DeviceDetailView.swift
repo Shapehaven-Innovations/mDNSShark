@@ -169,6 +169,7 @@ struct DeviceDetailView: View {
 
     @ViewBuilder private var liveBody: some View {
         let device = self.device
+        let system = device.shownSystem
         ScrollView {
             VStack(spacing: 16) {
                 CardView {
@@ -191,7 +192,7 @@ struct DeviceDetailView: View {
                                     Text("Not on the network you are connected to, so it may not be reachable directly.")
                                         .font(.body).foregroundColor(.secondary)
                                 }
-                                if let os = device.displayInferredOS { Text(os).font(.body).foregroundColor(.secondary) }
+                                if let os = system.name { Text(os).font(.body).foregroundColor(.secondary) }
                             }
                             Spacer()
                         }
@@ -223,8 +224,8 @@ struct DeviceDetailView: View {
                         if let chip = device.chipMaker { DetailRow(label: "Network chip", value: chip) }
                         if let type = device.typeText { DetailRow(label: "Type", value: type) }
                         if device.isApplianceMaker { Text("Appliance maker (vendor name is on the appliance list)").font(.body).foregroundColor(.secondary) }
-                        DetailRow(label: "Inferred OS", value: device.displayInferredOS ?? "Unknown")
-                        if let reason = device.systemReason { Text(reason).font(.body).foregroundColor(.secondary) }
+                        DetailRow(label: "Inferred OS", value: system.name ?? "Unknown")
+                        if let reason = system.reason { Text(reason).font(.body).foregroundColor(.secondary) }
                         if let time = device.replyTimeText, !isOwnPhone { DetailRow(label: "Reply time", value: time) }
                         if let name = device.routerName { DetailRow(label: "Router DNS name", value: name, selectable: true) }
                         if let server = device.ssdpServer { DetailRow(label: "Server header", value: server, selectable: true) }
