@@ -189,12 +189,10 @@ struct PacketCaptureScreen: View {
 
     private var requests: some View {
         List {
-            TabBanners(tab: .packets)
+            TabBanners(tab: .packets).boxRow(.only, gap: 8)
             RequestsHomeSections(open: { openRequest = $0 }, showToolkit: { showToolkit = true })
         }
-        .listStyle(.insetGrouped)
-        .contentMargins(.top, 8, for: .scrollContent)
-        .listSectionSpacing(.compact)
+        .boxList()
         .requestEditor($openRequest)
     }
 

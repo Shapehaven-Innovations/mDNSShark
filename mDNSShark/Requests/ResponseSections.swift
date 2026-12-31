@@ -4,7 +4,7 @@ import SwiftUI
 /// The result of one send, as sections of the request form.
 struct ResponseSections: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    /// Of the first section, to scroll to.
+    /// Of the title, to scroll to.
     let id: String
     @ObservedObject var model: RequestEditorModel
     let result: RequestEditorModel.Result
@@ -14,7 +14,7 @@ struct ResponseSections: View {
     private var response: ResponseRecord? { result.outcome.response }
 
     var body: some View {
-        Section {
+        BoxSection {
             if let sentAt = result.sentAt {
                 DetailRow(label: "Sent", value: sentAt.formatted(date: .abbreviated, time: .standard))
             }
@@ -27,7 +27,7 @@ struct ResponseSections: View {
                 headerList("Response headers", response.headers)
                 headerList("Headers as sent", response.asSentHeaders, note: "As reported by iOS, which adds some of its own.")
                 if let hash = response.serverCertificateSHA256 {
-                    DisclosureGroup("Certificate") {
+                    FoldRow("Certificate") {
                         DetailRow(label: "SHA-256", value: hash, literal: true)
                         if model.isTrustedByUser {
                             DetailRow(label: "Trust", value: "Approved by you")
@@ -37,11 +37,10 @@ struct ResponseSections: View {
                 }
             }
         } header: {
-            Text("Response")
+            Text("Response").id(id)
         } footer: {
             if result.captureStopped { Text("Capture was stopped to send this request. Starting a new capture replaces the stopped one.") }
         }
-        .id(id)
         if let body = result.body { bodySection(body) }
     }
 
@@ -122,7 +121,7 @@ struct ResponseSections: View {
         if let summary = certificate.summary { DetailRow(label: "Issued to", value: summary, literal: true) }
         if let hash = certificate.sha256 { DetailRow(label: "SHA-256", value: hash, literal: true) }
         if let before = certificate.approvedBefore { DetailRow(label: "Approved before", value: before, literal: true) }
-        if certificate.canApprove { Button(RequestEditorModel.Action.trust.rawValue) { model.approveAndResend() } }
+        if certificate.canApprove { Button(RequestEditorModel.Action.trust.rawValue) { model.approveAndResend() }.boxAction() }
     }
 
     static func explanation(_ certificate: RequestEditorModel.UntrustedCertificate) -> String {
@@ -152,7 +151,7 @@ struct ResponseSections: View {
 
     @ViewBuilder private func headerList(_ title: String, _ headers: [HeaderField], note: String? = nil) -> some View {
         if !headers.isEmpty {
-            DisclosureGroup {
+            FoldRow {
                 if let note { Text(note).font(.body).foregroundStyle(.secondary) }
                 ForEach(headers) { DetailRow(label: $0.name, value: $0.value, literal: true) }
             } label: {
@@ -166,7 +165,7 @@ struct ResponseSections: View {
     }
 
     @ViewBuilder private func bodySection(_ body: ResponseBody) -> some View {
-        Section("Response body") {
+        BoxSection("Response body") {
             ForEach(body.notes, id: \.self) { Text(verbatim: $0).font(.body).foregroundStyle(.secondary) }
             if body.formattedPieces != nil { Toggle("Add line breaks", isOn: $isFormatted) }
             if let text = body.text {
@@ -176,9 +175,9 @@ struct ResponseSections: View {
                     Text(verbatim: piece.wrappingWithoutHyphens(longerThan: 8)).font(.system(.caption, design: .monospaced))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityLabel(Text(verbatim: piece))
-                        .listRowSeparator(.hidden)
+                        .tightBoxRow()
                 }
-                Button("Copy body", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
+                Button("Copy body", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }.boxAction()
             } else if let hex = body.hex {
                 ScrollView(.horizontal) { Text(verbatim: hex).font(.system(.caption, design: .monospaced)).fixedSize() }
             }
@@ -186,6 +185,7 @@ struct ResponseSections: View {
                 Button("Share body", systemImage: "square.and.arrow.up") {
                     export.share(kind: "response", ext: body.text == nil ? "bin" : body.formattedPieces == nil ? "txt" : "json") { data }
                 }
+                .boxAction()
             }
         }
     }

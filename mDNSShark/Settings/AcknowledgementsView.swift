@@ -5,13 +5,13 @@ import DeviceFingerprint
 struct AcknowledgementsView: View {
     var body: some View {
         List {
-            Section("mDNSShark") {
+            BoxSection("mDNSShark") {
                 Link(destination: URL(string: "https://github.com/Shapehaven-Innovations/mDNSShark/blob/main/LICENSE")!) {
                     IconRowLabel("Licensed under the Apache License 2.0", systemImage: "arrow.up.right.square")
                 }
             }
             ForEach(DataNotice.all) { notice in
-                Section {
+                BoxSection {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(notice.title).font(.body.weight(.semibold))
                         Text("\(notice.summary) \(notice.licenseName).")
@@ -21,7 +21,7 @@ struct AcknowledgementsView: View {
                     Link(destination: notice.sourceURL) {
                         IconRowLabel("Source on GitHub", systemImage: "arrow.up.right.square")
                     }
-                    DisclosureGroup("License text") {
+                    FoldRow("License text") {
                         Text(notice.licenseText)
                             .font(.body)
                             .textSelection(.enabled)
@@ -29,7 +29,7 @@ struct AcknowledgementsView: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .boxList()
         .navigationTitle("Acknowledgements")
         .navigationBarTitleDisplayMode(.inline)
     }

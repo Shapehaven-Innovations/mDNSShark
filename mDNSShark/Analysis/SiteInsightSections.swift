@@ -9,7 +9,7 @@ struct MostDataSection: View {
         let sites = SiteInsights.mostData(store.snapshot?.sites ?? [])
         if let most = sites.first {
             let whole = Double(most.bytesIn + most.bytesOut)
-            Section {
+            BoxSection {
                 ForEach(sites) { site in
                     let total = SiteRowModel.size(site.bytesIn + site.bytesOut)
                     NavigationLink(value: SiteLink(key: site.key)) {
@@ -38,7 +38,7 @@ struct InsightsSection: View {
         let sites = store.snapshot?.sites ?? []
         let repeating = SiteInsights.repeating(sites), onPort80 = SiteInsights.onPort80(sites)
         if !repeating.isEmpty || !onPort80.isEmpty {
-            Section("Insights") {
+            BoxSection("Insights") {
                 if repeating.count > Self.maxRepeating {
                     NavigationLink(value: SiteList.repeating) {
                         InsightRow(symbol: Self.timer, title: "\(repeating.count) sites on a timer", text: "Connect at a steady interval")

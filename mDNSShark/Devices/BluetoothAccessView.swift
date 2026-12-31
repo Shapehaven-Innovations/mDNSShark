@@ -75,6 +75,6 @@ struct BluetoothAccessView: View {
         }
         .padding(10)
         .background(AppColors.warning.opacity(0.15))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .clipShape(RoundedRectangle(cornerRadius: Box.corner))
     }
 }

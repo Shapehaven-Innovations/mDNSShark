@@ -87,7 +87,7 @@ struct PacketDetailView: View {
                             }
                             .padding(10)
                             .background(Color.orange.opacity(0.08))
-                            .cornerRadius(8)
+                            .clipShape(RoundedRectangle(cornerRadius: Box.corner))
                         }
                     }
                 }
@@ -144,7 +144,7 @@ struct PacketDetailView: View {
                             }
                             .padding(8)
                             .background(Color(.tertiarySystemGroupedBackground))
-                            .cornerRadius(8)
+                            .clipShape(RoundedRectangle(cornerRadius: Box.corner))
                             .padding(.bottom, 2)
                         }
                         ScrollView(.horizontal, showsIndicators: true) {

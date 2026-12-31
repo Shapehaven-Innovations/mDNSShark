@@ -37,10 +37,10 @@ struct BLEAdvertisementLogView: View {
                     }
                     Spacer()
                 } else {
-                    List(bluetooth.log.reversed()) { record in
-                        row(record)
+                    List {
+                        BoxRows(items: bluetooth.log.reversed()) { row($0).frame(maxWidth: .infinity, alignment: .leading) }
                     }
-                    .listStyle(.plain)
+                    .boxList()
                 }
             }
             .navigationTitle("Bluetooth")

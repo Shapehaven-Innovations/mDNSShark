@@ -24,13 +24,14 @@ struct RequestEditorView: View {
     var body: some View {
         NavigationStack {
             ScrollViewReader { proxy in
-                Form {
+                List {
                     requestSection
                     querySection
                     headerSection
                     bodySection
                     reply
                 }
+                .boxList()
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: model.phase) { _, phase in
                     guard phase != .idle || model.result != nil, model.problem == nil else { return }
@@ -120,7 +121,7 @@ struct RequestEditorView: View {
     // MARK: Request
 
     private var requestSection: some View {
-        Section {
+        BoxSection {
             AdaptiveRow(spacing: 12) {
                 Menu {
                     ForEach(Self.methods, id: \.self) { method in Button(method) { model.method = method } }
@@ -139,11 +140,13 @@ struct RequestEditorView: View {
                 .accessibilityValue(model.method)
                 LiteralTextField(label: "URL", text: $model.url, prompt: "https://", takesCommands: true, keyboard: .URL)
             }
+            .id("request")
             if model.isCurlCommand {
                 Button(purchase.hasToolkit ? "Fill from cURL" : PlanName.locked("Fill from cURL", by: PlanName.toolkit), systemImage: "text.badge.checkmark") {
                     guard purchase.hasToolkit else { return export.sheet = .toolkit }
                     if model.hasHeadersOrBody { isReplacing = true } else { model.fillFromCurl() }
                 }
+                .boxAction()
                 .frame(minHeight: 28)
                 .alert("Replace this request?", isPresented: $isReplacing) {
                     Button("Replace", role: .destructive) { model.fillFromCurl() }
@@ -155,7 +158,6 @@ struct RequestEditorView: View {
         } footer: {
             if model.isCaptureRunning { Text("A capture is running. It stops before the request is sent, so the request does not go through it.") }
         }
-        .id("request")
     }
 
     /// Finds the row by id, because a text field can still report a change after its row is deleted.
@@ -170,7 +172,7 @@ struct RequestEditorView: View {
     }
 
     private var querySection: some View {
-        Section("Query") {
+        BoxSection("Query") {
             ForEach(model.queryRows) { row in
                 FieldRow(kind: "Parameter", name: field(\.queryRows, row, \.name), value: field(\.queryRows, row, \.value),
                          enabled: field(\.queryRows, row, \.enabled)) {
@@ -183,7 +185,7 @@ struct RequestEditorView: View {
 
     private var headerSection: some View {
         let tags = HeaderPolicy.tags(for: model.headers)
-        return Section("Headers") {
+        return BoxSection("Headers") {
             ForEach(model.headers) { header in
                 FieldRow(kind: "Header", name: field(\.headers, header, \.name), value: field(\.headers, header, \.value),
                          enabled: field(\.headers, header, \.enabled), note: Self.note(tags[header.id]),
@@ -223,7 +225,7 @@ struct RequestEditorView: View {
     @ViewBuilder private var bodySection: some View {
         let isRefused = BodyRule.refusesBody(method: model.method)
         if !isRefused || !model.body.isEmpty {
-            Section {
+            BoxSection {
                 Picker("Type", selection: $model.contentType) {
                     Text("Not set").tag(String?.none)
                     ForEach(BodyType.allCases, id: \.self) { Text($0.label).tag(String?.some($0.rawValue)) }
@@ -247,14 +249,15 @@ struct RequestEditorView: View {
 
     @ViewBuilder private var reply: some View {
         if model.phase != .idle {
-            Section("Response") {
+            BoxSection {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text(model.phase == .stoppingCapture ? "Stopping the capture…" : "Waiting for the reply…").foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)
+            } header: {
+                Text("Response").id(Self.responseID)
             }
-            .id(Self.responseID)
         } else if let result = model.result {
             ResponseSections(id: Self.responseID, model: model, result: result, export: $export)
         }
@@ -277,7 +280,7 @@ private struct AddRowButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) { Label(title, systemImage: "plus.circle.fill").frame(minHeight: 28) }
+        Button(action: action) { Label(title, systemImage: "plus.circle.fill").frame(minHeight: 28) }.boxAction()
     }
 }
 

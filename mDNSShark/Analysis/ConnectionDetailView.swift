@@ -5,7 +5,7 @@ struct ConnectionsSection: View {
     let stats: ConnectionStats
 
     var body: some View {
-        Section {
+        BoxSection {
             DetailRow(label: "Opened", value: stats.opened.formatted())
             if let median = stats.medianRoundTrip { DetailRow(label: "Median round trip", value: AnalysisText.answerTime(median)) }
             DetailRow(label: "Refused", value: stats.refused.formatted())
@@ -31,19 +31,19 @@ struct ConnectionDetailView: View {
     var body: some View {
         let slowest = SiteInsights.slowestRoundTrip(store.snapshot?.sites ?? []), failures = stats.failures
         List {
-            if slowest.isEmpty, failures.isEmpty { Text("No measured or failed connections in this capture.").font(.body).foregroundStyle(.secondary) }
+            if slowest.isEmpty, failures.isEmpty { BoxSection { Text("No measured or failed connections in this capture.").font(.body).foregroundStyle(.secondary) } }
             if !slowest.isEmpty {
-                Section("Slowest round trip") {
+                BoxSection("Slowest round trip") {
                     ForEach(slowest, id: \.site.key) { NameRow(name: $0.site.key, detail: AnalysisText.roundTripDetail($0.site, median: $0.median)) }
                 }
             }
             if !failures.isEmpty {
-                Section("Failed") {
+                BoxSection("Failed") {
                     ForEach(failures, id: \.self) { NameRow(name: $0.target, detail: AnalysisText.failureDetail($0)) }
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .boxList()
         .navigationTitle("Connections")
         .navigationBarTitleDisplayMode(.inline)
     }

@@ -11,16 +11,16 @@ struct SiteDetailView: View {
             if let entry = store.snapshot?.sites.first(where: { $0.key == key }) {
                 content(entry, SiteRowModel(entry: entry))
             } else {
-                Text("This site is not in the current capture.").foregroundStyle(.secondary)
+                BoxSection { Text("This site is not in the current capture.").foregroundStyle(.secondary) }
             }
         }
-        .listStyle(.insetGrouped)
+        .boxList()
         .navigationTitle("Site")
         .navigationBarTitleDisplayMode(.inline)
     }
 
     @ViewBuilder private func content(_ entry: SiteEntry, _ model: SiteRowModel) -> some View {
-        Section {
+        BoxSection {
             DetailRow(label: "Name", value: model.title, literal: true)
             DetailRow(label: "Name from", value: model.sourceText)
             if entry.nameSource == .sni, entry.dnsNamedConnections > 0 {
@@ -28,30 +28,30 @@ struct SiteDetailView: View {
             }
             if let text = model.candidatesText { Text(verbatim: text).font(.body).foregroundStyle(.secondary) }
         }
-        Section("Traffic") {
+        BoxSection("Traffic") {
             DetailRow(label: "Connections", value: "\(entry.connections)")
             DetailRow(label: "Sent", value: SiteRowModel.size(entry.bytesOut))
             DetailRow(label: "Received", value: SiteRowModel.size(entry.bytesIn))
         }
         if entry.medianRoundTrip != nil || entry.failedConnections != nil {
-            Section("Connection quality") {
+            BoxSection("Connection quality") {
                 if let median = entry.medianRoundTrip { DetailRow(label: "Round trip, median", value: AnalysisText.answerTime(median)) }
                 if let slowest = entry.slowestRoundTrip { DetailRow(label: "Round trip, slowest", value: AnalysisText.answerTime(slowest)) }
                 DetailRow(label: "Failed", value: (entry.failedConnections ?? 0).formatted())
             }
         }
-        Section("Timing") {
+        BoxSection("Timing") {
             DetailRow(label: "First contact", value: Self.dateAndTime(entry.firstSeen))
             DetailRow(label: "Last contact", value: Self.dateAndTime(entry.lastSeen))
             if let text = model.repeatText { RepeatLabel(text: text) }
         }
-        Section("Addresses") {
+        BoxSection("Addresses") {
             ForEach(entry.addresses, id: \.self) { Text(verbatim: $0).font(.body.monospacedDigit()).textSelection(.enabled) }
         }
-        Section("Ports") {
+        BoxSection("Ports") {
             Text(verbatim: entry.ports.map(String.init).joined(separator: ", ")).font(.body.monospacedDigit())
         }
-        Section("Recent connections") {
+        BoxSection("Recent connections") {
             ForEach(Array(entry.recentStarts.sorted(by: >).prefix(20).enumerated()), id: \.offset) { _, start in
                 Text(verbatim: SiteRowModel.time(start)).font(.body.monospacedDigit())
             }

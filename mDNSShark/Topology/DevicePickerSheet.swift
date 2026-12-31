@@ -73,8 +73,7 @@ struct DevicePickerSheet: View {
                         .disableAutocorrection(true)
                 }
                 .padding(10)
-                .background(Color(.secondarySystemBackground))
-                .cornerRadius(10)
+                .boxSurface()
                 .padding(.horizontal)
                 .padding(.vertical, 8)
 
@@ -88,34 +87,38 @@ struct DevicePickerSheet: View {
                     .padding(.bottom, 6)
                 }
 
-                List(Self.search(sortedDevices(pinnedIDs: pinnedIDs), query: searchText)) { device in
-                    Button { toggle(device) } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: device.shownIcon)
-                                .font(.body)
-                                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                                .frame(width: 30)
-                                .foregroundColor(SecurityStatus.of(findings: findings.filter { $0.deviceID == device.id }, coverage: device.probeCoverage).color)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(device.listName(showsEnding: showsNameEndings))
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundColor(.primary)
-                                let line = [device.listName == device.ipAddress ? nil : device.ipAddress, device.typeText].compactMap { $0 }.joined(separator: " · ")
-                                if !line.isEmpty { Text(line).font(.caption).foregroundColor(.secondary) }
+                List {
+                    BoxRows(items: Self.search(sortedDevices(pinnedIDs: pinnedIDs), query: searchText)) { device in
+                        Button { toggle(device) } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: device.shownIcon)
+                                    .font(.body)
+                                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                                    .frame(width: 30)
+                                    .foregroundColor(SecurityStatus.of(findings: findings.filter { $0.deviceID == device.id }, coverage: device.probeCoverage).color)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(device.listName(showsEnding: showsNameEndings))
+                                        .font(.body.weight(.medium))
+                                        .foregroundColor(.primary)
+                                    let line = [device.listName == device.ipAddress ? nil : device.ipAddress, device.typeText].compactMap { $0 }.joined(separator: " · ")
+                                    if !line.isEmpty { Text(line).font(.body).foregroundColor(.secondary) }
+                                }
+                                Spacer()
+                                if pinnedIDs.contains(device.id) {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundColor(AppColors.secure)
+                                        .accessibilityLabel("Pinned")
+                                }
                             }
-                            Spacer()
-                            if pinnedIDs.contains(device.id) {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundColor(AppColors.secure)
-                                    .accessibilityLabel("Pinned")
-                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
+                .boxList()
             }
+            .background(Color(.systemGroupedBackground))
             .navigationTitle("Pin Devices")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

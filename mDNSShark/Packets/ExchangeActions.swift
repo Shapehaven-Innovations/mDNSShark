@@ -187,7 +187,7 @@ struct HARExportSheet: View {
             dismiss()
         } label: {
             Text(title).frame(maxWidth: .infinity, minHeight: 50).padding(.horizontal, 12)
-                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
+                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: Box.corner))
         }
     }
 }
@@ -229,7 +229,7 @@ extension View {
             if let text = notice.wrappedValue {
                 Text(text).font(.body.weight(.semibold)).multilineTextAlignment(.center)
                     .padding(.horizontal, 16).padding(.vertical, 10)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Box.corner))
                     .padding(16)
                     .transition(.opacity)
                     .task(id: text) {

@@ -23,7 +23,7 @@ struct FindingDetailView: View {
 
     var body: some View {
         List {
-            Section {
+            BoxSection {
                 VStack(alignment: .leading, spacing: 4) {
                     // The bar cuts a long title at these sizes.
                     if dynamicTypeSize.isAccessibilitySize { Text(verbatim: finding.title).fontWeight(.bold) }
@@ -35,7 +35,7 @@ struct FindingDetailView: View {
                 if live == nil { Text("Not found any more. This is what the earlier check saw.") }
             }
             actions
-            Section("Remediation") {
+            BoxSection("Remediation") {
                 ForEach(Array(finding.steps.enumerated()), id: \.offset) { index, step in
                     AdaptiveRow(spacing: 12) {
                         Text(verbatim: "\(index + 1)").foregroundStyle(.secondary).monospacedDigit()
@@ -45,29 +45,30 @@ struct FindingDetailView: View {
                 }
             }
             if let weakness = finding.weakness, let url = weakness.url {
-                Section("Weakness") {
+                BoxSection("Weakness") {
                     Link(destination: url) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(verbatim: weakness.label).monospaced().wholeValue()
-                            Text(verbatim: weakness.name).foregroundStyle(.secondary)
+                            Text(verbatim: weakness.name).foregroundStyle(Color.secondary)
                         }
                         .multilineTextAlignment(.leading)
                     }
+                    .boxAction()
                 }
             }
             if finding.source != .vendorAdvisory { evidence }
             if !finding.notVerified.isEmpty {
-                Section("Not verified") {
+                BoxSection("Not verified") {
                     ForEach(finding.notVerified, id: \.self) { Text(verbatim: $0).fixedSize(horizontal: false, vertical: true) }
                 }
             }
             ForEach(finding.cveTiers) { CVETierSection(tier: $0) }
             if let url = finding.referenceURL {
-                Section { Link("Open \(url.host() ?? "reference")", destination: url) }
+                BoxSection { Link("Open \(url.host() ?? "reference")", destination: url).boxAction() }
             }
         }
         .font(.body)
-        .listStyle(.insetGrouped)
+        .boxList()
         .detailScreen(finding.title)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -85,26 +86,24 @@ struct FindingDetailView: View {
     @ViewBuilder private var actions: some View {
         let key = finding.acceptKey
         if device != nil || key != nil {
-            Section {
+            BoxSection {
                 if finding.source == .portRule, let device { RecheckButton(device: device) }
                 if finding.isSSH, live != nil, let device, device.deviceType != .paymentTerminal { loginCheck(device) }
                 if let methods = finding.loginMethods { SeenRow(label: "Login methods", value: methods) }
                 if key != nil, live != nil {
                     if finding.acceptedAt == nil {
-                        Button("Accept", systemImage: "checkmark.circle") { securityVM.setAccepted(Date(), for: finding) }
+                        Button("Accept", systemImage: "checkmark.circle") { securityVM.setAccepted(Date(), for: finding) }.boxAction()
                     } else {
-                        Button("Stop accepting", systemImage: "arrow.uturn.backward.circle") { securityVM.setAccepted(nil, for: finding) }
+                        Button("Stop accepting", systemImage: "arrow.uturn.backward.circle") { securityVM.setAccepted(nil, for: finding) }.boxAction()
                     }
                 }
                 if linksToDevice, let device {
                     NavigationLink { DeviceDetailView(device: device) } label: { Label("Open device", systemImage: device.shownIcon) }
                 }
             } footer: {
-                VStack(alignment: .leading, spacing: 8) {
-                    if key != nil, live != nil { Text(acceptNote) }
-                    if finding.isSSH, live != nil {
-                        Text("Check login methods opens one SSH connection and asks, as user \(SSHLoginMethods.userName), without a password. The device may log it as a failed login.")
-                    }
+                if key != nil, live != nil { Text(acceptNote) }
+                if finding.isSSH, live != nil {
+                    Text("Check login methods opens one SSH connection and asks, as user \(SSHLoginMethods.userName), without a password. The device may log it as a failed login.")
                 }
             }
         }
@@ -119,6 +118,7 @@ struct FindingDetailView: View {
                 if isRunning { ProgressView() }
             }
         }
+        .boxAction()
         .disabled(isRunning)
     }
 
@@ -134,7 +134,7 @@ struct FindingDetailView: View {
 
     @ViewBuilder private var evidence: some View {
         let port = finding.port
-        Section("Evidence") {
+        BoxSection("Evidence") {
             if let device { SeenRow(label: "Address", value: device.ipAddress) }
             if let vendor = finding.vendor { SeenRow(label: "Vendor", value: vendor, splitsList: false) }
             if let port { SeenRow(label: live == nil ? "Port open earlier" : "Open port", value: "\(port)/tcp") }
@@ -182,6 +182,7 @@ struct RecheckButton: View {
                 if isRunning { ProgressView() }
             }
         }
+        .boxAction()
         .disabled(!scanVM.canRecheck(device))
         if scanVM.silentRechecks.contains(device.id) {
             Text("No port answered. What is shown is from the earlier check.").foregroundStyle(.secondary)
@@ -234,19 +235,20 @@ private struct CVETierSection: View {
     @State private var showsAll = false
 
     var body: some View {
-        Section {
+        BoxSection {
             ForEach(showsAll ? tier.entries : Array(tier.entries.prefix(8))) { entry in
                 if let url = URL(string: "https://nvd.nist.gov/vuln/detail/\(entry.cveID)") {
                     Link(destination: url) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(entry.cveID).monospaced().wholeValue()
-                            Text(entry.title).foregroundStyle(.secondary)
+                            Text(entry.title).foregroundStyle(Color.secondary)
                         }
                         .multilineTextAlignment(.leading)
                     }
+                    .boxAction()
                 }
             }
-            if !showsAll, tier.entries.count > 8 { Button("Show \(tier.entries.count - 8) more") { showsAll = true } }
+            if !showsAll, tier.entries.count > 8 { Button("Show \(tier.entries.count - 8) more") { showsAll = true }.boxAction() }
         } header: {
             Text(tier.label)
         }
@@ -270,7 +272,7 @@ struct FindingDevicesView: View {
 
     var body: some View {
         List {
-            Section {
+            BoxSection {
                 ForEach(findings) { finding in
                     NavigationLink { FindingDetailView(finding) } label: {
                         if isOneDevice {
@@ -285,7 +287,7 @@ struct FindingDevicesView: View {
             }
         }
         .font(.body)
-        .listStyle(.insetGrouped)
+        .boxList()
         .detailScreen((isOneDevice ? findings.first?.deviceName : findings.first?.title) ?? "Finding")
     }
 }
@@ -298,7 +300,7 @@ extension SecurityFinding {
 struct CheckedPortsView: View {
     var body: some View {
         List {
-            Section {
+            BoxSection {
                 ForEach(PortScanner.ports(cameraHint: false).sorted(), id: \.self) { port in
                     AdaptiveRow {
                         Text(verbatim: String(port)).monospacedDigit()
@@ -312,7 +314,7 @@ struct CheckedPortsView: View {
             }
         }
         .font(.body)
-        .listStyle(.insetGrouped)
+        .boxList()
         .detailScreen("Ports checked")
     }
 }
