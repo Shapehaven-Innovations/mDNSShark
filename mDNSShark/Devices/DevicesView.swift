@@ -224,9 +224,8 @@ struct DevicesView: View {
             .swipeActions(edge: .leading, allowsFullSwipe: false) {
                 Button { editingDevice = device } label: { Label("Edit", systemImage: "pencil") }
                     .tint(AppColors.info)
-                // This phone is always listed, so it has no Delete.
-                if !isOwnPhone { deleteLive(device) }
             }
+            // This phone is always listed, so it has no Delete.
             .swipeActions(edge: .trailing, allowsFullSwipe: false) { if !isOwnPhone { deleteLive(device) } }
         }
     }
@@ -254,7 +253,7 @@ struct DevicesView: View {
 
     // MARK: Bluetooth list, status line and prompts
 
-    /// The Bluetooth filter is a List so rows can swipe: right adds to Devices, left removes from the list.
+    /// The Bluetooth filter is a List so rows can swipe: the left side adds to Devices, the right side removes from the list.
     @ViewBuilder private var bluetoothList: some View {
         // The one tick for every row; a TimelineView inside each List cell kept the main thread busy, so the list could not scroll.
         TimelineView(.periodic(from: .now, by: 5)) { context in
@@ -300,7 +299,6 @@ struct DevicesView: View {
                     Button { bluetoothVM.addToDevices(p.id) } label: { Label("Add", systemImage: "plus.circle") }
                         .tint(AppColors.info)
                 }
-                deleteBluetooth(p)
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: canAdd) { deleteBluetooth(p) }
         case .saved(let entry):
@@ -397,10 +395,9 @@ private struct DeleteSwipeButton: View {
 }
 
 private extension View {
-    /// Delete on both sides of a row, for either swipe direction.
+    /// Delete on the right side of a row, the same side as on every other row.
     func deleteSwipes(_ button: DeleteSwipeButton, isEnabled: Bool = true) -> some View {
-        swipeActions(edge: .leading, allowsFullSwipe: false) { button.disabled(!isEnabled) }
-            .swipeActions(edge: .trailing, allowsFullSwipe: false) { button.disabled(!isEnabled) }
+        swipeActions(edge: .trailing, allowsFullSwipe: false) { button.disabled(!isEnabled) }
     }
 }
 
