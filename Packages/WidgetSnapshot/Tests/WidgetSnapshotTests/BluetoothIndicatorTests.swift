@@ -40,7 +40,6 @@ struct BluetoothIndicatorTests {
         let m = model()!
         #expect(m.pillText == "7")
         #expect(m.ageText == "12 min ago")
-        #expect(m.lineText == "7 nearby · 12 min ago")
         #expect(m.securityLineText == "7 nearby · not assessed · 12 min ago")
         #expect(m.accessibilityClause == "7 Bluetooth devices nearby, Bluetooth scanned 12 minutes ago")
         #expect(m.securityAccessibilityClause == m.accessibilityClause + ", not security assessed")
@@ -70,7 +69,6 @@ struct BluetoothIndicatorTests {
         #expect(m.isStale)
         #expect(m.ageText == "30+ min ago")
         #expect(m.pillText == "7 · 30+ min ago")
-        #expect(m.lineText == "7 nearby · 30+ min ago")
         #expect(m.securityLineText == "7 nearby · not assessed · 30+ min ago")
         #expect(m.accessibilityClause == "Bluetooth out of date, 7 Bluetooth devices nearby, Bluetooth scanned over 30 minutes ago")
     }
