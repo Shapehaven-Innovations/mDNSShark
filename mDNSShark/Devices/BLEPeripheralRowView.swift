@@ -34,7 +34,6 @@ struct BLEPeripheralRowView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary).accessibilityHidden(true)
         }
-        .padding(.vertical, 4)
         .frame(minHeight: 44)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -94,7 +93,6 @@ struct BLESavedDeviceRowView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, 4)
         .frame(minHeight: 44)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)

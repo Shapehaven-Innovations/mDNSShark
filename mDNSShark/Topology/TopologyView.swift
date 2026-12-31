@@ -231,6 +231,7 @@ struct TopologyView: View {
             .sheet(isPresented: $showingServices) {
                 NavigationStack {
                     List { UnattachedServicesSection(services: scanVM.unattachedServices) }
+                        .boxList()
                         .navigationTitle("Services")
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showingServices = false } } }

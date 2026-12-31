@@ -25,7 +25,7 @@ struct PacketRowView: View {
         .lineLimit(stacked ? nil : 1)
         .multilineTextAlignment(.leading)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16).padding(.vertical, 10)
+        .padding(.horizontal, Box.inset).padding(.vertical, Box.rowPadding)
         .contentShape(Rectangle())
     }
 

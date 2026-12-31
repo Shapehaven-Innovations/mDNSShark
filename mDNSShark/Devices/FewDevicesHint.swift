@@ -45,7 +45,7 @@ struct FewDevicesNote: View {
         .font(.body)
         .foregroundStyle(.secondary)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
+        .padding(.horizontal, Box.inset)
         .accessibilityElement(children: .combine)
     }
 }

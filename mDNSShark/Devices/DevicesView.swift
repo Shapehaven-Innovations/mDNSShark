@@ -97,18 +97,16 @@ struct DevicesView: View {
                                         otherNetwork: lanInventory.otherNetworkIDs(among: offline, cidr: scanVM.networkCIDR), changes: lanInventory.latestEntry?.events ?? [])
         let newRows = lanInventory.newRowIDs
         List {
-            Section {
-                filterPicker
-                if !plan.isEmpty || !scanVM.unattachedServices.isEmpty { networkLine }
-                if scanVM.showsFewDevicesHint { FewDevicesNote().clearListRow() }
-            }
-            TabBanners(tab: .devices)
+            filterPicker
+            if !plan.isEmpty || !scanVM.unattachedServices.isEmpty { networkLine }
+            if scanVM.showsFewDevicesHint { FewDevicesNote().bareRow() }
+            TabBanners(tab: .devices).boxRow(.only, gap: 8)
 
             if plan.isEmpty {
-                Section { emptyState.clearListRow() }
+                emptyState.bareRow()
             } else {
                 ForEach(plan.sections.filter { $0.title != DevicesListPlan.changesTitle }) { section in
-                    foldable(section) { ForEach(section.rows) { lanRow($0, newRows: newRows) } }
+                    foldable(section) { BoxRows(items: section.rows) { lanRow($0, newRows: newRows) } }
                 }
             }
 
@@ -117,9 +115,7 @@ struct DevicesView: View {
             }
             if !plan.isEmpty, let changes = plan.sections.first(where: { $0.title == DevicesListPlan.changesTitle }) { changesSection(changes) }
         }
-        .listStyle(.insetGrouped)
-        .contentMargins(.top, 8, for: .scrollContent)
-        .listSectionSpacing(.compact)
+        .boxList()
         .animation(.default, value: plan.sections.flatMap(\.rows).map(\.id))
         .animation(.default, value: folded)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
@@ -149,8 +145,8 @@ struct DevicesView: View {
             if scanVM.devices.count > 1 { orderMenu }
         }
         .frame(minHeight: 44)
-        .padding(.leading, 12)
-        .clearListRow()
+        .padding(.leading, Box.inset)
+        .bareRow()
     }
 
     private var filterPicker: some View {
@@ -166,7 +162,7 @@ struct DevicesView: View {
                     .accessibilityHint(scanVM.devices.isEmpty ? "Scan first" : "")
             }
         }
-        .clearListRow()
+        .bareRow()
     }
 
     private func shareDevices(as format: ExportFormat) {
@@ -178,15 +174,17 @@ struct DevicesView: View {
         }
     }
 
-    /// The plan's sections as grouped list sections; an empty title draws no header.
+    /// The plan's sections as boxes; an empty title draws no header.
     private func sections(of plan: DevicesListPlan, @ViewBuilder row: @escaping (DevicesListPlan.Row) -> some View) -> some View {
         ForEach(plan.sections) { section in
             if !section.rows.isEmpty {
-                Section {
-                    ForEach(section.rows) { row($0) }
-                } header: {
-                    if !section.title.isEmpty { Text(section.title).accessibilityAddTraits(.isHeader) }
+                if section.title.isEmpty {
+                    Color.clear.frame(height: 4).accessibilityHidden(true).bareRow(vertical: 0)
+                } else {
+                    Text(section.title).font(.body.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .accessibilityAddTraits(.isHeader).boxHeader()
                 }
+                BoxRows(items: section.rows, row: row)
             }
         }
     }
@@ -198,12 +196,13 @@ struct DevicesView: View {
     /// The latest scan's changes, with the way to the full history in its last row.
     private func changesSection(_ section: DevicesListPlan.Section) -> some View {
         foldable(section, footer: ChangeHistoryText.footer(for: lanInventory.latestEntry)) {
-            ForEach(section.rows) { row in
+            BoxRows(items: section.rows, continues: true) { row in
                 if case .change(let event) = row { LANChangeLink(event: event) }
             }
             NavigationLink(value: ChangesLink()) {
                 Text(section.hidden > 0 ? "See all, \(section.hidden) more" : "See all").foregroundStyle(AppColors.infoText).frame(minHeight: 28)
             }
+            .boxRow(BoxPart(isFirst: section.rows.isEmpty, isLast: true))
         }
     }
 
@@ -225,9 +224,8 @@ struct DevicesView: View {
             .swipeActions(edge: .leading, allowsFullSwipe: false) {
                 Button { editingDevice = device } label: { Label("Edit", systemImage: "pencil") }
                     .tint(AppColors.info)
-                // This phone is always listed, so it has no Delete.
-                if !isOwnPhone { deleteLive(device) }
             }
+            // This phone is always listed, so it has no Delete.
             .swipeActions(edge: .trailing, allowsFullSwipe: false) { if !isOwnPhone { deleteLive(device) } }
         }
     }
@@ -255,7 +253,7 @@ struct DevicesView: View {
 
     // MARK: Bluetooth list, status line and prompts
 
-    /// The Bluetooth filter is a List so rows can swipe: right adds to Devices, left removes from the list.
+    /// The Bluetooth filter is a List so rows can swipe: the left side adds to Devices, the right side removes from the list.
     @ViewBuilder private var bluetoothList: some View {
         // The one tick for every row; a TimelineView inside each List cell kept the main thread busy, so the list could not scroll.
         TimelineView(.periodic(from: .now, by: 5)) { context in
@@ -263,31 +261,26 @@ struct DevicesView: View {
                                             saved: bluetoothVM.saved, now: context.date)
             let state = accessState
             List {
-                Section {
-                    filterPicker
-                    if state == .ready {
-                        scanStatusLine(now: context.date).clearListRow()
-                    } else {
-                        BluetoothAccessView(state: state, onAllow: { bluetoothVM.allowAndScan() }).clearListRow()
-                    }
+                filterPicker
+                if state == .ready {
+                    scanStatusLine(now: context.date).padding(.horizontal, Box.inset).bareRow()
+                } else {
+                    BluetoothAccessView(state: state, onAllow: { bluetoothVM.allowAndScan() }).bareRow()
                 }
-                TabBanners(tab: .devices)
+                TabBanners(tab: .devices).boxRow(.only, gap: 8)
 
                 if plan.isEmpty {
-                    Section { emptyState.clearListRow() }
+                    emptyState.bareRow()
                 } else {
                     sections(of: plan) { bluetoothRow($0, now: context.date) }
                 }
 
                 if state == .ready {
                     // Draws only the footer in the ready state, so the privacy note shows in every state.
-                    BluetoothAccessView(state: .ready, onAllow: {}).clearListRow()
+                    BluetoothAccessView(state: .ready, onAllow: {}).bareRow(vertical: 8)
                 }
             }
-            .listStyle(.insetGrouped)
-            .contentMargins(.top, 8, for: .scrollContent)
-            .listSectionSpacing(.compact)
-            .contentMargins(.bottom, 88, for: .scrollContent)
+            .boxList(bottom: 88)
             .animation(.default, value: plan.sections.flatMap(\.rows).map(\.id))
         }
     }
@@ -306,7 +299,6 @@ struct DevicesView: View {
                     Button { bluetoothVM.addToDevices(p.id) } label: { Label("Add", systemImage: "plus.circle") }
                         .tint(AppColors.info)
                 }
-                deleteBluetooth(p)
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: canAdd) { deleteBluetooth(p) }
         case .saved(let entry):
@@ -403,10 +395,9 @@ private struct DeleteSwipeButton: View {
 }
 
 private extension View {
-    /// Delete on both sides of a row, for either swipe direction.
+    /// Delete on the right side of a row, the same side as on every other row.
     func deleteSwipes(_ button: DeleteSwipeButton, isEnabled: Bool = true) -> some View {
-        swipeActions(edge: .leading, allowsFullSwipe: false) { button.disabled(!isEnabled) }
-            .swipeActions(edge: .trailing, allowsFullSwipe: false) { button.disabled(!isEnabled) }
+        swipeActions(edge: .trailing, allowsFullSwipe: false) { button.disabled(!isEnabled) }
     }
 }
 

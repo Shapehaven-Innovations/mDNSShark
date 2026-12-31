@@ -14,8 +14,8 @@ struct CardView<Content: View>: View {
     var body: some View {
         content
             .padding(padding)
-            .background(Color(.secondarySystemGroupedBackground))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .background(Box.color)
+            .clipShape(RoundedRectangle(cornerRadius: Box.corner))
     }
 }
 

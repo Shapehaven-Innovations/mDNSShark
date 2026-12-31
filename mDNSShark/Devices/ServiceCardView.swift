@@ -26,17 +26,16 @@ struct ServiceCardView: View {
     }
 }
 
-/// A List section; the count is in the header because these are not in the device count.
+/// For a `boxList`; the count is in the header because these are not in the device count.
 struct UnattachedServicesSection: View {
     let services: [DiscoveredService]
 
     var body: some View {
-        Section {
-            ForEach(services) { ServiceCardView(service: $0) }
-        } header: {
-            Text("Services without a resolved device  \(services.count)")
-        } footer: {
-            Text("These are running on the network, but no address was found for them, so they are not counted as devices.")
-        }
+        Text("Services without a resolved device  \(services.count)").font(.body.weight(.semibold))
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+            .boxHeader()
+        BoxRows(items: services) { ServiceCardView(service: $0).frame(maxWidth: .infinity, alignment: .leading) }
+        Text("These are running on the network, but no address was found for them, so they are not counted as devices.").boxFooter()
     }
 }

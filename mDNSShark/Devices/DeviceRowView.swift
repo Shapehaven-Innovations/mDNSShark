@@ -130,7 +130,6 @@ struct DeviceRowLayout<Second: View, Third: View>: View {
             .lineLimit(stacked ? nil : 1)
             if stacked, badge != nil { pill }
         }
-        .padding(.vertical, 4)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)

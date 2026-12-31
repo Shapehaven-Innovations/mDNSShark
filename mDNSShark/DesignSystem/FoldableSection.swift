@@ -1,7 +1,7 @@
 // mDNSShark/DesignSystem/FoldableSection.swift
 import SwiftUI
 
-/// A list section whose header shows a count and folds it; what is folded is remembered by the owner.
+/// A box in a `boxList` whose title shows a count and folds it; what is folded is remembered by the owner.
 struct FoldableSection<Content: View>: View {
     let title: String
     let count: Int
@@ -11,12 +11,10 @@ struct FoldableSection<Content: View>: View {
 
     var body: some View {
         let isFolded = folded.contains(title)
-        Section {
-            if !isFolded { content }
-        } header: {
-            FoldHeader(title: title, count: count, isFolded: isFolded) { folded.toggle(title) }
-        } footer: {
-            if !isFolded, let footer { Text(footer) }
+        FoldHeader(title: title, count: count, isFolded: isFolded) { folded.toggle(title) }.boxHeader()
+        if !isFolded {
+            content
+            if let footer { Text(footer).boxFooter() }
         }
     }
 }

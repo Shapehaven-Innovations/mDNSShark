@@ -16,10 +16,10 @@ struct SecurityView: View {
     var body: some View {
         NavigationStack {
             List {
-                TabBanners(tab: .security)
+                TabBanners(tab: .security).boxRow(.only, gap: 8)
                 if vm.coverage != nil { summary }
                 if let advisory = vm.osAdvisory {
-                    Section { OSAdvisoryRow(advisory: advisory) { showAdvisory = true } }
+                    OSAdvisoryRow(advisory: advisory) { showAdvisory = true }.boxRow(.only, gap: 8)
                 }
                 if let coverage = vm.coverage, coverage.checked > 0 || !vm.onScreenFindings.isEmpty {
                     findingsSections
@@ -27,14 +27,12 @@ struct SecurityView: View {
                 } else {
                     ScanEmptyState(symbol: vm.coverage == nil ? "checkmark.shield" : "questionmark.circle",
                                    title: vm.coverage?.emptyTitle ?? FindingTerm.noFindings.label, text: vm.coverage?.text ?? "Run a scan to assess your network.")
-                        .clearListRow()
+                        .bareRow()
                 }
                 refreshSection
             }
             .font(.body)
-            .listStyle(.insetGrouped)
-            .contentMargins(.top, 8, for: .scrollContent)
-            .listSectionSpacing(.compact)
+            .boxList()
             .animation(.default, value: folded)
             .titleRow(.security)
             .opensFindings($opened)
@@ -62,8 +60,8 @@ struct SecurityView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             ExportButton(label: "Share report", title: "Share report as", formats: ExportFormat.report, state: $export) { shareReport(as: $0) }
         }
-        .padding(.horizontal, 4)
-        .clearListRow()
+        .padding(.leading, Box.inset)
+        .bareRow()
     }
 
     private func shareReport(as format: ExportFormat) {
@@ -78,7 +76,7 @@ struct SecurityView: View {
     /// A finding on one device opens its page; the same one on several opens a list.
     @ViewBuilder private var findingsSections: some View {
         if vm.openFindings.isEmpty {
-            Section { Text(SecurityListText.empty(vm.coverage)).foregroundStyle(.secondary) }
+            Text(SecurityListText.empty(vm.coverage)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).boxRow(.only, gap: 8)
         }
         ForEach(SecurityListSection.all(open: vm.openFindings, accepted: vm.acceptedFindings)) { section in
             FoldableSection(title: section.title, count: section.groups.count, folded: $folded) { rows(section.groups) }
@@ -86,7 +84,7 @@ struct SecurityView: View {
     }
 
     private func rows(_ groups: [SecurityListSection.Group]) -> some View {
-        ForEach(groups, id: \.title) { group in
+        BoxRows(items: groups, id: \.title) { group in
             Button { opened = OpenFindings(findings: group.findings) } label: {
                 FindingRowView(finding: group.findings[0], group: group.findings)
             }
@@ -100,32 +98,31 @@ struct SecurityView: View {
         if !advisories.isEmpty {
             FoldableSection(title: FindingTerm.advisory.plural, count: advisories.count, footer: SecurityFinding.advisoryNote, folded: $folded) { rows(advisories) }
         }
-        Section {
-            NavigationLink { CheckedPortsView() } label: {
-                LabeledContent("Ports checked", value: "\(PortScanner.ports(cameraHint: false).count)")
-            }
+        NavigationLink { CheckedPortsView() } label: {
+            LabeledContent("Ports checked", value: "\(PortScanner.ports(cameraHint: false).count)").frame(minHeight: 24)
         }
+        .boxRow(.only, gap: Box.gap)
     }
 
     private var isCapturing: Bool { captureManager.isCapturing }
 
-    private var refreshSection: some View {
-        Section {
-            Button { vm.startThreatDataRefresh() } label: {
-                HStack(spacing: 8) {
-                    // Icon and spinner share one slot, so the row never resizes.
-                    ZStack {
-                        Image(systemName: "arrow.clockwise").opacity(vm.isRefreshing ? 0 : 1)
-                        if vm.isRefreshing { ProgressView().controlSize(.small) }
-                    }
-                    Text(vm.isRefreshing ? "Refreshing…" : "Refresh CISA Data")
+    @ViewBuilder private var refreshSection: some View {
+        Button { vm.startThreatDataRefresh() } label: {
+            HStack(spacing: 8) {
+                // Icon and spinner share one slot, so the row never resizes.
+                ZStack {
+                    Image(systemName: "arrow.clockwise").opacity(vm.isRefreshing ? 0 : 1)
+                    if vm.isRefreshing { ProgressView().controlSize(.small) }
                 }
+                Text(vm.isRefreshing ? "Refreshing…" : "Refresh CISA Data")
             }
-            .disabled(vm.isRefreshing || isCapturing)
-            .accessibilityLabel(vm.isRefreshing ? "Refreshing CISA Data" : "Refresh CISA Data")
-        } footer: {
-            refreshStatus
+            .foregroundStyle(vm.isRefreshing || isCapturing ? Color.secondary : AppColors.infoText)
+            .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
         }
+        .disabled(vm.isRefreshing || isCapturing)
+        .accessibilityLabel(vm.isRefreshing ? "Refreshing CISA Data" : "Refresh CISA Data")
+        .boxRow(.only, gap: Box.gap)
+        refreshStatus.boxFooter()
     }
 
     /// Two hidden lines hold the space, so swapping between the status and an error never shifts the layout.
