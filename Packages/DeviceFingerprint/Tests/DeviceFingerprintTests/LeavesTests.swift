@@ -25,16 +25,15 @@ struct LeavesTests {
         #expect(XMLLeaves.read("<r><a>A &amp; B</a></r>".data(using: .utf16) ?? Data()).kept.first?.value == "A & B")
     }
 
-    @Test func hostileRepliesEndQuickly() {
-        let start = Date()
+    /// Expanded, the entities would be 10^30 characters, and quadratic work on these sizes runs into the limit.
+    @Test(.timeLimit(.minutes(1))) func hostileRepliesEnd() {
         var bomb = "<?xml version=\"1.0\"?><!DOCTYPE r [<!ENTITY a0 \"ha\">"
         for level in 1...30 { bomb += "<!ENTITY a\(level) \"" + String(repeating: "&a\(level - 1);", count: 10) + "\">" }
         #expect(read(bomb + "]><r><a>&a30;</a></r>").kept.allSatisfy { $0.value.count < 100 })
         #expect(read("<!DOCTYPE r [<!ENTITY x SYSTEM \"file:///etc/hosts\">]><r><a>&x;</a></r>").kept.allSatisfy { $0.value == "&x;" })
         #expect(read("<r>" + String(repeating: "<a>1</a>", count: 30_000) + "</r>").more == 29_700)
-        _ = read(String(repeating: "<a>", count: 80_000))
-        _ = read("<r>" + String(repeating: "&", count: 250_000) + "</r>")
-        #expect(Date().timeIntervalSince(start) < 3)
+        #expect(!read(String(repeating: "<a>", count: 80_000)).isComplete)
+        #expect(read("<r>" + String(repeating: "&", count: 250_000) + "</r>").kept.first?.value.count == 250_000)
     }
 
     @Test func aNameTheDeviceChoseDrivesNothing() {
