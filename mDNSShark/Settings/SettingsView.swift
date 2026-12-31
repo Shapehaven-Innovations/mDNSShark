@@ -34,6 +34,7 @@ struct SettingsView: View {
     @AppStorage("hasSeenTLSWarning") private var hasSeenTLSWarning = false
 
     // LAN devices
+    @AppStorage(NameEnding.settingKey) private var showsNameEndings = NameEnding.settingDefault
     @AppStorage(LANViewOrder.storageKey) private var lanViewOrder = LANViewOrder.default.rawValue
     @State private var showDeleteAllDevices = false
     @State private var deleteAllResult = LANInventory.DeleteAllResult.done
@@ -678,6 +679,7 @@ struct SettingsView: View {
             Picker("View order", selection: $lanViewOrder) {
                 ForEach(LANViewOrder.allCases) { Text($0.label).tag($0.rawValue) }
             }
+            Toggle("Show name endings", isOn: $showsNameEndings)
             NavigationLink("Change history") { ChangesView() }
             Button("Delete all saved devices", role: .destructive) { showDeleteAllDevices = true }
         } header: {
@@ -685,6 +687,7 @@ struct SettingsView: View {
         } footer: {
             VStack(alignment: .leading, spacing: 8) {
                 if let notice = lanInventory.historyNotice { Text(notice).foregroundStyle(AppColors.warningText) }
+                Text("Name endings are .lan and .local. When off, printer.lan is listed as printer in Devices and Topology.")
                 Text("Saved names, icons and notes stay on this device and in your device backups. Change history (ports, certificates, when a device was not seen) is stored with them. Bluetooth saved devices are not affected.")
             }
         }

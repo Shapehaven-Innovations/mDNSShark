@@ -255,7 +255,7 @@ struct PacketCaptureScreen: View {
                     Toggle("Leave out my scan traffic", isOn: $leavesOutScan)
                     // Short sentences, because a menu cuts text after three lines.
                     Text("On Wi-Fi, sends this app's scan outside the capture.")
-                    Text("Scan packets still captured are hidden here, but stay in exports.")
+                    Text("Captured scan packets are hidden here, but kept in exports.")
                     Text("Captured scans from before this launch still show.")
                 }
             }

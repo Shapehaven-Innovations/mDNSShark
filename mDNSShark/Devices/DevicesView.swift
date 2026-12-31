@@ -28,6 +28,7 @@ struct DevicesView: View {
     /// Read here so changing the Settings choice re-sorts the list at once.
     @AppStorage(LANViewOrder.storageKey) private var lanOrderRaw = LANViewOrder.default.rawValue
 
+    @AppStorage(NameEnding.settingKey) private var showsNameEndings = NameEnding.settingDefault
     @AppStorage(FoldedSections.devicesKey) private var folded = FoldedSections.devicesDefault
 
     @State private var listHeight: CGFloat = 0
@@ -218,7 +219,7 @@ struct DevicesView: View {
             let isOwnPhone = device.isOwnPhone(ownKeys: scanVM.ownAddressMatchKeys)
             ZStack {
                 DeviceRowView(model: DeviceRowModel(device: device, findings: findings,
-                                                    isOwnPhone: isOwnPhone, isNew: newRows.contains(device.id)))
+                                                    isOwnPhone: isOwnPhone, isNew: newRows.contains(device.id), showsNameEnding: showsNameEndings))
                 NavigationLink(destination: DeviceDetailView(device: device)) { EmptyView() }.opacity(0)
             }
             .swipeActions(edge: .leading, allowsFullSwipe: false) {

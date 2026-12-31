@@ -4,6 +4,7 @@ import SwiftUI
 struct DevicePickerSheet: View {
     @EnvironmentObject private var scanVM: NetworkScanViewModel
     @EnvironmentObject private var lanInventory: LANInventory
+    @AppStorage(NameEnding.settingKey) private var showsNameEndings = NameEnding.settingDefault
     @Binding var pinsRaw: String
     let allDevices: [DiscoveredDevice]
     let findings: [SecurityFinding]
@@ -96,7 +97,7 @@ struct DevicePickerSheet: View {
                                 .frame(width: 30)
                                 .foregroundColor(SecurityStatus.of(findings: findings.filter { $0.deviceID == device.id }, coverage: device.probeCoverage).color)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(device.listName)
+                                Text(device.listName(showsEnding: showsNameEndings))
                                     .font(.subheadline.weight(.medium))
                                     .foregroundColor(.primary)
                                 let line = [device.listName == device.ipAddress ? nil : device.ipAddress, device.typeText].compactMap { $0 }.joined(separator: " · ")

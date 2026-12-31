@@ -27,6 +27,29 @@ struct DeviceRowModelTests {
         #expect(model(DiscoveredDevice(hostname: "192.168.1.9", ipAddress: "192.168.1.9")).title == "192.168.1.9")
     }
 
+    @Test("name endings can be left out, but never from a name the user typed") func nameEndings() {
+        func title(_ host: String, shows: Bool, saved: String? = nil) -> String {
+            var device = DiscoveredDevice(hostname: host, ipAddress: "192.168.1.30")
+            if let saved {
+                device.saved = LANSaved(record: LANRecord(userName: saved, firstSeen: Date(), lastSeen: Date()))
+                device.saved?.byAddress = false
+            }
+            return DeviceRowModel(device: device, findings: [], isOwnPhone: false, showsNameEnding: shows).title
+        }
+        #expect(title("printer.lan", shows: true) == "printer.lan")
+        #expect(title("printer.lan", shows: false) == "printer")
+        #expect(title("iPhone.local.", shows: false) == "iPhone")
+        #expect(title("console.gl-inet.com", shows: false) == "console.gl-inet.com")
+        #expect(title("192.168.1.30", shows: false) == "192.168.1.30")
+        #expect(title(".lan", shows: false) == ".lan")
+        #expect(title("nas.lan", shows: false, saved: "Office.lan") == "Office.lan")
+        let node = TopologyNode(device: DiscoveredDevice(hostname: "printer.lan", ipAddress: "192.168.1.30"))
+        #expect(node.accessibilityLabel(showsNameEnding: false).hasPrefix("printer, 192.168.1.30"))
+        #expect(node.accessibilityLabel.hasPrefix("printer.lan, 192.168.1.30"))
+        let record = LANRecord(firstSeen: Date(), lastSeen: Date(), lastObserved: LANLastObserved(name: "tv.lan"))
+        #expect(record.offlineTitle(showsEnding: false) == "tv" && record.offlineTitle(showsEnding: true) == "tv.lan")
+    }
+
     @Test("second line is address, maker and type") func detail() {
         #expect(model(nas).address == "192.168.1.30" && model(nas).maker == "Synology printer")
         var plain = DiscoveredDevice(hostname: "a", ipAddress: "192.168.1.9")
