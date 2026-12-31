@@ -20,6 +20,12 @@ final class OUIDatasetTests: XCTestCase {
         XCTAssertNil(db.manufacturer(for: "de:ad:be"))
     }
 
+    func test_zeroPrefix_hasNoManufacturer() {
+        let db = OUIDataset(text: "000000\tXEROX CORPORATION\n000001\tXEROX CORPORATION")
+        XCTAssertNil(db.manufacturer(for: "00:00:00:02:02:02"))
+        XCTAssertEqual(db.manufacturer(for: "00:00:01:02:02:02"), "XEROX CORPORATION")
+    }
+
     func test_malformedLines_areSkippedNotCrashed() {
         let db = OUIDataset(text: "not-a-valid-line\n\n00156d\tUbiquiti Networks Inc.")
         XCTAssertEqual(db.manufacturer(for: "00:15:6d"), "Ubiquiti Networks Inc.")
