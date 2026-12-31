@@ -28,6 +28,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     /// Nil before the capture starts and after stopTunnel (logQueue only).
     private var siteTracker: SiteTracker?
     private var sitesTimer: DispatchSourceTimer?   // lifecycleQueue only
+    /// Nil before the capture starts and after stopTunnel (logQueue only).
+    private var connectionLog: ConnectionLog?
     /// "small" or "standard" while recording, for capture-meta.json (lifecycleQueue only).
     private var exchangeLimitsName: String?
     #if DEBUG
@@ -76,6 +78,11 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private let sitesFileURL: URL = {
         SiteSnapshot.fileURL(in: FileManager.default
+            .containerURL(forSecurityApplicationGroupIdentifier: "group.beta.mDNSShark")!)
+    }()
+
+    private let connectionsLogURL: URL = {
+        ConnectionEvent.fileURL(in: FileManager.default
             .containerURL(forSecurityApplicationGroupIdentifier: "group.beta.mDNSShark")!)
     }()
 
@@ -180,6 +187,9 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             lanRoute: lanRoute,
             lanSubnet: lanSubnet,
             tlsEvents: tlsEvents(recordingExchanges: isRecordingExchanges),
+            onConnection: { [weak self] event in
+                self?.logQueue.async { self?.log(event) }
+            },
             onPacket: { [weak self] rawIP, direction, isReconstructed in
                 self?.handle(rawIP: rawIP, direction: direction, isReconstructed: isReconstructed)
             }
@@ -246,12 +256,23 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     /// Always empties sites.json, so the list never belongs to an older capture.
     private func startSiteTracker(captureStart: Date) {
         if !CaptureFileProtection.create(at: sitesFileURL) { try? FileManager.default.removeItem(at: sitesFileURL) }
-        logQueue.sync { siteTracker = SiteTracker(captureStart: captureStart) }
+        logQueue.sync {
+            siteTracker = SiteTracker(captureStart: captureStart)
+            connectionLog = ConnectionLog(connectionsLogURL)
+        }
         let timer = DispatchSource.makeTimerSource(queue: logQueue)
         timer.schedule(deadline: .now() + 2, repeating: 2, leeway: .milliseconds(500))
         timer.setEventHandler { [weak self] in self?.writeSites() }
         timer.resume()
         sitesTimer = timer
+    }
+
+    // Called on logQueue. Behind the packets that were relayed before the event, so the tracker knows the connection.
+    private func log(_ event: ConnectionEvent) {
+        guard let connectionLog, connectionLog.isNew(event) else { return }
+        var event = event
+        event.name = siteTracker?.note(event)
+        connectionLog.append(event)
     }
 
     // Called on logQueue.
@@ -393,6 +414,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
                     let last = tracker.snapshot(now: Date())
                     siteCounts = ["sites": last.sites.count, "sitesTruncated": last.sitesTruncated, "droppedFlows": last.droppedFlows]
                     self.siteTracker = nil
+                    self.connectionLog?.close()
+                    self.connectionLog = nil
                 }
                 self.packetLog.close()
                 decryptedRequests = self.sequence.decryptedRequests

@@ -14,6 +14,7 @@ final class PacketForwarder {
     private let flow: NEPacketTunnelFlow
     /// Called before `flow.writePackets` at every send site: the device's answer is recorded on another thread, so sending first could put it ahead of the packet it answers (#23).
     private let onPacket: PacketHandler
+    private let reports: ConnectionReports
     private var sessions: [SessionKey: ActiveSession] = [:]
     private let queue = DispatchQueue(label: "com.mDNSShark.forwarder", autoreleaseFrequency: .workItem)
     private var cleanupTimer: DispatchSourceTimer?
@@ -60,11 +61,13 @@ final class PacketForwarder {
          lanRoute: LANIPv4Route? = nil,
          lanSubnet: LANIPv4Route? = nil,
          tlsEvents: TLSSessionEvents? = nil,
+         onConnection: @escaping @Sendable (ConnectionEvent) -> Void = { _ in },
          onPacket: @escaping PacketHandler) {
         self.flow = flow
         self.lanRoute = lanRoute
         self.lanSubnet = lanSubnet
         self.tlsEvents = tlsEvents
+        reports = ConnectionReports(emit: onConnection)
         self.onPacket = onPacket
     }
 
@@ -74,7 +77,7 @@ final class PacketForwarder {
             SharedSettings.tlsInterceptorLastError = "TLS inspection is off - subscribe in Settings"
             logger.debug("forwarder start: TLS inspection enabled but no active subscription; 443 flows take the plain relay path")
         } else if SharedSettings.tlsInspectionEnabled && TLSInterceptor.hasCompleteCAIdentity() {
-            tlsInterceptor = TLSInterceptor(budget: sendBudget, onPacket: onPacket)
+            tlsInterceptor = TLSInterceptor(budget: sendBudget, reports: reports, onPacket: onPacket)
             logger.debug("forwarder start: TLSInterceptor active: 443 SYNs will be intercepted")
         } else if SharedSettings.tlsInspectionEnabled {
             SharedSettings.tlsInterceptorLastError = "TLS inspection is off - CA key/cert not found in keychain"
@@ -99,6 +102,8 @@ final class PacketForwarder {
             sessions.values.forEach { endSignpostIfNoReply($0); $0.endSending(); $0.connection.cancel() }
             sessions.removeAll()
         }
+        // The cancelled connections still report what they sent.
+        reports.wait(upTo: 1)
     }
 
     /// Private reverse lookups answered on the phone; for the capture meta after `stop()`.
@@ -479,7 +484,10 @@ final class PacketForwarder {
         sessions[key] = session
         noteUnanswered(key)
 
-        conn.stateUpdateHandler = { [weak self, weak session] state in
+        let watch = reports.watch(conn, address: key.dstIP, port: key.dstPort, devicePort: srcPort)
+        session.watch = watch
+        conn.stateUpdateHandler = { [weak self, weak session, weak conn] state in
+            watch.update(state, of: conn)
             guard let self, let session else { return }
             switch state {
             case .ready:
@@ -694,6 +702,8 @@ final class PacketForwarder {
                                  deviceFINSeq: UInt32? = nil, sendReset: Bool = false, notifyDevice: Bool = true,
                                  relayError: NWError? = nil, replaced: Bool = false) {
         guard sessions[key] === session, !session.torndown else { return }
+        // Read errors come here first; the state handler covers the rest.
+        if let relayError { session.watch?.failed(relayError, unsatisfiedReason: session.connection.currentPath?.unsatisfiedReason) }
         session.torndown = true
         unansweredTCP.remove(key)
         endSignpostIfNoReply(session)
@@ -1011,7 +1021,7 @@ final class PacketForwarder {
                 }
             }
         } else if tlsInterceptor == nil {
-            tlsInterceptor = TLSInterceptor(budget: sendBudget, onPacket: onPacket)
+            tlsInterceptor = TLSInterceptor(budget: sendBudget, reports: reports, onPacket: onPacket)
         }
     }
 
@@ -1097,6 +1107,8 @@ final class ActiveSession {
     let srcIP: String
     let srcPort: UInt16
     var lastActivity: Date = Date()
+    /// TCP only.
+    var watch: ConnectionWatch?
 
     // TCP handshake/state tracking for the plain-relay path (todo.md item 1).
     // `clientISN` is the device's original SYN sequence number, kept so a

@@ -44,6 +44,26 @@ enum AnalysisText {
         [lookup.type, answerTime(lookup.seconds), SiteRowModel.time(lookup.at)].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
+    static func roundTripDetail(_ site: SiteEntry, median: TimeInterval) -> String {
+        "\(answerTime(median)) median · \(count(site.measuredConnections ?? 0, "connection"))"
+    }
+
+    static func failureDetail(_ failure: ConnectionStats.Failure) -> String { "\(failureName(failure.kind)) · \(count(failure.count, "time"))" }
+
+    private static func failureName(_ kind: ConnectionEvent.Kind) -> String {
+        switch kind {
+        case .refused: return "Refused"
+        case .reset: return "Reset by server"
+        case .noAnswer: return "No answer"
+        case .opened, .finished: return ""
+        }
+    }
+
+    /// For example "14 kB of 310 kB sent".
+    static func retransmitted(_ stats: ConnectionStats) -> String {
+        "\(SiteRowModel.size(stats.bytesRetransmitted)) of \(SiteRowModel.size(stats.bytesSent)) sent"
+    }
+
     /// Usual services of the ports a phone contacts; the port number alone does not prove the service.
     private static let portNames = [
         21: "FTP", 22: "SSH", 23: "Telnet", 25: "SMTP", 53: "DNS", 80: "HTTP", 110: "POP3", 123: "NTP", 137: "NetBIOS", 143: "IMAP", 443: "HTTPS",

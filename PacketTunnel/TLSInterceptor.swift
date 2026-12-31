@@ -332,6 +332,9 @@ final class TLSSession {
     private var _closeReason: CloseReason?
     private var closeReason: CloseReason? { stageLock.lock(); defer { stageLock.unlock() }; return _closeReason }
     private let events: TLSSessionEvents
+    private let reports: ConnectionReports
+    /// Follows the server's connection; set before that starts.
+    private var watch: ConnectionWatch?
     private let t0 = Date()
     private var elapsedMs: Int { Int(Date().timeIntervalSince(t0) * 1000) }
     private lazy var tag = "\(srcIP):\(key.srcPort)→\(dstIP):\(dstPort)"
@@ -351,9 +354,10 @@ final class TLSSession {
     var onClosed: (() -> Void)?
 
     init(sessionNumber: UInt64, key: SessionKey, srcIP: String, dstIP: String, dstPort: UInt16,
-         stream: DeviceStream, certCache: LeafCertCache, events: TLSSessionEvents) {
+         stream: DeviceStream, certCache: LeafCertCache, events: TLSSessionEvents, reports: ConnectionReports) {
         self.sessionNumber = sessionNumber
         self.events    = events
+        self.reports   = reports
         self.key       = key
         self.srcIP     = srcIP
         self.dstIP     = dstIP
@@ -408,6 +412,18 @@ final class TLSSession {
         // "bridged" without an error is a connection opened ahead of need and never used, which is not a failure.
         dropSession("\(side) ended at stage=\(stage): isDone=\(isDone) error=\(error.map { String(describing: $0) } ?? "none") state=\(state)\(failure) respondedWithData=\(upstreamRespondedWithData)",
                     isFailure: error != nil || stage != "bridged")
+    }
+
+    /// Call after `releaseOnClose`, right before the server's connection starts.
+    private func watchServer(_ connection: NWConnection) -> ConnectionWatch {
+        let new = reports.watch(connection, address: dstIP, port: dstPort, devicePort: key.srcPort)
+        watch = new
+        return new
+    }
+
+    /// An error on the server's connection, unless the app had already hung up.
+    private func serverFailed(_ error: NWError) {
+        if closeReason != .deviceClosed { watch?.failed(error) }
     }
 
     /// Every way a session ends comes through here. The stream sends what it still holds, then its FIN.
@@ -758,7 +774,9 @@ final class TLSSession {
         // on this thread, hence the lock.
         let upstreamStateLock = NSLock()
         var lastUpstreamState = "none"
-        upstreamConn.stateUpdateHandler = { [weak self] state in
+        let watch = watchServer(upstreamConn)
+        upstreamConn.stateUpdateHandler = { [weak self, weak upstreamConn] state in
+            watch.update(state, of: upstreamConn)
             if case .cancelled = state {} else {
                 upstreamStateLock.lock()
                 lastUpstreamState = String(describing: state)
@@ -862,7 +880,9 @@ final class TLSSession {
                                 using: NWParameters(tls: nil, tcp: NWProtocolTCP.Options()))
         guard releaseOnClose({ conn.cancel() }) else { return }
         let readySem = DispatchSemaphore(value: 0)
-        conn.stateUpdateHandler = { [weak self] state in
+        let watch = watchServer(conn)
+        conn.stateUpdateHandler = { [weak self, weak conn] state in
+            watch.update(state, of: conn)
             switch state {
             case .ready, .failed, .cancelled: readySem.signal()
             case .waiting(let err):
@@ -912,6 +932,7 @@ final class TLSSession {
         conn.receive(minimumIncompleteLength: 1, maximumLength: 65535) { [weak self] data, _, isDone, error in
             guard let self else { return }
             let readsOn = !isDone && error == nil && !self.sessionClosed
+            if let error { self.serverFailed(error) }
             autoreleasepool {
                 self.stream.write(data ?? Data()) { [weak self] in
                     if readsOn { self?.passthroughReceive(from: conn) }
@@ -1019,6 +1040,7 @@ final class TLSSession {
                 if data?.isEmpty != false { self.receiveFromUpstream(upstream: upstream, tlsConn: tlsConn) }
             } else {
                 self.logger.debug("[\(self.tag, privacy: .private(mask: .hash))] +\(self.elapsedMs)ms upstream receive ended: isDone=\(isDone) error=\(String(describing: error), privacy: .public)")
+                if let error { self.serverFailed(error) }
                 self.recordBridgeEnd(side: "Upstream TLS to \(self.dstIP):\(self.dstPort)", isDone: isDone, error: error, state: upstream.state)
                 if error == nil && self.upstreamRespondedWithData && !self.sessionClosed {
                     // finalMessage alone puts nothing on the wire over TLS, so cancel() in its completion, which runs after every queued response send, emits close_notify and the loopback FIN.
@@ -1060,6 +1082,7 @@ final class TLSInterceptor {
     /// Outlives the session of the same key until the device is done or a new connection takes the key.
     private var streams: [SessionKey: DeviceStream] = [:]
     private let budget: SendBudget
+    private let reports: ConnectionReports
     private let timerQueue = DispatchQueue(label: "com.mDNSShark.tls-send", autoreleaseFrequency: .workItem)
     private let lock = NSLock()
     let certCache = LeafCertCache()
@@ -1067,8 +1090,9 @@ final class TLSInterceptor {
     // Static because PacketForwarder replaces the interceptor when the plan lapses and returns within one capture.
     private static let lastSessionNumber = OSAllocatedUnfairLock<UInt64>(initialState: 0)
 
-    init(budget: SendBudget, onPacket: @escaping PacketHandler) {
+    init(budget: SendBudget, reports: ConnectionReports, onPacket: @escaping PacketHandler) {
         self.budget = budget
+        self.reports = reports
         self.onPacket = onPacket
     }
 
@@ -1093,7 +1117,7 @@ final class TLSInterceptor {
         }
         let session = TLSSession(
             sessionNumber: number, key: key, srcIP: srcIP, dstIP: dstIP, dstPort: key.dstPort,
-            stream: stream, certCache: certCache, events: events
+            stream: stream, certCache: certCache, events: events, reports: reports
         )
         session.onClosed = { [weak self, weak session] in
             guard let self, let session else { return }

@@ -42,4 +42,19 @@ struct SiteEntry: Codable, Equatable, Identifiable, Sendable {
     var lastSeen: Date
     /// The latest connection starts, for the repeat rule.
     var recentStarts: [Date] = []
+
+    // Optional, because a file from an older version has none of these.
+    /// Milliseconds of the latest TCP handshakes, oldest first.
+    var roundTrips: [Int]?
+    /// All measured handshakes, also those no longer in `roundTrips`.
+    var measuredConnections: Int?
+    /// Connections that were refused, reset by the server or never answered.
+    var failedConnections: Int?
+
+    static let maxRoundTrips = 100
+
+    mutating func add(roundTrip: Int) {
+        roundTrips = ((roundTrips ?? []) + [roundTrip]).suffix(Self.maxRoundTrips)
+        measuredConnections = (measuredConnections ?? 0) + 1
+    }
 }

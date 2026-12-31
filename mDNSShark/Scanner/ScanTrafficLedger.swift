@@ -104,14 +104,18 @@ struct ScanTrafficFilter: Sendable {
 
     /// Discovery (mDNS, SSDP) is shared with the system, so DNS, mDNS and multicast packets are never hidden.
     func hides(_ packet: PacketModel) -> Bool {
-        guard covered?.contains(packet.timestamp) == true, !packet.isDecryptedRequest,
+        guard !packet.isDecryptedRequest,
               packet.protocolName != "DNS", packet.protocolName != "mDNS" else { return false }
         let isOutbound = packet.direction == .outbound
-        guard let port = isOutbound ? packet.destinationPort : packet.sourcePort,
-              let probed = probes[Target(ip: isOutbound ? packet.destinationIP : packet.sourceIP, port: port)] else { return false }
-        let localPort = isOutbound ? packet.sourcePort : packet.destinationPort
+        guard let port = isOutbound ? packet.destinationPort : packet.sourcePort else { return false }
+        return hides(ip: isOutbound ? packet.destinationIP : packet.sourceIP, port: port,
+                     localPort: isOutbound ? packet.sourcePort : packet.destinationPort, at: packet.timestamp)
+    }
+
+    func hides(ip: String, port: Int, localPort: Int?, at date: Date) -> Bool {
+        guard covered?.contains(date) == true, let probed = probes[Target(ip: ip, port: port)] else { return false }
         return probed.contains {
-            let age = packet.timestamp.timeIntervalSince($0.at)
+            let age = date.timeIntervalSince($0.at)
             return age >= -before && age <= after && ($0.localPort == nil || $0.localPort == localPort)
         }
     }

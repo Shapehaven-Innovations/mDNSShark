@@ -10,6 +10,8 @@ final class PacketCaptureManager: ObservableObject {
     private(set) var names = PacketNames()
     /// The DNS queries and answers of this capture; set before the packets they came from.
     private(set) var dns = DNSTimings()
+    /// What iOS measured on this capture's TCP connections.
+    @Published private(set) var connections = ConnectionStats()
     @Published var isCapturing: Bool = false
     @Published var hasCapture: Bool = false
     // True only once the tunnel reports .disconnected, so deletion can't race the extension's final meta write.
@@ -26,6 +28,7 @@ final class PacketCaptureManager: ObservableObject {
     private var fileReadTimer: Timer?
     private var statusObserver: NSObjectProtocol?
     private var logOffset: UInt64 = 0
+    private var connectionsOffset: UInt64 = 0
     /// Changes whenever another capture takes over or files are deleted, so a slow read started before never publishes.
     private var generation = 0
     private var isReading = false
@@ -44,6 +47,7 @@ final class PacketCaptureManager: ObservableObject {
     private let pcapFileURL: URL
     private let metaFileURL: URL
     private let exchangesLogURL: URL
+    private let connectionsLogURL: URL
 
     init(container: URL? = nil) {
         let folder = container ?? FileManager.default
@@ -56,6 +60,7 @@ final class PacketCaptureManager: ObservableObject {
         pcapFileURL = folder.appendingPathComponent("capture.pcap")
         metaFileURL = folder.appendingPathComponent("capture-meta.json")
         exchangesLogURL = CaptureFileProtection.exchangesLogURL(in: folder)
+        connectionsLogURL = ConnectionEvent.fileURL(in: folder)
     }
 
     enum LaunchTunnel { case stopped, running }
@@ -70,6 +75,7 @@ final class PacketCaptureManager: ObservableObject {
         let state = if let tunnel { await tunnel() } else { await joinRunningTunnel() }
         // A capture started while the system answered wins.
         guard started == generation, !isCapturing else { return }
+        if connectionsOffset == 0, let saved = SavedConnectionStats.load(in: container) { (connections, connectionsOffset) = (saved.stats, saved.offset) }
         switch state {
         case .running:
             isTunnelDisconnected = false
@@ -133,14 +139,17 @@ final class PacketCaptureManager: ObservableObject {
     /// Removes the on-device capture files and clears the in-memory packet list.
     func deleteCapture() {
         guard isTunnelDisconnected else { return }
-        for url in [sharedFileURL, pcapFileURL, metaFileURL, exchangesLogURL, SiteSnapshot.fileURL(in: container)] {
+        for url in [sharedFileURL, pcapFileURL, metaFileURL, exchangesLogURL, connectionsLogURL,
+                    SiteSnapshot.fileURL(in: container), SavedConnectionStats.fileURL(in: container)] {
             try? FileManager.default.removeItem(at: url)
         }
         generation += 1
         packets.removeAll()
         names = PacketNames()
         dns = DNSTimings()
+        connections = ConnectionStats()
         logOffset = 0
+        connectionsOffset = 0
         exchanges.clear()
         sites.clear()
         hasCapture = false
@@ -215,6 +224,8 @@ final class PacketCaptureManager: ObservableObject {
                     self.packets.removeAll()
                     self.names = PacketNames()
                     self.dns = DNSTimings()
+                    self.connections = ConnectionStats()
+                    self.connectionsOffset = 0
                     self.exchanges.clear()
                     self.sites.clear()
                     self.startPolling()
@@ -346,9 +357,16 @@ final class PacketCaptureManager: ObservableObject {
         let started = generation, offset = logOffset, url = sharedFileURL
         await exchanges.readNew()
         await sites.readNew()
+        let connectionsURL = connectionsLogURL, connectionsStart = connectionsOffset
+        let (newEvents, connectionsEnd) = await Task.detached(priority: .userInitiated) { Self.readConnections(connectionsURL, from: connectionsStart) }.value
         let (newPackets, newNames, newDNS, end) = await Task.detached(priority: .userInitiated) { Self.readPackets(url, from: offset) }.value
         guard started == generation else { return }
         logOffset = end
+        connectionsOffset = connectionsEnd
+        if !newEvents.isEmpty {
+            connections.add(newEvents, ownScan: ScanTrafficLedger.shared.hasProbes ? ScanTrafficLedger.shared.filter() : nil)
+            SavedConnectionStats.save(connections, offset: connectionsEnd, in: container)
+        }
         if !newPackets.isEmpty {
             names.merge(newNames)
             dns.add(newDNS)
@@ -357,6 +375,15 @@ final class PacketCaptureManager: ObservableObject {
         }
         // The protocol filter can leave a capture with sites and no packets; Delete must be offered for it too.
         if sites.snapshot?.sites.isEmpty == false { hasCapture = true }
+    }
+
+    private nonisolated static func readConnections(_ url: URL, from offset: UInt64) -> ([ConnectionEvent], UInt64) {
+        let decoder = JSONDecoder()
+        var events: [ConnectionEvent] = []
+        let end = LineFile.read(url, from: offset) { line, _ in
+            if let event = try? decoder.decode(ConnectionEvent.self, from: line) { events.append(event) }
+        }
+        return (events, end)
     }
 
     private nonisolated static func readPackets(_ url: URL, from offset: UInt64) -> ([PacketModel], PacketNames, [DNSEvent], UInt64) {

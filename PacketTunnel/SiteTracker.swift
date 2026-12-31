@@ -55,6 +55,9 @@ final class SiteTracker {
         var isUsed = false
         var hasDeviceFIN = false
         var hasRemoteFIN = false
+        /// From iOS, kept here until the site is known.
+        var roundTrip: Int?
+        var wasReset = false
     }
 
     private struct SiteTable {
@@ -89,6 +92,8 @@ final class SiteTracker {
             entry.firstSeen = min(entry.firstSeen, flow.start)
             entry.lastSeen = max(entry.lastSeen, flow.lastSeen)
             entry.recentStarts = Array((entry.recentStarts + [flow.start]).suffix(limits.recentStarts))
+            if let roundTrip = flow.roundTrip { entry.add(roundTrip: roundTrip) }
+            if flow.wasReset { entry.failedConnections = (entry.failedConnections ?? 0) + 1 }
             entries[key] = entry
             return key
         }
@@ -97,11 +102,15 @@ final class SiteTracker {
     private static let fin: UInt8 = 0x01, syn: UInt8 = 0x02, rst: UInt8 = 0x04, ack: UInt8 = 0x10
     /// SiteEntry.NameSource.address carries at most this many.
     private static let maxNames = 4
+    private static let maxEnded = 256
 
     private let captureStart: Date
     private let limits: SiteLimits
     private var table = SiteTable()
     private var flows: [FlowKey: Flow] = [:]
+    /// The sites of connections that just ended, because iOS reports a reset after the packet that carries it.
+    private var endedSites: [FlowKey: String] = [:]
+    private var endedKeys: [FlowKey] = []   // oldest first
     private var pendingHellos = 0
     private var names: [UInt32: [String]] = [:]
     private var namedAddresses: [UInt32] = []   // oldest first
@@ -138,6 +147,48 @@ final class SiteTracker {
                             droppedFlows: droppedFlows, sitesTruncated: table.isTruncated)
     }
 
+    /// Adds what iOS measured on a connection to its site, and returns the connection's name when there is exactly one.
+    func note(_ event: ConnectionEvent) -> String? {
+        let address = Self.address(event.address)
+        let key = FlowKey(isTCP: true, devicePort: event.devicePort, address: address, port: event.port)
+        let known = names[address] ?? []
+        let name = known.count == 1 ? known[0] : nil
+        switch event.kind {
+        case .opened:
+            guard let roundTrip = event.roundTrip else { break }
+            if flows[key]?.isSettled == false { flows[key]?.roundTrip = roundTrip }
+            if let site = site(of: key) { table.entries[site]?.add(roundTrip: roundTrip) }
+            isDirty = true
+        case .reset:
+            if flows[key]?.isSettled == false { flows[key]?.wasReset = true }
+            guard let site = site(of: key) else { break }
+            countFailure(site)
+            return site
+        case .refused, .noAnswer:
+            // It carried no data, so no site lists the connection itself.
+            if let name { countFailure(name) }
+        case .finished: break
+        }
+        return name
+    }
+
+    private func site(of key: FlowKey) -> String? {
+        if let flow = flows[key] { return flow.site }
+        return endedSites[key]
+    }
+
+    private func remember(_ flow: Flow) {
+        guard let site = flow.site else { return }
+        if endedSites.updateValue(site, forKey: flow.key) == nil { endedKeys.append(flow.key) }
+        if endedKeys.count > Self.maxEnded { endedSites[endedKeys.removeFirst()] = nil }
+    }
+
+    private func countFailure(_ site: String) {
+        guard let entry = table.entries[site] else { return }
+        table.entries[site]?.failedConnections = (entry.failedConnections ?? 0) + 1
+        isDirty = true
+    }
+
     // MARK: - Connections
 
     private func observeTCP(_ packet: Packet, rawIP: Data, direction: PacketDirection, now: Date) {
@@ -161,6 +212,7 @@ final class SiteTracker {
         }
         if packet.flags & Self.rst != 0 || (flow.hasDeviceFIN && flow.hasRemoteFIN) {
             settle(&flow, sni: nil)
+            remember(flow)
         } else {
             flows[packet.key] = flow
         }
@@ -252,7 +304,7 @@ final class SiteTracker {
     private func learnNames(_ rawIP: Data, payload: Range<Int>) {
         guard let answer = DNSResponseParser.aRecords([UInt8](rawIP.dropFirst(payload.lowerBound).prefix(payload.count))) else { return }
         for ip in answer.ips {
-            let address = ip.split(separator: ".").reduce(UInt32(0)) { $0 << 8 | (UInt32($1) ?? 0) }
+            let address = Self.address(ip)
             var known = names[address] ?? []
             guard !known.contains(answer.hostname), known.count < Self.maxNames else { continue }
             if known.isEmpty {
@@ -268,6 +320,10 @@ final class SiteTracker {
 
     fileprivate static func text(_ address: UInt32) -> String {
         "\(address >> 24).\(address >> 16 & 0xFF).\(address >> 8 & 0xFF).\(address & 0xFF)"
+    }
+
+    private static func address(_ text: String) -> UInt32 {
+        text.split(separator: ".").reduce(UInt32(0)) { $0 << 8 | (UInt32($1) ?? 0) }
     }
 
     /// The TCP or UDP header of an IPv4 packet; nil for anything else and for later fragments, which have no ports.
