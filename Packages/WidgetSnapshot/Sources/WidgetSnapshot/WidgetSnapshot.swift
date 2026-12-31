@@ -7,14 +7,9 @@ public enum AppGroup {
 public enum WidgetKind {
     public static let devices = "devices"
     public static let security = "security"
-    public static let newDevices = "newdevices"
-    public static let scan = "scan"
-    public static let mix = "mix"
-    public static let topology = "topology"
-    public static let capture = "capture"
 
-    /// Every kind except capture, in display order.
-    public static let scanKinds: [String] = [devices, security, newDevices, scan, mix, topology]
+    /// In display order.
+    public static let all: [String] = [devices, security]
 }
 
 public enum WidgetLink {
@@ -121,14 +116,10 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public var typeCounts: [String: Int]
     public var history: [ScanSample]
     public var newDevices: [DeviceBrief]
-    public var topology: [DeviceBrief]
-    public var topologyOverflow: Int
-    public var ownDeviceKey: String?
     public var bluetooth: BluetoothSummary?
 
     public init(version: Int, scannedAt: Date, subnet: String?, counts: StatusCounts, typeCounts: [String: Int],
-                history: [ScanSample], newDevices: [DeviceBrief], topology: [DeviceBrief],
-                topologyOverflow: Int, ownDeviceKey: String?, bluetooth: BluetoothSummary? = nil) {
+                history: [ScanSample], newDevices: [DeviceBrief], bluetooth: BluetoothSummary? = nil) {
         self.version = version
         self.scannedAt = scannedAt
         self.subnet = subnet
@@ -136,9 +127,6 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         self.typeCounts = typeCounts
         self.history = history
         self.newDevices = newDevices
-        self.topology = topology
-        self.topologyOverflow = topologyOverflow
-        self.ownDeviceKey = ownDeviceKey
         self.bluetooth = bluetooth
     }
 }

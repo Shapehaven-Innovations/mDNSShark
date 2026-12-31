@@ -48,41 +48,25 @@ struct SnapshotLimitsTests {
         }
         let history = (0..<12).map { ScanSample(at: Date(timeIntervalSince1970: Double($0)), counts: .zero) }
         return WidgetSnapshot(version: 1, scannedAt: Date(timeIntervalSince1970: 100), subnet: nil, counts: .zero,
-                              typeCounts: [:], history: history, newDevices: Array(briefs.prefix(6)), topology: briefs,
-                              topologyOverflow: 0, ownDeviceKey: nil)
+                              typeCounts: [:], history: history, newDevices: Array(briefs.prefix(6)))
     }
 
     static func size(_ s: WidgetSnapshot) -> Int { (try? SnapshotCoding.encode(s).count) ?? 0 }
 
-    @Test("trimmedToFit drops topology, then new devices, then the oldest history")
+    @Test("trimmedToFit drops new devices, then the oldest history")
     func trimOrder() {
         let s = Self.big()
 
-        var a = s
-        a.topology = Array(s.topology.prefix(8))
-        a.topologyOverflow = 4
-        let outA = s.trimmedToFit(maxBytes: Self.size(a))
-        #expect(outA.newDevices.count == 6)
-        #expect(outA.history.count == 12)
-        #expect(outA.topology.count < 12)
-        #expect(outA.topologyOverflow == 12 - outA.topology.count)
-
         var b = s
-        b.topology = []
-        b.topologyOverflow = 12
         b.newDevices = Array(s.newDevices.prefix(3))
         let outB = s.trimmedToFit(maxBytes: Self.size(b))
-        #expect(outB.topology.isEmpty)
         #expect(outB.newDevices.count < 6)
         #expect(outB.history.count == 12)
 
         var c = s
-        c.topology = []
-        c.topologyOverflow = 12
         c.newDevices = []
         c.history = Array(s.history.suffix(7))
         let outC = s.trimmedToFit(maxBytes: Self.size(c))
-        #expect(outC.topology.isEmpty)
         #expect(outC.newDevices.isEmpty)
         #expect(outC.history.count < 12)
         #expect(outC.history.last == s.history.last)
@@ -98,7 +82,6 @@ struct SnapshotLimitsTests {
         s.bluetooth = summary
         let out = s.trimmedToFit(maxBytes: 200)
         #expect(out.bluetooth == summary)
-        #expect(out.topology.isEmpty)
         #expect(out.newDevices.isEmpty)
         #expect(out.history.isEmpty)
     }

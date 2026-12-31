@@ -35,8 +35,8 @@ struct WidgetSnapshotWriterTests {
     }
 
     private func input(_ devices: [DiscoveredDevice], status: @escaping (DiscoveredDevice) -> SecurityStatus = { _ in .noFindings },
-                       own: Set<String> = [], subnet: String? = nil) -> WidgetSnapshotWriter.Input {
-        .init(devices: devices, status: status, ownAddressKeys: own, subnet: subnet)
+                       subnet: String? = nil) -> WidgetSnapshotWriter.Input {
+        .init(devices: devices, status: status, subnet: subnet)
     }
 
     private func loaded(_ store: SnapshotStore) -> WidgetSnapshot? {
@@ -53,7 +53,7 @@ struct WidgetSnapshotWriterTests {
         #expect(snap?.counts.total == 3)
         #expect(snap?.history.count == 1)
         #expect(snap?.scannedAt == t0)
-        #expect(rec.kinds == WidgetKind.scanKinds)
+        #expect(rec.kinds == WidgetKind.all)
     }
 
     @Test("counts map every SecurityStatus, and pending or not checked is never secure")
@@ -66,13 +66,12 @@ struct WidgetSnapshotWriterTests {
         #expect(result.snapshot.counts == StatusCounts(total: 6, secure: 1, warning: 1, critical: 1, pending: 1, notChecked: 1, accepted: 1))
     }
 
-    @Test("the phone's own row is counted and keyed")
+    @Test("the phone's own row is counted")
     func ownRowCounted() {
         let devices = [device("192.168.1.20", mac: "AA:BB:CC:00:00:01"), device("192.168.1.1")]
-        let result = WidgetSnapshotWriter.makeSnapshot(input: input(devices, own: ["192.168.1.20"]),
+        let result = WidgetSnapshotWriter.makeSnapshot(input: input(devices),
                                                        previous: nil, seen: [:], now: t0, newScan: true)
         #expect(result.snapshot.counts.total == 2)
-        #expect(result.snapshot.ownDeviceKey == "aa:bb:cc:00:00:01")
     }
 
     @Test("type counts list present types only, by DeviceType.label")
@@ -82,36 +81,13 @@ struct WidgetSnapshotWriterTests {
         #expect(result.snapshot.typeCounts == ["Router": 1])
     }
 
-    @Test("topology puts the gateway first, on-network before off-network, max 12 with overflow")
-    func topologyOrder() {
-        var devices: [DiscoveredDevice] = (0..<14).map { device("10.0.0.\($0 + 10)", gateway: false) }
-        devices[0].isOnLocalSubnet = false
-        devices[1].isOnLocalSubnet = false
-        devices[3].isDefaultGateway = true
-        let result = WidgetSnapshotWriter.makeSnapshot(input: input(devices), previous: nil, seen: [:], now: t0, newScan: true)
-        #expect(result.snapshot.topology.count == 12)
-        #expect(result.snapshot.topology[0].isGateway)
-        #expect(result.snapshot.topology.allSatisfy { !$0.offNetwork })
-        #expect(result.snapshot.topologyOverflow == 2)
-
-        var small: [DiscoveredDevice] = (0..<5).map { device("10.0.0.\($0 + 10)", gateway: false) }
-        small[0].isOnLocalSubnet = false
-        small[1].isOnLocalSubnet = false
-        small[3].isDefaultGateway = true
-        let topo = WidgetSnapshotWriter.makeSnapshot(input: input(small), previous: nil, seen: [:], now: t0, newScan: true).snapshot.topology
-        #expect(topo.count == 5)
-        #expect(topo[0].isGateway)
-        #expect(topo.suffix(2).allSatisfy { $0.offNetwork })
-        #expect(topo.prefix(3).allSatisfy { !$0.offNetwork })
-    }
-
     @Test("literal values are stored as received")
     func literals() {
         let devices = [device("fe80::1%en0", host: "Ana's iPhone (2)")]
         let result = WidgetSnapshotWriter.makeSnapshot(input: input(devices, subnet: "10.0.0.0/23"),
                                                        previous: nil, seen: [:], now: t0, newScan: true)
-        #expect(result.snapshot.topology[0].name == "Ana's iPhone (2)")
-        #expect(result.snapshot.topology[0].ip == "fe80::1%en0")
+        #expect(result.snapshot.newDevices[0].name == "Ana's iPhone (2)")
+        #expect(result.snapshot.newDevices[0].ip == "fe80::1%en0")
         #expect(result.snapshot.subnet == "10.0.0.0/23")
     }
 
@@ -169,7 +145,7 @@ struct WidgetSnapshotWriterTests {
             try await Task.sleep(for: .milliseconds(10))
         }
         try await Task.sleep(for: .milliseconds(300))
-        #expect(rec.kinds == WidgetKind.scanKinds)
+        #expect(rec.kinds == WidgetKind.all)
         let counts = loaded(store)?.counts
         #expect(counts?.critical == 1 && counts?.warning == 0 && counts?.secure == 0)
     }
@@ -233,7 +209,7 @@ struct WidgetSnapshotWriterTests {
         #expect(snap?.scannedAt == t0)
         #expect(snap?.history.count == 1)
         #expect(ScanRequestFlag.awaitingUntil(in: flags, scannedAt: snap?.scannedAt, now: clock.date) == nil)
-        #expect(rec.kinds == WidgetKind.scanKinds)
+        #expect(rec.kinds == WidgetKind.all)
     }
 
     @Test("a denied first scan writes nothing")
@@ -328,7 +304,7 @@ struct WidgetSnapshotWriterTests {
         #expect(snap?.counts.critical == 1 && snap?.counts.secure == 1)
         #expect(snap?.history.count == 1 && snap?.history.last?.counts.critical == 1)
         #expect(snap?.scannedAt == t0)
-        #expect(rec.kinds.suffix(WidgetKind.scanKinds.count) == ArraySlice(WidgetKind.scanKinds))
+        #expect(rec.kinds.suffix(WidgetKind.all.count) == ArraySlice(WidgetKind.all))
     }
 
     private let summary = BluetoothSummary(scannedAt: Date(timeIntervalSince1970: 1_800_000_100), nearby: 5)
@@ -386,7 +362,7 @@ struct WidgetSnapshotWriterTests {
         let snap = loaded(store)
         #expect(snap?.bluetooth == summary)
         #expect(snap?.scannedAt == t0 && snap?.history.count == 1)
-        #expect(rec.kinds == WidgetKind.scanKinds)
+        #expect(rec.kinds == WidgetKind.all)
     }
 
     @Test("a rewrite with unchanged input saves nothing and reloads nothing, also for a fractional-second Bluetooth date",

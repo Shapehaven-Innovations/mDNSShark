@@ -10,8 +10,7 @@ struct SecurityWidgetModelTests {
     }
     func snap(_ counts: StatusCounts) -> SnapshotDecodeResult<WidgetSnapshot> {
         .loaded(WidgetSnapshot(version: 1, scannedAt: scan, subnet: "192.168.1.0/24", counts: counts, typeCounts: [:],
-                               history: [ScanSample(at: scan, counts: counts)], newDevices: [], topology: [],
-                               topologyOverflow: 0, ownDeviceKey: nil))
+                               history: [ScanSample(at: scan, counts: counts)], newDevices: []))
     }
     func home(_ counts: StatusCounts, after: Double = 120, running: Bool = false) -> SecurityWidgetModel? {
         if case .loaded(let m) = SecurityWidgetModel.make(snap(counts), now: scan.addingTimeInterval(after), isScanRunning: running) { return m }

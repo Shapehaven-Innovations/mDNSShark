@@ -146,7 +146,6 @@ final class AppCoordinator: ObservableObject {
         return WidgetSnapshotWriter.Input(
             devices: networkScanViewModel.devices,
             status: { [securityViewModel] in securityViewModel.status(of: $0) },
-            ownAddressKeys: networkScanViewModel.ownAddressMatchKeys,
             subnet: cidr == "Unknown" ? nil : cidr,
             localNetwork: networkScanViewModel.scanPermissionDecision,
             localNetworkDeniedBanner: networkScanViewModel.isLocalNetworkDenied,

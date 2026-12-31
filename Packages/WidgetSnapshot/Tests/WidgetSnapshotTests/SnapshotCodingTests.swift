@@ -9,8 +9,7 @@ struct SnapshotCodingTests {
                                    firstSeen: Date(timeIntervalSince1970: 1_000_000.25))
     static let sample = WidgetSnapshot(version: 1, scannedAt: Date(timeIntervalSince1970: 1_000_500.5), subnet: "192.168.1.0/24",
         counts: StatusCounts(total: 14, secure: 9, warning: 2, critical: 1, pending: 0),
-        typeCounts: ["TV": 1, "Router": 1], history: [], newDevices: [brief], topology: [brief], topologyOverflow: 0,
-        ownDeviceKey: "ip:192.168.1.20")
+        typeCounts: ["TV": 1, "Router": 1], history: [], newDevices: [brief])
 
     @Test("snapshot round trips exactly, fractional dates included")
     func roundTrip() throws {
@@ -26,6 +25,15 @@ struct SnapshotCodingTests {
         #expect(SnapshotCoding.decodeVersioned(WidgetSnapshot.self, from: data, supported: 1) == .loaded(Self.sample))
     }
 
+    @Test("a snapshot written by 1.15, with map data, still loads")
+    func olderSnapshotLoads() throws {
+        var json = try #require(JSONSerialization.jsonObject(with: SnapshotCoding.encode(Self.sample)) as? [String: Any])
+        json["topology"] = json["newDevices"]
+        json["topologyOverflow"] = 2
+        json["ownDeviceKey"] = "ip:192.168.1.20"
+        #expect(SnapshotCoding.decodeVersioned(WidgetSnapshot.self, from: try JSONSerialization.data(withJSONObject: json), supported: 1) == .loaded(Self.sample))
+    }
+
     @Test("a higher version is rejected with its number, even if the rest would not decode")
     func higherVersionRejected() {
         let data = Data(#"{"version": 2, "somethingNew": true}"#.utf8)
@@ -37,14 +45,6 @@ struct SnapshotCodingTests {
         #expect(SnapshotCoding.decodeVersioned(WidgetSnapshot.self, from: Data("nope".utf8), supported: 1) == .missing)
     }
 
-    @Test("capture summary round trips")
-    func captureRoundTrip() throws {
-        let c = CaptureSummary(version: 1, updatedAt: Date(timeIntervalSince1970: 5.5), isCapturing: true, totalPackets: 1200,
-                               inboundBytes: 2_100_000, outboundBytes: 640_000, protocolShare: ["HTTPS": 62.5, "DNS": 37.5],
-                               packetsPerSecond: [1, 2, 3], findings: [CaptureFinding(severity: "warning", title: "Cleartext HTTP")])
-        #expect(SnapshotCoding.decodeVersioned(CaptureSummary.self, from: try SnapshotCoding.encode(c), supported: 1) == .loaded(c))
-    }
-
     @Test("device key is the lowercased MAC, else ip: plus the literal address")
     func deviceKey() {
         #expect(DeviceBrief.key(mac: "AA:BB:CC:DD:EE:FF", ip: "192.168.1.34") == "aa:bb:cc:dd:ee:ff")
@@ -52,9 +52,9 @@ struct SnapshotCodingTests {
         #expect(DeviceBrief.key(mac: "", ip: "fe80::1%en0") == "ip:fe80::1%en0")
     }
 
-    @Test("scan kinds are every kind but capture")
+    @Test("every shipped widget is reloaded")
     func kinds() {
-        #expect(WidgetKind.scanKinds == ["devices", "security", "newdevices", "scan", "mix", "topology"])
+        #expect(WidgetKind.all == ["devices", "security"])
     }
 
     @Test("a snapshot with a Bluetooth summary round trips")

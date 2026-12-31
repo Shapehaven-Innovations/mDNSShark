@@ -14,13 +14,10 @@ enum WidgetPalette {
     static let scanFill = Color.white.opacity(0.18)
     static let scanStroke = Color.white.opacity(0.28)
 
-    /// 160 degree gradient used for the card background, lighter at the top left.
-    static func gradient(dark: Bool) -> LinearGradient {
-        let colors = dark ? [Color(hex: 0x14525C), Color(hex: 0x00171F)] : [Color(hex: 0x246B78), Color(hex: 0x032E36)]
-        return LinearGradient(colors: colors, startPoint: UnitPoint(x: 0.33, y: 0), endPoint: UnitPoint(x: 0.67, y: 1))
-    }
+    /// One flat dark card in both appearances, like the app.
+    static let background = Color(hex: 0x1C1C1E)
 
-    static func tileFill(dark: Bool) -> Color { Color.white.opacity(dark ? 0.10 : 0.14) }
+    static let tileFill = Color.white.opacity(0.08)
 
     /// Full color uses the status hex; tinted modes use white opacities. Outlined kinds are tertiary in both.
     static func color(for kind: StatusKind, mode: WidgetRenderingMode) -> Color {

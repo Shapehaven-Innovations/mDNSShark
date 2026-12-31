@@ -9,7 +9,7 @@ struct WidgetModelsTests {
 
     func snapshot(_ c: StatusCounts? = nil, history: [ScanSample] = [], subnet: String? = "192.168.1.0/24") -> WidgetSnapshot {
         WidgetSnapshot(version: 1, scannedAt: scan, subnet: subnet, counts: c ?? counts, typeCounts: [:], history: history,
-                       newDevices: [], topology: [], topologyOverflow: 0, ownDeviceKey: nil)
+                       newDevices: [])
     }
 
     @Test("capsule keeps status order, omits zeros, and outlines pending")
@@ -24,7 +24,7 @@ struct WidgetModelsTests {
     @Test("missing and newer files map to no scan and needs update")
     func states() {
         #expect(DevicesWidgetModel.make(.missing, now: scan, isScanRunning: false) == .noScan)
-        #expect(ScanNowWidgetModel.make(.newer(version: 2), now: scan, isScanRunning: false) == .needsUpdate)
+        #expect(DevicesWidgetModel.make(.newer(version: 2), now: scan, isScanRunning: false) == .needsUpdate)
     }
 
     @Test("fresh devices model carries literal counts and the shared label")
@@ -50,50 +50,12 @@ struct WidgetModelsTests {
         #expect(m.accessibilityLabel.hasSuffix("scanned 1 hour ago, scan running"))
     }
 
-    @Test("scan now fresh: ring drains, minutes label, literal subnet")
-    func scanNowFresh() {
-        guard case .loaded(let m) = ScanNowWidgetModel.make(.loaded(snapshot()), now: scan.addingTimeInterval(720), isScanRunning: false) else { Issue.record("not loaded"); return }
-        #expect(abs(m.ringFraction - 0.8) < 1e-9)
-        #expect(m.ringValue == 12 && m.ringUnit == "min")
-        #expect(m.title == "Last scan" && m.smallCaption == "devices" && m.mediumCaption == "192.168.1.0/24")
-        #expect(m.accessibilityLabel == "Last scan 12 minutes ago, 14 devices, 9 no warnings, 2 warning, 1 critical, 192.168.1.0/24")
-    }
-
-    @Test("scan now small caption is singular for one device")
-    func scanNowSingular() {
-        let one = StatusCounts(total: 1, secure: 1, warning: 0, critical: 0, pending: 0)
-        guard case .loaded(let m) = ScanNowWidgetModel.make(.loaded(snapshot(one)), now: scan.addingTimeInterval(60), isScanRunning: false) else { Issue.record("not loaded"); return }
-        #expect(m.smallCaption == "device")
-    }
-
     @Test("scan button label depends on the path and the running state")
     func scanButtonLabels() {
         #expect(WidgetCopy.scanButtonLabel(background: true, isRunning: false) == "Scan now")
         #expect(WidgetCopy.scanButtonLabel(background: true, isRunning: true) == "Scan now, scan running")
         #expect(WidgetCopy.scanButtonLabel(background: false, isRunning: false) == "Scan now, opens mDNSShark")
         #expect(WidgetCopy.scanButtonLabel(background: false, isRunning: true) == "Scan now, opens mDNSShark, scan running")
-    }
-
-    @Test("scan now stale: sliver ring, hours, out of date copy")
-    func scanNowStaleCopy() {
-        guard case .loaded(let m) = ScanNowWidgetModel.make(.loaded(snapshot()), now: scan.addingTimeInterval(3 * 3600 + 5), isScanRunning: false) else { Issue.record("not loaded"); return }
-        #expect(m.isStale && m.ringFraction == 0.08)
-        #expect(m.ringValue == 3 && m.ringUnit == "hr")
-        #expect(m.title == "Out of date" && m.smallCaption == "may differ" && m.mediumCaption == "Network may have changed")
-        #expect(m.accessibilityLabel == "Out of date, scanned 3 hours ago, 14 devices, 9 no warnings, 2 warning, 1 critical, may differ")
-    }
-
-    @Test("ring age units", arguments: [(0.0, 0, "min"), (59, 0, "min"), (60, 1, "min"), (720, 12, "min"), (3600, 1, "hr"), (86_399, 23, "hr"), (172_800, 2, "d")])
-    func ringAge(seconds: Double, value: Int, unit: String) {
-        let r = SnapshotFormatting.ringAge(since: scan, now: scan.addingTimeInterval(seconds))
-        #expect(r.value == value && r.unit == unit)
-    }
-
-    @Test("nil subnet is omitted from VoiceOver and shown as unknown")
-    func nilSubnet() {
-        guard case .loaded(let m) = ScanNowWidgetModel.make(.loaded(snapshot(subnet: nil)), now: scan, isScanRunning: false) else { Issue.record("not loaded"); return }
-        #expect(m.mediumCaption == "Subnet unknown")
-        #expect(m.accessibilityLabel == "Last scan just now, 14 devices, 9 no warnings, 2 warning, 1 critical")
     }
 
     func devicesModel(_ typeCounts: [String: Int], now: Date? = nil, running: Bool = false) -> DevicesWidgetModel? {
@@ -234,14 +196,4 @@ struct WidgetModelsTests {
         #expect(devicesModel([:])?.bluetooth == nil)
     }
 
-    @Test("scan now fresh and stale labels insert the Bluetooth clause before scan running")
-    func scanNowFreshAndStaleInsertClause() {
-        guard case .loaded(let fresh) = ScanNowWidgetModel.make(.loaded(withBluetooth()), now: scan.addingTimeInterval(720), isScanRunning: true) else { Issue.record("not loaded"); return }
-        #expect(fresh.accessibilityLabel == "Last scan 12 minutes ago, 14 devices, 9 no warnings, 2 warning, 1 critical, 192.168.1.0/24. " + clause + ", scan running")
-        var s = snapshot()
-        s.bluetooth = BluetoothSummary(scannedAt: scan.addingTimeInterval(3 * 3600 - 600), nearby: 7)
-        guard case .loaded(let stale) = ScanNowWidgetModel.make(.loaded(s), now: scan.addingTimeInterval(3 * 3600 + 5), isScanRunning: false) else { Issue.record("not loaded"); return }
-        #expect(stale.isStale && stale.bluetooth?.isStale == false)
-        #expect(stale.accessibilityLabel == "Out of date, scanned 3 hours ago, 14 devices, 9 no warnings, 2 warning, 1 critical, may differ. 7 Bluetooth devices nearby, Bluetooth scanned 10 minutes ago")
-    }
 }

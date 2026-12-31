@@ -14,7 +14,6 @@ struct SnapshotStoreTests {
     func missing() {
         let store = makeStore()
         #expect(store.loadSnapshot() == .missing)
-        #expect(store.loadCapture() == .missing)
         #expect(store.loadSeen() == [:])
     }
 
@@ -36,18 +35,17 @@ struct SnapshotStoreTests {
     @Test("save trims to 64 KB")
     func saveTrims() throws {
         let store = makeStore()
-        let long = String(repeating: "h", count: 4000)
+        let long = String(repeating: "h", count: 8000)
         let briefs = (0..<12).map { i in
             DeviceBrief(key: "k\(i)", name: long, ip: "192.168.1.\(i)", typeLabel: "TV", symbol: "tv", status: "not probed",
                         offNetwork: false, isGateway: false, firstSeen: Date(timeIntervalSince1970: Double(i)))
         }
         let s = WidgetSnapshot(version: 1, scannedAt: Date(timeIntervalSince1970: 100), subnet: nil, counts: .zero,
-                               typeCounts: [:], history: [], newDevices: Array(briefs.prefix(6)), topology: briefs,
-                               topologyOverflow: 0, ownDeviceKey: nil)
+                               typeCounts: [:], history: [], newDevices: briefs)
         #expect(try SnapshotCoding.encode(s).count > 65_536)
         try store.save(s)
         guard case .loaded(let back) = store.loadSnapshot() else { Issue.record("not loaded"); return }
-        #expect(back.topology.count < 12)
+        #expect(back.newDevices.count < 12)
         let size = try FileManager.default.attributesOfItem(atPath: store.directory.appendingPathComponent(SnapshotStore.snapshotFile).path)[.size] as! Int
         #expect(size <= 65_536)
     }
