@@ -9,6 +9,19 @@ import Darwin
 enum SweepAnswer: Equatable {
     case open(port: Int)
     case refused(port: Int)
+    /// The connection was dropped, which proves a host but not the state of the port.
+    case reset(port: Int)
+}
+
+extension SweepAnswer {
+    /// Nil for an error that does not prove a host: the phone itself can report an unreachable one.
+    init?(_ error: NWError, port: Int, unsatisfiedReason: NWPath.UnsatisfiedReason?) {
+        if ConnectionRefusal.isRefusal(error, unsatisfiedReason: unsatisfiedReason) {
+            self = .refused(port: port)
+        } else if ConnectionRefusal.isReset(error, unsatisfiedReason: unsatisfiedReason) {
+            self = .reset(port: port)
+        } else { return nil }
+    }
 }
 
 /// One sweep's outcome: every address to list, and the gateway or `.1` guess among them if it did not answer.
@@ -161,14 +174,14 @@ class LocalDeviceScanner {
                 safeComplete(.open(port: Int(port.rawValue)))
             case .failed(let error):
                 self.logger.debug("Connection failed to \(ip): \(error.localizedDescription)")
-                let refused = ConnectionRefusal.isRefusal(error, unsatisfiedReason: connection.currentPath?.unsatisfiedReason)
+                let answer = SweepAnswer(error, port: Int(port.rawValue), unsatisfiedReason: connection.currentPath?.unsatisfiedReason)
                 connection.cancel()
-                safeComplete(refused ? .refused(port: Int(port.rawValue)) : nil)
+                safeComplete(answer)
             case .waiting(let error):
                 // A LAN refusal arrives here (see PortScanner); any other wait is left to the timeout.
-                guard ConnectionRefusal.isRefusal(error, unsatisfiedReason: connection.currentPath?.unsatisfiedReason) else { break }
+                guard let answer = SweepAnswer(error, port: Int(port.rawValue), unsatisfiedReason: connection.currentPath?.unsatisfiedReason) else { break }
                 connection.cancel()
-                safeComplete(.refused(port: Int(port.rawValue)))
+                safeComplete(answer)
             default:
                 break
             }

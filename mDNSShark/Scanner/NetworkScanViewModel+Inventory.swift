@@ -88,13 +88,14 @@ extension NetworkScanViewModel {
 
     /// Nil unless a probe set ran on one of `addresses` this scan; carried results and skipped devices never count.
     private func probeSnapshot(rows: [NetworkScanner.Device], addresses: Set<String>, enrichments: [DeviceEnrichment]) -> LANProbeSnapshot? {
-        let probed = addresses.compactMap { unopenedPortsByIP[$0] }
+        let probed = addresses.compactMap { portStatesByIP[$0] }
         guard !probed.isEmpty else { return nil }
         var open = Set(enrichments.flatMap(\.openPorts)), refused = Set(probed.flatMap(\.refused))
         for answer in rows.compactMap(\.sweepAnswer) {
             switch answer {
             case .open(let port): open.insert(port)
             case .refused(let port): refused.insert(port)
+            case .reset: break
             }
         }
         // A sleeping iPhone closes this port, so it would read as a port change in every other scan.

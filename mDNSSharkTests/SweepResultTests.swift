@@ -244,6 +244,15 @@ struct SweepResultTests {
         #expect(!ConnectionRefusal.isRefusal(error, unsatisfiedReason: nil))
     }
 
+    @Test func aResetListsTheAddressAndAnUnreachableOneDoesNot() async {
+        #expect(SweepAnswer(.posix(.ECONNRESET), port: 80, unsatisfiedReason: nil) == .reset(port: 80))
+        #expect(SweepAnswer(.posix(.ECONNREFUSED), port: 80, unsatisfiedReason: nil) == .refused(port: 80))
+        #expect(SweepAnswer(.posix(.ECONNRESET), port: 80, unsatisfiedReason: .localNetworkDenied) == nil)
+        for code in [POSIXErrorCode.EHOSTUNREACH, .EHOSTDOWN, .ENETDOWN, .ETIMEDOUT] { #expect(SweepAnswer(.posix(code), port: 80, unsatisfiedReason: nil) == nil) }
+        let result = await sweep(answering: ["10.254.254.1": .open(port: 80), "10.254.254.3": .reset(port: 80)])
+        #expect(result.addresses.sorted() == ["10.254.254.1", "10.254.254.3"])
+    }
+
     // MARK: - Capture relay
 
     private let lan = LANIPv4Route(interfaceName: "wifi", address: [192, 168, 1, 20], netmask: [255, 255, 255, 0])

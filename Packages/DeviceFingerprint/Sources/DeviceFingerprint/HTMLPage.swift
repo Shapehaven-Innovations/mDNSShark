@@ -18,7 +18,7 @@ struct HTMLPage {
         var at = 0, textBytes: [UInt8] = [], headingStart: Int?
         // Set once a quote or a ">" has no partner, so it is not looked for again.
         var ignoresQuotes = false, hasMoreTags = true
-        func string(_ range: Range<Int>) -> String { (String(bytes: bytes[range], encoding: .utf8) ?? "") }
+        func string(_ range: Range<Int>) -> String { String(bytes: bytes[range], encoding: .utf8) ?? "" }
 
         while at < bytes.count {
             guard bytes[at] == UInt8(ascii: "<"), hasMoreTags, at + 1 < bytes.count, Self.startsTag(bytes[at + 1]) else {
@@ -44,7 +44,7 @@ struct HTMLPage {
             if !Self.inline.contains(tag.name) { textBytes.append(0x20) }
             if tag.name.count == 2, tag.name.first == "h", let level = tag.name.last, "123456".contains(level) {
                 if isClosing, let start = headingStart {
-                    Self.add((String(bytes: textBytes[start...], encoding: .utf8) ?? ""), to: &headings)
+                    Self.add(String(bytes: textBytes[start...], encoding: .utf8) ?? "", to: &headings)
                     headingStart = nil
                 } else if !isClosing { headingStart = textBytes.count }
             }
@@ -57,7 +57,7 @@ struct HTMLPage {
                 at = close
             }
         }
-        text = Self.collapsed((String(bytes: textBytes, encoding: .utf8) ?? ""))
+        text = Self.collapsed(String(bytes: textBytes, encoding: .utf8) ?? "")
     }
 
     private mutating func read(_ tag: Tag) {
@@ -115,7 +115,7 @@ struct HTMLPage {
             func word(until isEnd: (UInt8) -> Bool) -> String {
                 let start = at
                 while at < bytes.count, !isEnd(bytes[at]) { at += 1 }
-                return (String(bytes: bytes[start..<at], encoding: .utf8) ?? "")
+                return String(bytes: bytes[start..<at], encoding: .utf8) ?? ""
             }
             name = word(until: isSpace).lowercased()
             while at < bytes.count {

@@ -35,15 +35,53 @@ struct ScannedPort: Identifiable {
     var ssh: SSHKexInit?
     /// Why the answer was not read to its end.
     var incomplete: String?
+    /// Why the TLS handshake failed on a port that accepted the connection.
+    var tlsError: String?
+    /// The greeting as hex when it is not plain text.
+    var bannerHex: String?
 }
 
-/// What one probe set learned about a device's ports. A port in no list failed in another way, such as in its TLS handshake.
-struct PortScanResult {
-    var open: [ScannedPort] = []
+/// What the ports of one device did, beside the open ones.
+struct PortStates: Equatable {
     /// Ports that actively refused the connection.
     var refused: [Int] = []
     /// Ports that never answered, as behind a firewall that drops connections.
     var timedOut: [Int] = []
+    /// Ports that failed in another way, with the reason.
+    var failed: [Int: String] = [:]
+    /// Seconds until each port accepted or refused.
+    var replyTimes: [Int: TimeInterval] = [:]
+
+    static let reset = "Connection reset"
+
+    static func text(_ error: NWError) -> String {
+        switch error {
+        case .posix(.ECONNRESET): return reset
+        case .posix(.EHOSTUNREACH): return "Host unreachable"
+        case .posix(.EHOSTDOWN): return "Host down"
+        case .posix(let code): return "Error \(code.rawValue)"
+        case .tls(let status): return "Error \(status)"
+        case .dns(let code): return "Error \(code)"
+        default: return "Error \((error as NSError).code)"
+        }
+    }
+
+    /// True when the device itself answered, so its open ports are known.
+    var hasAnswer: Bool { !refused.isEmpty || failed.values.contains(Self.reset) }
+
+    /// The states of several addresses of one device.
+    mutating func merge(_ other: PortStates) {
+        refused = Set(refused).union(other.refused).sorted()
+        timedOut = Set(timedOut).union(other.timedOut).sorted()
+        failed.merge(other.failed) { first, _ in first }
+        replyTimes.merge(other.replyTimes, uniquingKeysWith: min)
+    }
+}
+
+/// What one probe set learned about a device's ports.
+struct PortScanResult {
+    var open: [ScannedPort] = []
+    var states = PortStates()
     /// The fastest answer to a connection attempt, in seconds: an accept or a refusal, whichever came first.
     var replyTime: TimeInterval?
 }
@@ -109,8 +147,38 @@ class PortScanner {
 
         func result(port: Int) -> ScannedPort {
             let data = queue.sync { self.data }
-            let line = SSHKexInit.versionLine(in: data) ?? PortScanner.displayBanner(Data(data.prefix(256)))
-            return ScannedPort(port: port, banner: line, rawBanner: line, ssh: SSHKexInit.parse(data))
+            let version = SSHKexInit.versionLine(in: data)
+            let line = version ?? PortScanner.displayBanner(Data(data.prefix(256)))
+            return ScannedPort(port: port, banner: line, rawBanner: line, ssh: SSHKexInit.parse(data), bannerHex: version == nil ? PortScanner.hexBanner(data) : nil)
+        }
+    }
+
+    /// Collects what a port says on its own until it is silent, so a greeting sent in pieces is whole.
+    private final class Greeting: @unchecked Sendable {
+        static let maxBytes = 4_096
+        private var data = Data()
+        private var chunks = 0
+        private var isCut = false
+        private let queue = DispatchQueue(label: "GreetingQueue")
+
+        /// `isFull` when nothing more is kept.
+        func add(_ chunk: Data?) -> (isFull: Bool, chunks: Int) {
+            queue.sync {
+                let room = Self.maxBytes - data.count
+                data.append((chunk ?? Data()).prefix(room))
+                chunks += 1
+                if data.count == Self.maxBytes { isCut = true }
+                return (isCut, chunks)
+            }
+        }
+
+        func isSilent(since chunks: Int) -> Bool { queue.sync { self.chunks == chunks } }
+
+        func result(port: Int, scanner: PortScanner) -> ScannedPort {
+            let (data, isCut) = queue.sync { (self.data, self.isCut) }
+            let banner = scanner.listenBanner(port: port, data: data)
+            return ScannedPort(port: port, banner: banner, rawBanner: banner ?? PortScanner.displayBanner(data),
+                               incomplete: isCut ? "Cut at 4 KB" : nil, bannerHex: PortScanner.hexBanner(data))
         }
     }
 
@@ -218,6 +286,18 @@ class PortScanner {
         return line.isEmpty ? nil : String(data: line, encoding: .utf8)
     }
 
+    /// The bytes as "ff fd 01" when they are not plain text, nil when the banner shows all of them.
+    static func hexBanner(_ data: Data) -> String? {
+        let isText = String(data: data, encoding: .utf8) != nil && !data.contains { $0 < 0x20 && ![0x09, 0x0A, 0x0D].contains($0) || $0 == 0x7F }
+        return isText ? nil : HTTPBannerParser.hex(data)
+    }
+
+    /// "-9806 connection closed via error": the status and Apple's text for it.
+    static func tlsText(_ error: NWError) -> String {
+        guard case .tls(let status) = error else { return PortStates.text(error) }
+        return [String(status), SecCopyErrorMessageString(status, nil) as String?].compactMap { $0 }.joined(separator: " ")
+    }
+
     /// The RTSP reply as literal banner text; a reply that is not RTSP falls back to its decoded bytes.
     static func rtspBanner(from data: Data?) -> String? {
         guard let data, !data.isEmpty else { return nil }
@@ -274,9 +354,8 @@ class PortScanner {
 
         // Accept TLS 1.2, the minimum SecProtocolTypes still supports
         // (TLSv10/TLSv11 were deprecated in iOS 15) — many embedded/router
-        // TLS-1.2-only stacks would otherwise fail the handshake and get
-        // silently dropped from openPorts as "closed" by scan()'s
-        // .failed/.waiting branch. TLS-1.0/1.1-only devices stay unsupported.
+        // TLS-1.2-only stacks would otherwise fail the handshake.
+        // TLS-1.0/1.1-only devices show the error.
         sec_protocol_options_set_min_tls_protocol_version(
             tlsOptions.securityProtocolOptions,
             .TLSv12
@@ -339,7 +418,7 @@ class PortScanner {
     /// DeviceEnrichmentCoordinator, one `PortScanner` instance per call.
     func scan(ip: String, ports: [Int], timeout: TimeInterval, completion: @escaping (PortScanResult) -> Void) {
         var results: [ScannedPort] = []
-        var refused: [Int] = [], timedOut: [Int] = []
+        var states = PortStates()
         var replyTime: TimeInterval?
         let resultsQueue = DispatchQueue(label: "PortScanner.results")
         let group = DispatchGroup()
@@ -359,6 +438,11 @@ class PortScanner {
             let isRTSP = port == rtspPort
             let greeting = port == sshPort ? SSHGreeting() : nil
             let web = isHTTPShaped ? HTTPAnswer() : nil
+            let spoken = Greeting()
+            /// What an accepted connection gave before it ended.
+            func partial(_ end: HTTPReplyReader.End) -> ScannedPort {
+                greeting?.result(port: port) ?? web?.result(port: port, end: end, certificate: certificate.value) ?? spoken.result(port: port, scanner: self)
+            }
             func finish(_ result: @autoclosure () -> ScannedPort) {
                 guard flag.setCompleted() else { return }
                 let result = result()
@@ -380,15 +464,19 @@ class PortScanner {
                     readWeb(web)
                 }
             }
+            func readSpoken() {
+                connection.receive(minimumIncompleteLength: 1, maximumLength: Greeting.maxBytes) { data, _, isComplete, error in
+                    let (isFull, chunks) = spoken.add(data)
+                    if isFull || isComplete || error != nil { return finish(spoken.result(port: port, scanner: self)) }
+                    queue.asyncAfter(deadline: .now() + HTTPReplyReader.quiet) {
+                        if spoken.isSilent(since: chunks) { finish(spoken.result(port: port, scanner: self)) }
+                    }
+                    readSpoken()
+                }
+            }
             func readGreeting(_ greeting: SSHGreeting) {
                 connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { data, _, isComplete, error in
-                    if greeting.add(data) || isComplete || error != nil {
-                        guard flag.setCompleted() else { return }
-                        resultsQueue.sync { results.append(greeting.result(port: port)) }
-                        connection.cancel()
-                        group.leave()
-                        return
-                    }
+                    if greeting.add(data) || isComplete || error != nil { return finish(greeting.result(port: port)) }
                     if greeting.shouldSendVersion() {
                         connection.send(content: SSHKexInit.clientVersionLine, completion: .contentProcessed { _ in })
                     }
@@ -401,7 +489,10 @@ class PortScanner {
             let started = DispatchTime.now().uptimeNanoseconds
             func noteReply() {
                 let elapsed = Double(DispatchTime.now().uptimeNanoseconds - started) / 1_000_000_000
-                resultsQueue.sync { replyTime = min(replyTime ?? elapsed, elapsed) }
+                resultsQueue.sync {
+                    replyTime = min(replyTime ?? elapsed, elapsed)
+                    states.replyTimes[port] = elapsed
+                }
             }
             connection.stateUpdateHandler = { state in
                 ScanTrafficLedger.shared.setLocalPort(connection.localPort, of: probe)
@@ -422,10 +513,7 @@ class PortScanner {
 
                     if isConnectOnly {
                         // Presence only: nothing is written or read, so the open port is recorded and the connection closed.
-                        guard flag.setCompleted() else { return }
-                        resultsQueue.sync { results.append(ScannedPort(port: port, banner: nil)) }
-                        connection.cancel()
-                        group.leave()
+                        finish(ScannedPort(port: port, banner: nil))
                     } else if let greeting {
                         // Reads the version line and the algorithm lists, both sent in the clear. No login is tried.
                         readGreeting(greeting)
@@ -433,11 +521,9 @@ class PortScanner {
                         // The only bytes ever sent to an RTSP port: one OPTIONS request, then a bounded read.
                         connection.send(content: RTSPReply.optionsRequest(ip: ip, port: port), completion: .contentProcessed { _ in
                             connection.receive(minimumIncompleteLength: 1, maximumLength: RTSPReply.maxParsedBytes) { data, _, _, _ in
-                                guard flag.setCompleted() else { return }
                                 let banner = PortScanner.rtspBanner(from: data)
-                                resultsQueue.sync { results.append(ScannedPort(port: port, banner: banner, rtsp: data.flatMap { RTSPReply.parse($0) }, rawBanner: banner)) }
-                                connection.cancel()
-                                group.leave()
+                                let reply = data.flatMap { RTSPReply.parse($0) }
+                                finish(ScannedPort(port: port, banner: banner, rtsp: reply, rawBanner: banner, bannerHex: reply == nil ? data.flatMap(PortScanner.hexBanner) : nil))
                             }
                         })
                     } else if let web {
@@ -454,64 +540,48 @@ class PortScanner {
                             readWeb(web)
                         })
                     } else {
-                        connection.receive(minimumIncompleteLength: 1, maximumLength: 256) { data, _, _, _ in
-                            guard flag.setCompleted() else { return }
-                            let banner = self.listenBanner(port: port, data: data)
-                            let raw = banner ?? PortScanner.displayBanner(data)
-                            resultsQueue.sync { results.append(ScannedPort(port: port, banner: banner, rawBanner: raw)) }
-                            connection.cancel()
-                            group.leave()
-                        }
+                        readSpoken()
                     }
                 case .failed(let error), .waiting(let error):
-                    // NWConnection reports a LAN connection-refused as
-                    // `.waiting(error)`, not `.failed`; treat both as a
-                    // closed port and resolve immediately rather than
-                    // burning the full per-port timeout.
-                    //
-                    // Known, accepted trade-off for 443/8443: a connection
-                    // whose TCP handshake succeeded but whose TLS handshake
-                    // then failed also lands here as `.failed(.tls(...))`
-                    // and gets treated identically to a genuinely closed
-                    // port, even though it was TCP-reachable. See the
-                    // TLS-min-version comment in connectionParameters(tls:ip:)
-                    // for why this is intentionally not fixed here.
-                    if case .posix(.ECONNREFUSED) = error { noteReply() }
-                    if flag.setCompleted() {
-                        // A connection lost after it opened keeps the port and what it said.
-                        if readyTracker.wasReady() {
-                            let result = greeting?.result(port: port) ?? web?.result(port: port, end: .closedEarly, certificate: certificate.value)
-                            resultsQueue.sync { results.append(result ?? ScannedPort(port: port, banner: nil)) }
-                        }
-                        if case .posix(.ECONNREFUSED) = error { resultsQueue.sync { refused.append(port) } }
-                        connection.cancel()
-                        group.leave()
+                    // NWConnection reports a LAN connection-refused as `.waiting(error)`, not `.failed`, so both end the port at once
+                    // rather than burning the full timeout.
+                    let isRefused = error == .posix(.ECONNREFUSED)
+                    if isRefused { noteReply() }
+                    // A connection lost after it opened keeps the port and what it said.
+                    if readyTracker.wasReady() { return finish(partial(.closedEarly)) }
+                    // A TLS error or a dropped handshake means that TCP connected, so the port is open.
+                    var isHandshake = false
+                    if case .tls = error { isHandshake = true }
+                    if isTLS, isHandshake || certificate.value != nil || error == .posix(.ECONNRESET) {
+                        return finish(ScannedPort(port: port, banner: nil, certificate: certificate.value, tlsError: PortScanner.tlsText(error)))
                     }
+                    guard flag.setCompleted() else { return }
+                    resultsQueue.sync { if isRefused { states.refused.append(port) } else { states.failed[port] = PortStates.text(error) } }
+                    connection.cancel()
+                    group.leave()
                 default: break
                 }
             }
             connection.start(queue: queue)
             queue.asyncAfter(deadline: .now() + timeout) {
-                if flag.setCompleted() {
-                    // The port accepted a connection but never spoke first;
-                    // still record it as open (banner: nil) rather than
-                    // silently dropping it. This confirms, for example, a web UI on 443
-                    // even without a grabbable banner.
-                    if readyTracker.wasReady() {
-                        let result = greeting?.result(port: port) ?? web?.result(port: port, end: .timedOut, certificate: certificate.value)
-                        resultsQueue.sync { results.append(result ?? ScannedPort(port: port, banner: nil)) }
-                    } else {
-                        resultsQueue.sync { timedOut.append(port) }
-                    }
-                    connection.cancel()
-                    group.leave()
+                // The port accepted a connection but never spoke, or not to the end: it is still open, as a web UI on 443 without a banner.
+                if readyTracker.wasReady() { return finish(partial(.timedOut)) }
+                if let seen = certificate.value {
+                    return finish(ScannedPort(port: port, banner: nil, certificate: seen, tlsError: "Ended at the timeout"))
                 }
+                guard flag.setCompleted() else { return }
+                resultsQueue.sync { states.timedOut.append(port) }
+                connection.cancel()
+                group.leave()
             }
         }
 
         group.notify(queue: .main) {
-            resultsQueue.sync { completion(PortScanResult(open: results, refused: refused.sorted(), timedOut: timedOut.sorted(), replyTime: replyTime)) }
+            resultsQueue.sync {
+                states.refused.sort()
+                states.timedOut.sort()
+                completion(PortScanResult(open: results, states: states, replyTime: replyTime))
+            }
         }
     }
 }
-

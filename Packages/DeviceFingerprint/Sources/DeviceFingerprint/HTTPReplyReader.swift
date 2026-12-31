@@ -30,7 +30,7 @@ struct HTTPReplyParts {
         let bytes = [UInt8](body)
         var out = Data(), at = 0
         while let lineEnd = bytes[at...].firstIndex(of: 0x0A) {
-            let line = (String(bytes: bytes[at..<lineEnd], encoding: .utf8) ?? "")
+            let line = String(bytes: bytes[at..<lineEnd], encoding: .utf8) ?? ""
             let number = line.prefix { $0 != ";" }.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let size = UInt64(number, radix: 16) else { return nil }
             let start = lineEnd + 1

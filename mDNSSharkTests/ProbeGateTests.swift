@@ -75,12 +75,18 @@ struct ProbeGateTests {
         #expect(vm.devices.first?.openPorts == [80] && !vm.isRechecking(device) && vm.recheckedAt[device.id] != nil)
 
         vm.recheck(device)
-        vm.ingestEnrichment(ip: "10.10.30.40", enrichments: [], unopened: .init(refused: [], timedOut: [22, 80]))
+        vm.ingestEnrichment(ip: "10.10.30.40", enrichments: [], portStates: .init(refused: [], timedOut: [22, 80]))
         #expect(vm.devices.first?.openPorts == [80] && vm.silentRechecks == [device.id], "a sleeping device keeps what was known")
-        #expect(vm.canRecheck(device) && vm.unopenedPortsByIP["10.10.30.40"] == nil)
+        #expect(vm.canRecheck(device) && vm.portStatesByIP["10.10.30.40"] == nil)
         vm.recheck(device)
-        vm.ingestEnrichment(ip: "10.10.30.40", enrichments: [], unopened: .init(refused: [80], timedOut: [22]))
+        vm.ingestEnrichment(ip: "10.10.30.40", enrichments: [], portStates: .init(refused: [80], timedOut: [22]))
         #expect(vm.devices.first?.openPorts == [] && vm.silentRechecks.isEmpty, "a refusal is an answer")
+        vm.recheck(device)
+        vm.ingestEnrichment(ip: "10.10.30.40", enrichments: [], portStates: .init(failed: [80: "Host unreachable"]))
+        #expect(vm.silentRechecks == [device.id])
+        vm.recheck(device)
+        vm.ingestEnrichment(ip: "10.10.30.40", enrichments: [], portStates: .init(failed: [80: PortStates.reset]))
+        #expect(vm.silentRechecks.isEmpty, "a reset is an answer")
     }
 
     @Test("the phone's own row is probed as before")

@@ -1,6 +1,7 @@
 // mDNSSharkTests/PortsAndServicesTests.swift
 import Testing
 import Foundation
+import DeviceFingerprint
 @testable import mDNSShark
 
 @MainActor
@@ -163,5 +164,47 @@ struct PortsAndServicesTests {
             edit(&changed)
             #expect(changed != base)
         }
+    }
+
+    // MARK: - Ports that did not open
+
+    @Test func unopenedPortsAreListedOncePerReason() {
+        let states = PortStates(refused: [21, 23], timedOut: [8000], failed: [7442: "Connection reset"])
+        #expect(PortsAndServices(device: device { $0.portStates = states; $0.heardSSDP = true }).notes
+            == ["Closed (TCP RST): 21, 23", "No answer: 8000", "Failed: 7442 (Connection reset)", "SSDP Response"])
+        let both = PortsAndServices(device: device { $0.sweepRefusedPorts = [80]; $0.portStates.refused = [80] })
+        #expect(both.rows.map(\.stateText) == ["Closed Port (TCP RST)"] && both.notes.isEmpty)
+        #expect(silentGateway { $0.portStates.refused = [21] }.notes == ["Closed (TCP RST): 21"])
+        #expect(silentGateway { $0.portStates.timedOut = [21] }.notes == ["No answer: 21", "Default Gateway, no response"])
+    }
+
+    @Test func anOpenRowSaysHowFastOrThatTLSFailed() {
+        let card = PortsAndServices(device: device(openPorts: [53, 80, 443]) {
+            $0.portStates.replyTimes = [80: 0.0031]
+            $0.facts = [DeviceFact(label: DeviceFact.tlsError, value: "-9806", source: .portBanner, port: 443)].compactMap { $0 }
+        })
+        #expect(card.rows.map(\.stateText) == ["Open Port", "Open Port, 3 ms", "Open Port, TLS failed"])
+    }
+
+    @Test func anAdvertisedPortThatDidNotOpenSaysSoInItsRow() {
+        let services = [service("_a._tcp", port: 21), service("_b._tcp", port: 22), service("_c._tcp", port: 23), service("_d._udp", port: 23)]
+        let card = PortsAndServices(device: device(services: services) { $0.portStates = PortStates(refused: [21], timedOut: [22], failed: [23: "Host down"]) })
+        #expect(card.rows.map(\.stateText) == ["Closed Port (TCP RST), Port Advertisement", "No answer, Port Advertisement", "Host down, Port Advertisement", "Port Advertisement"])
+        #expect(card.notes.isEmpty)
+    }
+
+    @Test func portStatesStayOnScreenDuringARescan() throws {
+        let vm = NetworkScanViewModel(ownAddresses: { [] }, probe: { _, _ in }, descriptionFetch: { _, _ in }, googleWifi: { _ in })
+        vm.apply(raw: [sweepRow("10.10.30.70", .reset(port: 80))])
+        #expect(vm.devices.first?.portStates.failed == [80: "Connection reset"])
+        vm.ingestEnrichment(ip: "10.10.30.70", enrichments: [], portStates: PortStates(refused: [21], timedOut: [22]))
+        vm.resetForNewScan()
+        #expect(vm.portStatesByIP.isEmpty)
+        vm.apply(raw: [sweepRow("10.10.30.70", nil)])
+        #expect(vm.devices.first?.portStates == PortStates(refused: [21], timedOut: [22]))
+        vm.ingestEnrichment(ip: "10.10.30.70", enrichments: [], portStates: PortStates(refused: [22]))
+        #expect(vm.devices.first?.portStates == PortStates(refused: [22]))
+        let unchanged = device()
+        #expect(device { $0.portStates.refused = [1] } != unchanged)
     }
 }

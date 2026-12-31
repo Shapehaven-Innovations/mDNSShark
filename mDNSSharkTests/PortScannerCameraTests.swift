@@ -13,18 +13,21 @@ private final class LoopbackListener: @unchecked Sendable {
     private let reply: Data?
     /// Sent 200 ms after the greeting or the reply.
     private let later: Data?
+    /// Drops the connection at the first bytes, as a server does that refuses a handshake.
+    private let hangsUp: Bool
     private let lock = NSLock()
     private var captured = Data()
     private var closed = false
     private var replied = false
     private var connections: [NWConnection] = []
 
-    init?(greeting: Data? = nil, reply: Data? = nil, later: Data? = nil, parameters: NWParameters = .tcp) {
+    init?(greeting: Data? = nil, reply: Data? = nil, later: Data? = nil, hangsUp: Bool = false, parameters: NWParameters = .tcp) {
         guard let l = try? NWListener(using: parameters, on: .any) else { return nil }
         listener = l
         self.greeting = greeting
         self.reply = reply
         self.later = later
+        self.hangsUp = hangsUp
         l.newConnectionHandler = { [weak self] connection in
             guard let self else { return }
             self.lock.lock(); self.connections.append(connection); self.lock.unlock()
@@ -63,6 +66,7 @@ private final class LoopbackListener: @unchecked Sendable {
             let sendReply = !(data ?? Data()).isEmpty && !self.replied && self.reply != nil
             if sendReply { self.replied = true }
             self.lock.unlock()
+            if self.hangsUp, data != nil { return connection.cancel() }
             if sendReply, let reply = self.reply { self.send(reply, on: connection) }
             if error == nil, !isComplete { self.drain(connection) }
         }
@@ -207,6 +211,43 @@ struct PortScannerCameraTests {
         #expect(await scan(PortScanner(rtspPort: rtspPort), [rtspPort]).first?.rtsp?.publicMethods == "OPTIONS, DESCRIBE")
     }
 
+    @Test("a greeting sent in pieces is one banner, and bytes that are not text are shown as hex")
+    func wholeGreeting() async throws {
+        let ftp = try #require(LoopbackListener(greeting: Data("220-Acme\r\n".utf8), later: Data("220 v2\r\n".utf8)))
+        let port = try #require(await ftp.start())
+        defer { ftp.stop() }
+        let found = await scan(PortScanner(), [port], timeout: 4)
+        #expect(found.first?.rawBanner == "220-Acme\r\n220 v2\r\n" && found.first?.bannerHex == nil && found.first?.incomplete == nil)
+        let telnet = try #require(LoopbackListener(greeting: Data([0xFF, 0xFD, 0x01, 0xFF, 0xFD, 0x1F])))
+        let telnetPort = try #require(await telnet.start())
+        defer { telnet.stop() }
+        let answer = await scan(PortScanner(), [telnetPort], timeout: 4)
+        #expect(answer.first?.bannerHex == "ff fd 01 ff fd 1f" && answer.first?.rawBanner == nil)
+        #expect(await DeviceEnrichmentCoordinator.facts(ports: answer).facts.map(\.label) == ["Banner (hex)"])
+        let long = try #require(LoopbackListener(greeting: Data(repeating: 0x61, count: 6_000)))
+        let longPort = try #require(await long.start())
+        defer { long.stop() }
+        #expect(await scan(PortScanner(), [longPort], timeout: 4).first?.incomplete == "Cut at 4 KB")
+    }
+
+    @Test("a port that accepts the connection and drops the TLS handshake is open, with the error")
+    func failedHandshakeIsAnOpenPort() async throws {
+        let listener = try #require(LoopbackListener(hangsUp: true))
+        let port = try #require(await listener.start())
+        defer { listener.stop() }
+        let found = await scan(PortScanner(tlsPorts: [port]), [port])
+        print("TLS error:", found.first?.tlsError ?? "none")
+        #expect(found.first?.port == port && found.first?.tlsError != nil)
+        #expect(await DeviceEnrichmentCoordinator.facts(ports: found).facts.map(\.label) == ["TLS error"])
+    }
+
+    @Test("a failed port names its reason")
+    func failureTexts() {
+        #expect([NWError.posix(.ECONNRESET), .posix(.EHOSTUNREACH), .posix(.EHOSTDOWN), .posix(.EPERM)].map(PortStates.text)
+            == ["Connection reset", "Host unreachable", "Host down", "Error 1"])
+        #expect(PortScanner.tlsText(.tls(-9806)).hasPrefix("-9806"))
+    }
+
     /// A KEXINIT message with these lists, as a server sends it.
     private func kexInit(_ lists: [String]) -> Data {
         func number(_ n: Int) -> [UInt8] { [0, 0, UInt8(n >> 8), UInt8(n & 255)] }
@@ -338,7 +379,7 @@ struct CameraHintViewModelTests {
         // Nothing listens on port 1 of this Mac, so it refuses; 192.0.2.1 is a documentation address that never answers.
         func outcome(_ ip: String) async -> [[Int]] {
             await withCheckedContinuation { c in
-                PortScanner().scan(ip: ip, ports: [1], timeout: 1) { c.resume(returning: [$0.open.map(\.port), $0.refused, $0.timedOut]) }
+                PortScanner().scan(ip: ip, ports: [1], timeout: 1) { c.resume(returning: [$0.open.map(\.port), $0.states.refused, $0.states.timedOut]) }
             }
         }
         #expect(await outcome("127.0.0.1") == [[], [1], []])

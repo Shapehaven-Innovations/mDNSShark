@@ -398,14 +398,14 @@ struct DeviceDetailView: View {
                     if let draft = DevicePortRequest.draft(for: row, device: device) {
                         AdaptiveRow(spacing: 8) {
                             // The button takes the place of "Open Port", which it implies; stacked there is room for both.
-                            portLine(row, showsState: dynamicTypeSize.isAccessibilitySize)
+                            portLine(row, state: dynamicTypeSize.isAccessibilitySize ? row.stateText : row.detail ?? "")
                             Button("New request") { openRequest = .prepared(draft, note: nil) }
                                 .font(.body.weight(.semibold)).buttonStyle(.borderless).fixedSize(horizontal: false, vertical: true)
                                 .frame(minHeight: 44)
                                 .accessibilityLabel("New request to open port \(String(row.port ?? 0))")
                         }
                     } else {
-                        portLine(row)
+                        portLine(row, state: row.stateText)
                     }
                 }
                 ForEach(summary.notes, id: \.self) { Text($0).font(.body) }
@@ -422,7 +422,7 @@ struct DeviceDetailView: View {
     }
 
     /// One port line: three columns, stacked at accessibility text sizes where columns would break words apart.
-    private func portLine(_ row: PortsAndServices.Row, showsState: Bool = true) -> some View {
+    private func portLine(_ row: PortsAndServices.Row, state: String) -> some View {
         let stacked = dynamicTypeSize.isAccessibilitySize
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
                              : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
@@ -436,9 +436,11 @@ struct DeviceDetailView: View {
                 Text(verbatim: row.serviceTypes.joined(separator: ", ")).font(.body)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if showsState, !stacked || !row.stateText.isEmpty {
-                Text(row.stateText).font(.body).foregroundColor(.secondary)
+            if !state.isEmpty {
+                Text(verbatim: state).font(.body).foregroundColor(.secondary)
                     .multilineTextAlignment(stacked ? .leading : .trailing)
+                    // An empty column in the middle gives its room to the state.
+                    .layoutPriority(row.serviceTypes.isEmpty ? 1 : 0)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

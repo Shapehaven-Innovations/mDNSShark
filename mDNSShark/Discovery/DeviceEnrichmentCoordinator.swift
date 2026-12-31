@@ -25,11 +25,6 @@ import os
 /// main-actor-isolated.
 @MainActor
 final class DeviceEnrichmentCoordinator {
-    struct UnopenedPorts {
-        var refused: [Int] = []
-        var timedOut: [Int] = []
-    }
-
     /// One probe delivery for an address. `completesProbeSet` is true only for `enrich()`'s full fan-out, so the view model
     /// can tell a settled device from one that only has a partial description or Google Wifi answer so far.
     struct Result {
@@ -38,8 +33,8 @@ final class DeviceEnrichmentCoordinator {
         let completesProbeSet: Bool
         /// The UPnP `friendlyName` from a device description, when one answered; a display-name candidate, not an enrichment field.
         var upnpName: String? = nil
-        /// The TCP ports that were not open, nil when this probe set did not scan ports.
-        var unopened: UnopenedPorts?
+        /// What the ports did, nil when this probe set did not scan them.
+        var portStates: PortStates?
         /// How fast the device answered the port scan, nil when it did not.
         var replyTime: TimeInterval?
     }
@@ -185,7 +180,7 @@ final class DeviceEnrichmentCoordinator {
             // A scan restart cancels this task; its late answer must not land in the new scan's state.
             guard !Task.isCancelled else { return }
             results.send(Result(ip: ip, enrichments: enrichments, completesProbeSet: true, upnpName: upnpName,
-                                unopened: UnopenedPorts(refused: scan.refused, timedOut: scan.timedOut), replyTime: scan.replyTime))
+                                portStates: scan.states, replyTime: scan.replyTime))
         }
         activeTasks[taskID] = task
     }
@@ -321,7 +316,9 @@ final class DeviceEnrichmentCoordinator {
                 for (index, auth) in rtsp.wwwAuthenticate.enumerated() { fact(index == 0 ? "Auth" : "Auth \(index + 1)", auth) }
             } else {
                 fact("Banner", p.rawBanner)
+                fact("Banner (hex)", p.bannerHex)
             }
+            fact(DeviceFact.tlsError, p.tlsError)
             if let ssh = p.ssh {
                 fact("Key exchange", ssh.keyExchange.joined(separator: ", "))
                 fact("Host keys", ssh.hostKeys.joined(separator: ", "))

@@ -84,6 +84,8 @@ struct DiscoveredDevice: Identifiable, Equatable {
     var routerName: String?
     /// Seconds until the fastest answer to this scan's connection attempts.
     var replyTime: TimeInterval?
+    /// What the ports that are not open did, and how fast each answered.
+    var portStates = PortStates()
     /// False when every IPv4 address is outside the networks this phone or Mac is connected to (a reflected advertisement from another VLAN), nil when unknown.
     var isOnLocalSubnet: Bool?
     /// For a web port that answered with a redirect, the `Location` it sent, as received. Ports with no entry were not seen redirecting.
@@ -135,7 +137,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
             && l.probeRefused == r.probeRefused
             && l.sweepOpenPorts == r.sweepOpenPorts && l.sweepRefusedPorts == r.sweepRefusedPorts
             && l.heardSSDP == r.heardSSDP && l.isAssumedGateway == r.isAssumedGateway && l.saved == r.saved
-            && l.ownModel == r.ownModel && l.routerName == r.routerName && l.replyTime == r.replyTime
+            && l.ownModel == r.ownModel && l.routerName == r.routerName && l.replyTime == r.replyTime && l.portStates == r.portStates
             && l.chipMaker == r.chipMaker && l.macs == r.macs && l.manufacturers == r.manufacturers && l.systems == r.systems
     }
 
@@ -154,8 +156,10 @@ struct DiscoveredDevice: Identifiable, Equatable {
     }
 
     /// "4 ms", or "Under 1 ms".
-    var replyTimeText: String? {
-        replyTime.map { $0 < 0.001 ? "Under 1 ms" : "\(Int(($0 * 1_000).rounded())) ms" }
+    var replyTimeText: String? { replyTime.map(Self.timeText) }
+
+    static func timeText(_ seconds: TimeInterval) -> String {
+        seconds < 0.001 ? "Under 1 ms" : "\(Int((seconds * 1_000).rounded())) ms"
     }
 
     /// The saved name (with "(by address)" for an address-only entry) or the raw name.

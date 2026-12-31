@@ -242,4 +242,8 @@ struct LANChangeDiffTests {
         #expect(entries[1].events.first?.name == "Garage camera")
         #expect(entries[1].events.first?.lastSeen == t0)
     }
+
+    @Test func anOpenPortThatWasInNoListBeforeIsNoChange() {
+        #expect(ports(probe([22], refused: [80]), probe([22, 443], refused: [80])) == nil)
+    }
 }
