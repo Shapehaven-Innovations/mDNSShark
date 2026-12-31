@@ -68,6 +68,16 @@ struct OwnDeviceMergeTests {
         #expect(other.missingMACNote(isOwnPhone: false, macsListed: true) == nil)
     }
 
+    @Test("a self-assigned address and a missing name are explained")
+    func addressNotes() {
+        let cable = DiscoveredDevice(hostname: "Mac.local", ipAddress: "169.254.10.20"), bare = DiscoveredDevice(hostname: "192.168.8.30", ipAddress: "192.168.8.30")
+        #expect(cable.addressNotes(isOwnPhone: false, ownCIDRs: ["192.168.8.0/24", "169.254.0.0/16"]).first?.contains("USB cable") == true)
+        #expect(cable.addressNotes(isOwnPhone: false, ownCIDRs: ["192.168.8.0/24"]).first?.contains("may not have received an address") == true)
+        #expect(bare.addressNotes(isOwnPhone: false, ownCIDRs: []) == ["No device name was found, so the address is shown."])
+        #expect(cable.addressNotes(isOwnPhone: true, ownCIDRs: []).isEmpty)
+        #expect(DiscoveredDevice(hostname: "Mac.local", ipAddress: "192.168.8.30").addressNotes(isOwnPhone: false, ownCIDRs: []).isEmpty)
+    }
+
     @Test("MACs count as listed only when the system's address table gave one, not when an advertisement did")
     func addressTableListsMACs() {
         let vm = viewModel(own: phone)

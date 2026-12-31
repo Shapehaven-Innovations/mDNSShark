@@ -182,6 +182,9 @@ struct DeviceDetailView: View {
                                     Text(verbatim: device.hostname).font(.body).foregroundColor(.secondary)
                                 }
                                 Text(device.ipAddress).foregroundColor(.secondary)
+                                ForEach(device.addressNotes(isOwnPhone: device.isOwnPhone(ownKeys: scanVM.ownAddressMatchKeys), ownCIDRs: scanVM.ownSubnetCIDRs), id: \.self) {
+                                    Text($0).font(.body).foregroundColor(.secondary)
+                                }
                                 if device.isMarkedUnrecognized { AppBadge(text: "Unrecognized", color: AppColors.Badge.critical) }
                                 if device.isOnLocalSubnet == false {
                                     AppBadge(text: "Other network", color: AppColors.Badge.neutral)

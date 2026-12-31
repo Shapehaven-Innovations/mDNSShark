@@ -212,6 +212,20 @@ struct DiscoveredDevice: Identifiable, Equatable {
         return "iOS had no MAC address for this device when it was checked. Scanning again while it is awake may show it."
     }
 
+    /// Why the header shows an unusual address or no name. `ownCIDRs` are this phone's own networks.
+    func addressNotes(isOwnPhone: Bool, ownCIDRs: [String]) -> [String] {
+        guard !isOwnPhone else { return [] }
+        var notes: [String] = []
+        if ipAddress.hasPrefix("169.254.") {
+            let direct = ownCIDRs.contains { $0.hasPrefix("169.254.") }
+            notes.append("169.254 addresses are self-assigned, not given by the router. " + (direct
+                ? "This iPhone also has a direct link, such as a USB cable to a computer, so the same device may be listed a second time at its Wi-Fi address."
+                : "The device may not have received an address."))
+        }
+        if hostname == ipAddress, saved?.name == nil { notes.append("No device name was found, so the address is shown.") }
+        return notes
+    }
+
     /// True when the MAC is private or derived, so the vendor cannot be read from it.
     var hasLocallyAdministeredMAC: Bool { macAddress.map(MACAddressFacts.isLocallyAdministered) ?? false }
 
