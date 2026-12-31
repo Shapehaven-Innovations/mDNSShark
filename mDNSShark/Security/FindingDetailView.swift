@@ -77,7 +77,7 @@ struct FindingDetailView: View {
     }
 
     static func shareText(_ finding: SecurityFinding) -> String {
-        (["[\(finding.exportLabel)] \(finding.title)", finding.deviceName] + SecurityReport.details(finding)).joined(separator: "\n")
+        (["[\(finding.exportLabel)] \(finding.title)", finding.deviceName] + [finding.vendor.map(SecurityReport.vendorLine)].compactMap { $0 } + SecurityReport.details(finding)).joined(separator: "\n")
     }
 
     // MARK: - Actions
@@ -136,6 +136,7 @@ struct FindingDetailView: View {
         let port = finding.port
         Section("Evidence") {
             if let device { SeenRow(label: "Address", value: device.ipAddress) }
+            if let vendor = finding.vendor { SeenRow(label: "Vendor", value: vendor, splitsList: false) }
             if let port { SeenRow(label: live == nil ? "Port open earlier" : "Open port", value: "\(port)/tcp") }
             if let device, let port {
                 let facts = device.facts.filter { $0.port == port }
@@ -192,9 +193,11 @@ struct RecheckButton: View {
 private struct SeenRow: View {
     let label: String
     let value: String
+    /// False for a name such as "Example Co., Ltd.", whose comma does not separate items.
+    var splitsList = true
 
     /// A long list, such as SSH algorithms, gets one line per name, so no name is broken.
-    private var items: [String] { value.count > 40 ? value.components(separatedBy: ", ") : [] }
+    private var items: [String] { splitsList && value.count > 40 ? value.components(separatedBy: ", ") : [] }
 
     @ViewBuilder var body: some View {
         if items.count > 1 { list } else { single }
@@ -253,11 +256,13 @@ private struct CVETierSection: View {
 /// The same finding on several devices, a maker's advisory and its devices, or all findings of one device.
 struct FindingDevicesView: View {
     let findings: [SecurityFinding]
-    /// The port tells apart two findings that share a title and a device.
+    /// The port tells apart two findings that share a title and a device. One device's vendor, or an advisory's, is already in the title or on its page.
     private func text(_ name: String, _ finding: SecurityFinding) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        let vendor = isOneDevice || finding.source == .vendorAdvisory ? nil : finding.vendor
+        let second = [vendor, finding.port.map { "port \($0)" }].compactMap { $0 }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: name)
-            if let port = finding.port { Text(verbatim: "port \(port)").foregroundStyle(.secondary) }
+            if !second.isEmpty { Text(verbatim: second).foregroundStyle(.secondary) }
         }
     }
 

@@ -28,11 +28,6 @@ struct AnalysisView: View {
                         DetailRow(label: name, value: String(format: "%.0f%%", share))
                     }
                 }
-                if !analysisVM.recommendations.isEmpty {
-                    Section("Security recommendations") {
-                        ForEach(analysisVM.recommendations) { RecommendationRowView(rec: $0) }
-                    }
-                }
             }
             .listStyle(.insetGrouped)
             .contentMargins(.top, 8, for: .scrollContent)

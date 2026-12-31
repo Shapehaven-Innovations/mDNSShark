@@ -94,6 +94,7 @@ enum SecurityReportPDF {
         add("Findings", size: 15, bold: true, before: 14, after: 5, heading: true)
         for group in report.groups {
             add(group.heading, size: 12, bold: true, before: 10, after: 4, heading: true)
+            if let vendor = group.vendorLine { add(vendor, color: grey, heading: true) }
             for f in group.findings {
                 add("\(f.label): \(f.title)", bold: true, color: f.source == .vendorAdvisory ? grey : color(f.severity), before: 5, after: 2, indent: 12, heading: true)
                 for line in SecurityReport.details(f) { add(line, indent: 12) }

@@ -2,7 +2,7 @@
 import SwiftUI
 import WidgetSnapshot
 
-/// One finding in a list: what it is and where, one line each. The remediation is on its page.
+/// One finding in a list: what it is, on which device, and its vendor, port and weakness, one line each. The remediation is on its page.
 struct FindingRowView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let finding: SecurityFinding
@@ -15,7 +15,10 @@ struct FindingRowView: View {
             Image(systemName: finding.statusSymbol).foregroundStyle(finding.statusColor).frame(minWidth: 28).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: finding.title).fontWeight(.semibold).foregroundStyle(.primary)
-                if isNew || place != nil { secondLine.foregroundStyle(.secondary) }
+                if isNew || !text.device.isEmpty { deviceLine.foregroundStyle(.secondary) }
+                if !text.vendor.isEmpty || !text.facts.isEmpty {
+                    line(Text(verbatim: text.vendor), text.facts, separator: text.vendor.isEmpty ? "" : " · ").foregroundStyle(.secondary)
+                }
             }
             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -28,44 +31,61 @@ struct FindingRowView: View {
         .padding(.vertical, 4)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(verbatim: [finding.statusLabel, finding.title, isNew ? SecurityListText.new : nil, place].compactMap { $0 }.joined(separator: ", ")))
+        .accessibilityLabel(Text(verbatim: spoken.filter { !$0.isEmpty }.joined(separator: ", ")))
     }
 
-    /// Name and the rest apart, so a long name is cut before the address and the port are.
-    private var secondLine: some View {
-        let parts = (place ?? "").components(separatedBy: " · ")
-        let hasName = group.count <= 1 && showDeviceName && parts.count > 1
-        // With a CWE number the line has no room for the address too; it is on the finding's page.
-        let leavesOutAddress = !weakness.isEmpty && finding.deviceName.contains(" · ")
-        let rest = (hasName ? Array(parts.dropFirst(leavesOutAddress ? 2 : 1)) : parts).joined(separator: " · ")
-        let new = isNew ? Text("New").fontWeight(.medium).foregroundStyle(AppColors.infoText) + Text(verbatim: place == nil ? "" : " · ") : Text(verbatim: "")
-        return Group {
-            if hasName, !dynamicTypeSize.isAccessibilitySize {
-                HStack(spacing: 0) {
-                    new + Text(verbatim: parts[0])
-                    Text(verbatim: " · \(rest)").layoutPriority(1)
-                }
-            } else {
-                new + Text(verbatim: place ?? "")
+    private var spoken: [String] {
+        [finding.statusLabel, finding.title, isNew ? SecurityListText.new : "", text.device, text.vendor, text.facts]
+    }
+
+    private var text: FindingRowText { FindingRowText(finding: finding, group: group, showDeviceName: showDeviceName) }
+
+    private var deviceLine: some View {
+        // Name and address apart, so a long name is cut before the address is.
+        let parts = text.device.components(separatedBy: " · ")
+        let new = isNew ? Text("New").fontWeight(.medium).foregroundStyle(AppColors.infoText) + Text(verbatim: text.device.isEmpty ? "" : " · ") : Text(verbatim: "")
+        return line(new + Text(verbatim: parts.count > 1 ? parts.dropLast().joined(separator: " · ") : text.device), parts.count > 1 ? parts[parts.count - 1] : "")
+    }
+
+    /// Cuts `first` before `rest`; at accessibility sizes both wrap.
+    @ViewBuilder private func line(_ first: Text, _ rest: String, separator: String = " · ") -> some View {
+        if rest.isEmpty {
+            first
+        } else if dynamicTypeSize.isAccessibilitySize {
+            first + Text(verbatim: separator + rest)
+        } else {
+            HStack(spacing: 0) {
+                first
+                Text(verbatim: separator + rest).layoutPriority(1)
             }
         }
     }
 
     private var isNew: Bool { finding.isNew || group.contains(where: \.isNew) }
+}
 
-    /// Only when it is true for every finding the row stands for.
-    private var weakness: [String] {
-        group.allSatisfy { $0.weakness == finding.weakness } ? [finding.weakness?.label].compactMap { $0 } : []
-    }
+/// What the lines under a finding's title say.
+struct FindingRowText: Equatable {
+    /// "nas · 192.168.1.30", or "3 devices" when the row stands for several findings.
+    let device: String
+    /// Every known vendor of the row's devices. Empty where the title or the page already names it.
+    let vendor: String
+    /// "port 80 · CWE-319"
+    let facts: String
 
-    private var place: String? {
-        if group.count > 1 {
-            let ports = Set(group.compactMap(\.port)).sorted().map(String.init)
-            let devices = Set(group.map(\.deviceID)).count
-            return ([devices == 1 ? "1 device" : "\(devices) devices"] + (ports.isEmpty ? [] : ["\(ports.count == 1 ? "port" : "ports") \(ports.joined(separator: ", "))"]) + weakness).joined(separator: " · ")
+    init(finding: SecurityFinding, group: [SecurityFinding] = [], showDeviceName: Bool = true) {
+        let all = group.isEmpty ? [finding] : group
+        let devices = Set(all.map(\.deviceID)).count
+        if all.count > 1 {
+            device = devices == 1 ? "1 device" : "\(devices) devices"
+        } else {
+            device = showDeviceName ? finding.deviceName : ""
         }
-        let parts = [showDeviceName ? finding.deviceName : nil, finding.port.map { "port \($0)" }].compactMap { $0 } + weakness
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        vendor = showDeviceName && finding.source != .vendorAdvisory ? Set(all.compactMap(\.vendor)).sorted().joined(separator: ", ") : ""
+        let ports = Set(all.compactMap(\.port)).sorted().map(String.init)
+        // Only when it is true for every finding the row stands for.
+        let weakness = all.allSatisfy { $0.weakness == finding.weakness } ? finding.weakness?.label : nil
+        facts = [ports.isEmpty ? nil : "\(ports.count == 1 ? "port" : "ports") \(ports.joined(separator: ", "))", weakness].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

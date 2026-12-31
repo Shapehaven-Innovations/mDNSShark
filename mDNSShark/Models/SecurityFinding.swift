@@ -100,6 +100,8 @@ struct SecurityFinding: Identifiable, Equatable {
     var loginMethods: String?
     /// True only when that check got an answer.
     var knowsLoginMethods = false
+    /// The device's manufacturer as the scan knows it, nil when unknown.
+    var vendor: String?
 
     init(
         id: UUID = UUID(),

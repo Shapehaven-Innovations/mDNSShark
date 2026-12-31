@@ -141,7 +141,11 @@ final class SecurityViewModel: ObservableObject {
         if let router = devices.first(where: { $0.isDefaultGateway == true }) { all += wifiFindings(router: router) }
         if let currentOSAdvisory { all.append(currentOSAdvisory.finding) }
         if osAdvisory != currentOSAdvisory { osAdvisory = currentOSAdvisory }
-        for index in all.indices { all[index].acceptedAt = accepted.date(all[index].acceptKey) }
+        let vendors = Dictionary(devices.map { ($0.id, $0.manufacturer) }, uniquingKeysWith: { first, _ in first })
+        for index in all.indices {
+            all[index].acceptedAt = accepted.date(all[index].acceptKey)
+            all[index].vendor = vendors[all[index].deviceID] ?? nil
+        }
         markFirstSeen(&all, devices: devices)
         for index in all.indices where all[index].isSSH {
             guard let outcome = loginMethods[all[index].deviceID] else { continue }
@@ -387,7 +391,7 @@ final class SecurityViewModel: ObservableObject {
                               threatData: threatDataStatus?.summary().text ?? "CISA exploit data: not yet loaded.",
                               vendorCount: threatDataStatus?.vendorCount ?? 0, nvdVendorCount: threatDataStatus?.nvdVendorCount ?? 0,
                               coverage: coverage, vulnerableDevices: vulnerableDeviceCount,
-                              groups: groups.map { SecurityReport.Group(deviceName: $0.deviceName, rawName: $0.findings.first?.rawName, findings: $0.findings) })
+                              groups: groups.map { SecurityReport.Group(deviceName: $0.deviceName, rawName: $0.findings.first?.rawName, vendor: $0.findings.first?.vendor, findings: $0.findings) })
     }
 
     var exportText: String { report.text }
@@ -583,7 +587,7 @@ final class SecurityViewModel: ObservableObject {
 }
 
 extension Array where Element == SecurityFinding {
-    /// Single source of truth for "vulnerable device", shared by the header, Security and Analysis tabs.
+    /// Single source of truth for "vulnerable device", shared by the header and the Security tab.
     /// This device's own iOS warning is not a scanned device, so it does not count.
     var vulnerableDeviceIDs: Set<UUID> {
         Set(filter(\.countsAsWarning).map(\.deviceID))

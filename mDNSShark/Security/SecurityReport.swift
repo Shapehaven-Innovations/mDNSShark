@@ -34,11 +34,15 @@ struct SecurityReport: Equatable {
     struct Group: Equatable {
         let deviceName: String
         let rawName: String?
+        var vendor: String?
         let findings: [SecurityFinding]
 
         /// The network's own name follows a saved one.
         var heading: String { deviceName + (rawName.map { " (network name: \($0))" } ?? "") }
+        var vendorLine: String? { vendor.map(SecurityReport.vendorLine) }
     }
+
+    static func vendorLine(_ vendor: String) -> String { "Vendor: \(vendor)" }
 
     static let title = "mDNSShark Security Report"
     static let closing = [
@@ -105,7 +109,7 @@ struct SecurityReport: Equatable {
         var lines = [Self.title, "Generated: \(Self.date(generatedAt))", threatData, disclaimer, "", "=== SUMMARY ==="]
         lines += summary + ["", "=== FINDINGS ==="]
         for group in groups {
-            lines += ["", "[\(group.heading)]"]
+            lines += ["", "[\(group.heading)]"] + [group.vendorLine].compactMap { $0 }
             for f in group.findings {
                 lines.append("  [\(f.exportLabel)] \(f.title)")
                 lines += Self.details(f).map { "  " + $0 }

@@ -1,17 +1,6 @@
 // mDNSShark/Analysis/AnalysisViewModel.swift
 import Foundation
 
-enum RecommendationAction { case navigateToSecurity, navigateToTopology }
-
-struct SecurityRecommendation: Identifiable {
-    let id = UUID()
-    let severity: Severity
-    let title: String
-    let description: String
-    let actionTitle: String?
-    let action: RecommendationAction?
-}
-
 @MainActor
 final class AnalysisViewModel: ObservableObject {
     @Published var inboundBytes: Int64 = 0
@@ -21,7 +10,6 @@ final class AnalysisViewModel: ObservableObject {
     @Published var ownScanPackets: Int = 0
     @Published var decryptedRequests: Int = 0
     @Published var protocolDistribution: [String: Double] = [:]
-    @Published var recommendations: [SecurityRecommendation] = []
 
     init() {}
 
@@ -56,36 +44,5 @@ final class AnalysisViewModel: ObservableObject {
         outboundBytes += outbound
         let total = Double(totalPackets - ownScanPackets)
         protocolDistribution = total > 0 ? protocolCounts.mapValues { Double($0) / total * 100.0 } : [:]
-    }
-
-    func update(findings: [SecurityFinding]) {
-        var recs: [SecurityRecommendation] = []
-        // Distinct devices, vendor advisories excluded.
-        let critCount = Set(findings.filter { $0.severity == .critical && $0.countsAsWarning }.map(\.deviceID)).count
-        if critCount > 0 {
-            recs.append(SecurityRecommendation(
-                severity: .critical,
-                title: "\(Severity.critical.label) Findings on \(critCount) \(critCount == 1 ? "Device" : "Devices")",
-                description: "\(critCount) \(critCount == 1 ? "device has" : "devices have") an exposed cleartext-login service (Telnet or FTP) that needs attention.",
-                actionTitle: "View Findings", action: .navigateToSecurity
-            ))
-        }
-        // Same rule as the "Devices with warnings" count in Security.
-        let vulnerableCount = findings.vulnerableDeviceIDs.count
-        if vulnerableCount > 0 {
-            recs.append(SecurityRecommendation(
-                severity: .warning,
-                title: "Network Segmentation",
-                description: "Consider segmenting your network to isolate \(vulnerableCount) \(vulnerableCount == 1 ? "device" : "devices") with warnings.",
-                actionTitle: nil, action: nil
-            ))
-        }
-        recs.append(SecurityRecommendation(
-            severity: .informational,
-            title: "Network Visualization",
-            description: "Use the Topology view to understand device relationships and identify security risks.",
-            actionTitle: "View Topology", action: .navigateToTopology
-        ))
-        recommendations = recs
     }
 }
