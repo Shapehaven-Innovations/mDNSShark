@@ -82,7 +82,9 @@ final class SecurityViewModel: ObservableObject {
         8443: (.informational,"HTTPS Alternate Port",      "HTTPS service on port 8443.",                                                                 "Confirm this is an intended service.")
     ]
 
-    static let httpAdminTitle = "Admin Page over HTTP"
+    static let httpLoginTitle = "Cleartext HTTP Login"
+    /// The title's earlier wording, still used in the stored key so what the user accepted stays accepted.
+    private static let httpLoginKeyTitle = "Admin Page over HTTP"
     /// Shares its stored key with the admin interface, so a changed page does not undo an acceptance.
     static let httpsServiceTitle = "HTTPS Service"
     static let legacySSHTitle = "Legacy SSH Algorithms"
@@ -410,6 +412,7 @@ final class SecurityViewModel: ObservableObject {
         return [SecurityFinding(deviceID: device.id, deviceName: Self.findingName(device), deviceIcon: device.shownIcon, rawName: Self.rawName(device),
                                 severity: .warning, title: title, description: description,
                                 recommendation: "Turn on WPA3 or WPA2 in the router's Wi-Fi settings. On a network that is not yours, use HTTPS or a VPN.", source: .wifi,
+                                weakness: wifi.security == .wep ? .brokenCryptography : nil,
                                 acceptKey: device.saved.map { AcceptedFindings.key(record: $0.recordID, port: 0, title: title) })]
     }
 
@@ -450,7 +453,7 @@ final class SecurityViewModel: ObservableObject {
             let isLogin = fact(DeviceFact.loginPage) != nil
             if [80, 8080].contains(port), isLogin {
                 sev = .warning
-                title = Self.httpAdminTitle
+                title = Self.httpLoginTitle
                 rule = "An admin or login page answers on port \(port) without encryption. Whoever can capture this traffic can read a password sent to it."
                 ruleRec = "Open the page over HTTPS if the device offers it. Turn on its HTTPS redirect."
             } else if port == 443, !isLogin {
@@ -460,23 +463,26 @@ final class SecurityViewModel: ObservableObject {
             }
             // A web port that only answers with a redirect to https:// keeps its title (so the finding keeps its identity) but is described as that.
             var desc = rule, rec = ruleRec
+            var weakness: Weakness? = [21, 23].contains(port) || title == Self.httpLoginTitle ? .cleartext : nil
             if [80, 8080].contains(port), let location = device.httpRedirectByPort[port], location.lowercased().hasPrefix("https://") {
                 desc = "Port \(port) answers with a redirect to \(location). Only the first request travels unencrypted."
                 rec = "Confirm the HTTPS interface uses a strong password."
+                weakness = nil
             }
-            func finding(_ severity: Severity, _ title: String, _ description: String, _ recommendation: String) -> SecurityFinding {
-                SecurityFinding(
+            func finding(_ severity: Severity, _ title: String, _ description: String, _ recommendation: String, _ weakness: Weakness?) -> SecurityFinding {
+                let keyTitle = [Self.httpsServiceTitle: base.1, Self.httpLoginTitle: Self.httpLoginKeyTitle][title] ?? title
+                return SecurityFinding(
                     deviceID: device.id, deviceName: name, deviceIcon: icon, rawName: rawName,
                     severity: severity, title: title, description: description,
-                    recommendation: recommendation, source: .portRule, port: port,
-                    acceptKey: device.saved.map { AcceptedFindings.key(record: $0.recordID, port: port, title: title == Self.httpsServiceTitle ? base.1 : title) }
+                    recommendation: recommendation, source: .portRule, port: port, weakness: weakness,
+                    acceptKey: device.saved.map { AcceptedFindings.key(record: $0.recordID, port: port, title: keyTitle) }
                 )
             }
-            var found = [finding(sev, title, desc, rec)]
+            var found = [finding(sev, title, desc, rec, weakness)]
             if port == 22, let legacy = fact(DeviceFact.legacySSH) {
                 found.append(finding(.informational, Self.legacySSHTitle,
                                      "This SSH server still offers algorithms that are weak by current standards: \(legacy). A current client picks a stronger one when both sides have it.",
-                                     "Update the firmware. Remove these algorithms in the SSH server settings if they can be changed."))
+                                     "Update the firmware. Remove these algorithms in the SSH server settings if they can be changed.", .brokenCryptography))
             }
             return found
         }

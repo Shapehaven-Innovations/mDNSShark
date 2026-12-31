@@ -45,7 +45,7 @@ struct SecurityViewModelTests {
         vm.wifi = WiFiNetwork(ssid: "Example", security: security)
         let weak = security == .open || security == .wep
         #expect(vm.warningFindings.map(\.deviceID) == (weak ? [router.id] : []))
-        #expect(vm.warningFindings.allSatisfy { $0.source == .wifi && $0.description.contains("Example") })
+        #expect(vm.warningFindings.allSatisfy { $0.source == .wifi && $0.description.contains("Example") && $0.weakness == (security == .wep ? .brokenCryptography : nil) })
         vm.wifi = nil
         #expect(vm.warningFindings.isEmpty)
     }
@@ -228,7 +228,7 @@ struct SecurityViewModelTests {
             vm.assess(devices: [device])
             return vm.findings.filter { $0.source == .portRule }.map { "\($0.severity.label) \($0.title)" }
         }
-        #expect(titles(80, login: true) == ["Warning Admin Page over HTTP"] && titles(8080, login: true) == ["Warning Admin Page over HTTP"])
+        #expect(titles(80, login: true) == ["Warning Cleartext HTTP Login"] && titles(8080, login: true) == ["Warning Cleartext HTTP Login"])
         #expect(titles(80, login: false).first?.hasSuffix("HTTP Service") == true && vm.vulnerableFindings.isEmpty)
         #expect(titles(443, login: true).first?.hasSuffix("HTTPS Admin Interface") == true)
         #expect(titles(443, login: false).first?.hasSuffix("HTTPS Service") == true)
@@ -241,6 +241,28 @@ struct SecurityViewModelTests {
         vm.assess(devices: [both])
         #expect(vm.vulnerableFindings.compactMap(\.port).sorted() == [80, 8080], "one per port")
         #expect(key != nil && vm.findings.first { $0.port == 443 }?.acceptKey == key)
+    }
+
+    @Test("a CWE number is given only where the weakness was seen, and an accepted login page stays accepted under its new name")
+    func weaknesses() {
+        let vm = makeViewModel()
+        var device = DiscoveredDevice(hostname: "router", ipAddress: "192.168.1.1", openPorts: [21, 22, 23, 80, 445])
+        let record = LANRecord(firstSeen: Date(), lastSeen: Date())
+        device.saved = LANSaved(record: record)
+        func weakness(_ title: String) -> Weakness? { vm.findings.first { $0.title == title }?.weakness }
+        vm.assess(devices: [device])
+        #expect(vm.findings.filter { $0.weakness != nil }.map(\.title).sorted() == ["FTP Exposed", "Telnet Exposed"])
+
+        device.facts = [DeviceFact(label: DeviceFact.loginPage, value: "Password field", source: .portBanner, port: 80),
+                        DeviceFact(label: DeviceFact.legacySSH, value: "ssh-rsa", source: .portBanner, port: 22)].compactMap { $0 }
+        vm.assess(devices: [device])
+        #expect(weakness("Cleartext HTTP Login") == .cleartext && weakness("Legacy SSH Algorithms") == .brokenCryptography && weakness("SSH Exposed") == nil)
+        #expect(vm.findings.first { $0.port == 80 }?.acceptKey == AcceptedFindings.key(record: record.id, port: 80, title: "Admin Page over HTTP"))
+        #expect(vm.exportText.contains("Weakness: CWE-319 Cleartext Transmission of Sensitive Information - https://cwe.mitre.org/data/definitions/319.html"))
+
+        device.httpRedirectByPort = [80: "https://192.168.1.1/"]
+        vm.assess(devices: [device])
+        #expect(vm.findings.contains { $0.port == 80 } && weakness("Cleartext HTTP Login") == nil, "a redirect sends no password in cleartext")
     }
 
     @Test("legacy SSH algorithms are their own informational finding and name what was offered")

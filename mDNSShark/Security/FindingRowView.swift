@@ -51,13 +51,18 @@ struct FindingRowView: View {
 
     private var isNew: Bool { finding.isNew || group.contains(where: \.isNew) }
 
+    /// Only when it is true for every finding the row stands for.
+    private var weakness: [String] {
+        group.allSatisfy { $0.weakness == finding.weakness } ? [finding.weakness?.label].compactMap { $0 } : []
+    }
+
     private var place: String? {
         if group.count > 1 {
             let ports = Set(group.compactMap(\.port)).sorted().map(String.init)
             let devices = Set(group.map(\.deviceID)).count
-            return ([devices == 1 ? "1 device" : "\(devices) devices"] + (ports.isEmpty ? [] : ["\(ports.count == 1 ? "port" : "ports") \(ports.joined(separator: ", "))"])).joined(separator: " · ")
+            return ([devices == 1 ? "1 device" : "\(devices) devices"] + (ports.isEmpty ? [] : ["\(ports.count == 1 ? "port" : "ports") \(ports.joined(separator: ", "))"]) + weakness).joined(separator: " · ")
         }
-        let parts = [showDeviceName ? finding.deviceName : nil, finding.port.map { "port \($0)" }].compactMap { $0 }
+        let parts = [showDeviceName ? finding.deviceName : nil, finding.port.map { "port \($0)" }].compactMap { $0 } + weakness
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }

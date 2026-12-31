@@ -36,6 +36,20 @@ enum FindingSource: String, Codable {
     }
 }
 
+/// The kind of weakness a finding shows, by its CWE number. An open port alone has none.
+enum Weakness: Int, Equatable {
+    case cleartext = 319, brokenCryptography = 327
+
+    var label: String { "CWE-\(rawValue)" }
+    var name: String {
+        switch self {
+        case .cleartext:          return "Cleartext Transmission of Sensitive Information"
+        case .brokenCryptography: return "Use of a Broken or Risky Cryptographic Algorithm"
+        }
+    }
+    var url: URL? { URL(string: "https://cwe.mitre.org/data/definitions/\(rawValue).html") }
+}
+
 /// One CVE inside a `CVETier` - enough to show a title and link out to its
 /// NVD detail page without a second lookup.
 struct CVETierEntry: Identifiable, Equatable {
@@ -73,6 +87,7 @@ struct SecurityFinding: Identifiable, Equatable {
     let cveTiers: [CVETier]
     /// The open port the finding is about.
     let port: Int?
+    let weakness: Weakness?
     /// What an acceptance is stored under; nil for a finding that cannot be accepted.
     let acceptKey: String?
     /// When the user accepted it, nil while it counts as critical or a warning.
@@ -101,6 +116,7 @@ struct SecurityFinding: Identifiable, Equatable {
         referenceURL: URL? = nil,
         cveTiers: [CVETier] = [],
         port: Int? = nil,
+        weakness: Weakness? = nil,
         acceptKey: String? = nil,
         acceptedAt: Date? = nil
     ) {
@@ -118,6 +134,7 @@ struct SecurityFinding: Identifiable, Equatable {
         self.referenceURL = referenceURL
         self.cveTiers = cveTiers
         self.port = port
+        self.weakness = weakness
         self.acceptKey = acceptKey
         self.acceptedAt = acceptedAt
     }
