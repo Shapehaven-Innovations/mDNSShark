@@ -67,7 +67,7 @@ struct SettingsView: View {
                     captureRoutingSection
                     lanDevicesSection
                     aboutSection
-                    accountSection
+                    purchasesSection
                 }
                 .task {
                     guard let row = coordinator.navigation.settingsRow else { return }
@@ -351,8 +351,8 @@ struct SettingsView: View {
         }
     }
 
-    /// The only place for the legal links; the paywalls keep just their own Restore.
-    private var accountSection: some View {
+    /// The only place in the app for Restore and the legal links.
+    private var purchasesSection: some View {
         BoxSection {
             Button {
                 isRestoring = true
@@ -372,6 +372,8 @@ struct SettingsView: View {
             .disabled(isRestoring)
             Link(destination: Self.termsURL) { Text("Terms of Use").foregroundStyle(Color.primary) }
             Link(destination: Self.privacyURL) { Text("Privacy Policy").foregroundStyle(Color.primary) }
+        } header: {
+            Text("Purchases")
         } footer: {
             Text("Restore re-checks your Apple Account for \(PlanName.toolkit) and \(PlanName.pro).")
         }
