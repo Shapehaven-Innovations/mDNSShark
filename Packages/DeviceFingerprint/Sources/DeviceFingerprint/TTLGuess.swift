@@ -1,14 +1,8 @@
-/// Coarse OS-family guess from a received IP packet's TTL, based on common
-/// OS default initial TTLs (64 Linux/macOS/iOS/most embedded & IoT, 128
-/// Windows, 255 some Cisco/Solaris gear) minus however many hops the packet
-/// crossed. This is the WEAKEST signal in the pipeline: Linux, macOS, iOS,
-/// UniFi firmware, and most IoT devices are indistinguishable by TTL alone.
-/// Never let this override a real answer; see DeviceEnrichment.merge.
+/// Coarse system family from a received packet's TTL, the weakest signal in the pipeline, so it never overrides a real answer.
+/// Only a start value of 64 gives one: small devices also start at 128 and 255, so those say nothing about the system.
 public func guessOSFamily(ttl: UInt8) -> String? {
     switch ttl {
     case 50...64: return "Linux/Unix-like (likely)"
-    case 100...128: return "Windows (likely)"
-    case 240...255: return "Cisco/Solaris (likely)"
     default: return nil
     }
 }

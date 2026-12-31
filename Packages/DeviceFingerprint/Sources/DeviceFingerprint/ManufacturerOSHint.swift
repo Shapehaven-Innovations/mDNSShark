@@ -24,9 +24,6 @@ public func inferredOSFamily(forManufacturer manufacturer: String) -> String? {
     if lower.contains("mikrotik") || lower.contains("routerboard") {
         return "RouterOS (MikroTik, Linux-based, likely)"
     }
-    if lower.contains("espressif") {
-        return "ESP-IDF (Espressif, FreeRTOS-based, likely)"
-    }
     // Full "lg electronics" match, since a bare "lg" substring hits unrelated vendor names.
     if lower.contains("lg electronics") {
         return "webOS (LG, Linux-based, likely)"
