@@ -113,9 +113,9 @@ final class HTTPBannerParserTests: XCTestCase {
 
     func test_pageParts() {
         XCTAssertTrue(page("<h1>Model <b>X200</b></h1>").contains("Heading: Model X200"))
-        XCTAssertEqual(page("<p>Port <b>4</b> down</p><script>var fw='2.1'</script>"), ["Page text: Port 4 down", "Script: var fw='2.1'"])
+        XCTAssertEqual(page("<p>Port <b>4</b> down</p><script>var fw='2.1'</script><style>.fw { color: red }</style>"), ["Page text: Port 4 down", "Script: var fw='2.1'", "Style: .fw { color: red }"])
         XCTAssertEqual(page("<title>T</title><meta content='Acme 3' name=generator><meta property=og:site content=\"a>b\"><style>p{}</style><!-- build 7 --><SCRIPT SRC=/a.js></SCRIPT><link href='/b.css'><img src=c.png>"),
-                       ["Generator: Acme 3", "Meta og:site: a>b", "Path: /a.js", "Path: /b.css", "Path: c.png", "Comment: build 7"])
+                       ["Generator: Acme 3", "Meta og:site: a>b", "Style: p{}", "Path: /a.js", "Path: /b.css", "Path: c.png", "Comment: build 7"])
         XCTAssertEqual(parse("Content-Type: text/html", "<meta name=generator content=Acme>")?.generator, "Acme")
         XCTAssertEqual(page("one<br>two<td>three"), ["Page text: one two three"])
     }
@@ -162,5 +162,16 @@ final class HTTPBannerParserTests: XCTestCase {
     func test_differentHeadersMakeDifferentReplies() {
         XCTAssertNotEqual(parse("A: 1"), parse("A: 2"))
         XCTAssertEqual(parse("A: 1"), parse("A: 1"))
+    }
+
+    func test_theStatusKeepsItsReason() {
+        func status(_ line: String) -> String? { HTTPBannerParser.parse(Data((line + "\r\nServer: a\r\n\r\n").utf8))?.facts(port: 80).first { $0.appLabel == "Status" }?.value }
+        XCTAssertEqual(status("HTTP/1.1 401 Unauthorized"), "401 Unauthorized")
+        XCTAssertEqual(status("HTTP/1.1 500 Acme NVR v2  busy"), "500 Acme NVR v2  busy")
+        XCTAssertEqual(status("HTTP/1.1 200"), "200")
+        // A code no standard knows is shown and never read as a login or a redirect.
+        XCTAssertEqual(status("HTTP/1.1 999 Odd"), "999 Odd")
+        XCTAssertNil(HTTPBannerParser.parse(Data("HTTP/1.1 999 Odd\r\n\r\n".utf8))?.statusCode)
+        XCTAssertNil(status("hello"))
     }
 }

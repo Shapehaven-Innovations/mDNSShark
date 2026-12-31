@@ -644,7 +644,7 @@ struct DeviceHostMergeTests {
 
     @Test("the redirect of a web port is read from the status line and Location header, and only for redirect statuses")
     func redirectLocationParsing() {
-        func answer(_ text: String) -> String? { HTTPBannerParser.redirectLocation(Data(text.utf8)) }
+        func answer(_ text: String) -> String? { HTTPBannerParser.parse(Data(text.utf8))?.redirectLocation }
         #expect(answer("HTTP/1.1 301 Moved Permanently\r\nLocation: https://10.10.30.1/\r\nServer: x\r\n\r\n") == "https://10.10.30.1/")
         #expect(answer("HTTP/1.0 302 Found\nlocation: http://10.10.30.1:8080/\n\n") == "http://10.10.30.1:8080/")
         #expect(answer("HTTP/1.1 200 OK\r\nLocation: https://10.10.30.1/\r\n\r\n") == nil)

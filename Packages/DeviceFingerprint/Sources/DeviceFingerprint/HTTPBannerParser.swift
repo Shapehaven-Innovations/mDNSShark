@@ -6,6 +6,8 @@ public struct HTTPBannerInfo: Equatable {
     public let authRealm: String?
     /// The numeric status of the response's first line ("HTTP/1.1 301 ..." gives 301), nil when there is no status line.
     public let statusCode: Int?
+    /// The code and the words after it as received, "401 Unauthorized". Also set when the code is none a standard knows.
+    public var statusText: String?
     /// The `Location:` header value exactly as received.
     public let location: String?
     /// True when the part of the page that was read has a password input.
@@ -20,10 +22,13 @@ public struct HTTPBannerInfo: Equatable {
     public var page: [(label: String, value: String)] = []
 
     public static func == (a: Self, b: Self) -> Bool {
-        a.server == b.server && a.title == b.title && a.authRealm == b.authRealm && a.statusCode == b.statusCode && a.location == b.location
+        a.server == b.server && a.title == b.title && a.authRealm == b.authRealm && a.statusCode == b.statusCode && a.statusText == b.statusText && a.location == b.location
             && a.hasPasswordField == b.hasPasswordField && a.realms == b.realms && a.cookieNames == b.cookieNames && a.generator == b.generator
             && a.headers.elementsEqual(b.headers, by: ==) && a.page.elementsEqual(b.page, by: ==)
     }
+
+    /// The `Location` of a 301, 302, 303, 307 or 308 answer, nil for any other.
+    public var redirectLocation: String? { statusCode.map([301, 302, 303, 307, 308].contains) == true ? location : nil }
 
     /// What marks the answer as a login or admin page, nil when nothing does. An error page or a redirect is never one.
     public var loginSign: String? {
@@ -70,6 +75,7 @@ public enum HTTPBannerParser {
         var info = HTTPBannerInfo(server: head.first("server"), title: extractTitle(body), authRealm: head.realms.first,
                                   statusCode: head.statusCode, location: head.first("location"),
                                   hasPasswordField: body.range(of: "type\\s*=\\s*[\"']?password", options: [.regularExpression, .caseInsensitive]) != nil)
+        info.statusText = head.statusText
         info.headers = head.lines
         info.realms = head.realms
         for name in head.all("set-cookie").compactMap(cookieName) where !info.cookieNames.contains(name) { info.cookieNames.append(name) }
@@ -77,7 +83,8 @@ public enum HTTPBannerParser {
             let page = HTMLPage(body)
             info.generator = page.generator
             info.page = (page.generator.map { [("Generator", $0)] } ?? []) + page.headings.map { ("Heading", $0) } + page.metas.map { (metaPrefix + $0.name, $0.value) }
-                + (page.text.isEmpty ? [] : [("Page text", page.text)]) + page.scripts.map { ("Script", $0) } + page.paths.map { ("Path", $0) } + page.comments.map { ("Comment", $0) }
+                + (page.text.isEmpty ? [] : [("Page text", page.text)]) + page.scripts.map { ("Script", $0) } + page.styles.map { ("Style", $0) }
+                + page.paths.map { ("Path", $0) } + page.comments.map { ("Comment", $0) }
         } else if !bytes.isEmpty {
             info.page = [("Body", String(data: bytes, encoding: .utf8) ?? trimmedUTF8(bytes) ?? hex(bytes))]
         }
@@ -110,12 +117,14 @@ public enum HTTPBannerParser {
 
     /// The status line and headers of a reply.
     struct Head {
-        var statusCode: Int?
+        let statusCode: Int?
+        let statusText: String?
         private(set) var lines: [(name: String, value: String)] = []
 
         init(_ data: Data) {
             let block = HTTPBannerParser.text(data)
-            statusCode = HTTPBannerParser.statusCode(ofHeaderBlock: block)
+            statusText = HTTPBannerParser.statusText(ofHeaderBlock: block)
+            statusCode = statusText?.split(separator: " ").first.flatMap { Int($0) }.flatMap { (100...599).contains($0) ? $0 : nil }
             for (index, raw) in block.split(whereSeparator: { $0 == "\r\n" || $0 == "\n" }).enumerated() {
                 let line = raw.trimmingCharacters(in: .whitespaces)
                 guard !line.isEmpty, !(index == 0 && line.uppercased().hasPrefix("HTTP/")) else { continue }
@@ -139,18 +148,11 @@ public enum HTTPBannerParser {
         var isHTML: Bool { first("content-type")?.lowercased().contains("html") == true }
     }
 
-    /// The status code from a leading "HTTP/x.y NNN ..." line, nil for anything else.
-    private static func statusCode(ofHeaderBlock block: String) -> Int? {
-        guard let firstLine = block.split(whereSeparator: { $0 == "\r\n" || $0 == "\n" }).first else { return nil }
-        let parts = firstLine.split(separator: " ", omittingEmptySubsequences: true)
-        guard parts.count >= 2, parts[0].uppercased().hasPrefix("HTTP/"), let code = Int(parts[1]), (100...599).contains(code) else { return nil }
-        return code
-    }
-
-    /// The `Location` of a 301, 302, 303, 307 or 308 response, nil for any other answer.
-    public static func redirectLocation(_ response: Data) -> String? {
-        guard let info = parse(response), let code = info.statusCode, [301, 302, 303, 307, 308].contains(code) else { return nil }
-        return info.location
+    /// What follows the version in a leading "HTTP/x.y NNN ..." line, nil for anything else.
+    private static func statusText(ofHeaderBlock block: String) -> String? {
+        guard let line = block.split(whereSeparator: { $0 == "\r\n" || $0 == "\n" }).first?.trimmingCharacters(in: .whitespaces), line.uppercased().hasPrefix("HTTP/"),
+              let space = line.firstIndex(of: " ") else { return nil }
+        return line[space...].trimmingCharacters(in: .whitespaces)
     }
 
     /// Every `realm="..."` or `realm=...` in a login header, which can offer several schemes.
@@ -199,7 +201,7 @@ extension HTTPBannerInfo {
         func fact(_ label: String, _ value: String?, _ part: DeviceFact.Part = .other, isDeviceLabel: Bool = false) -> DeviceFact? {
             DeviceFact(label: label, value: value, source: .portBanner, port: port, part: part, isDeviceLabel: isDeviceLabel)
         }
-        var facts = [fact("Status", statusCode.map(String.init)), fact("Server", server), fact("Title", title), fact("Realm", authRealm), fact(DeviceFact.loginPage, loginSign)]
+        var facts = [fact("Status", statusText ?? statusCode.map(String.init)), fact("Server", server), fact("Title", title), fact("Realm", authRealm), fact(DeviceFact.loginPage, loginSign)]
         var showsServer = false
         for (name, value) in headers {
             // The first one is the "Server" row above.

@@ -335,6 +335,10 @@ final class DeviceEnrichmentCoordinator {
                 fact("Status", rtsp.statusLine)
                 fact("Server", rtsp.server)
                 fact("Methods", rtsp.publicMethods)
+                for header in rtsp.otherHeaders {
+                    facts.append(DeviceFact(label: header.name, value: header.value.isEmpty ? "(empty)" : header.value, source: .portBanner, port: p.port, part: .header, isDeviceLabel: true))
+                }
+                facts.append(DeviceFact(label: "Body", value: rtsp.body, source: .portBanner, port: p.port, part: .page))
                 for (index, auth) in rtsp.wwwAuthenticate.enumerated() { fact(index == 0 ? "Auth" : "Auth \(index + 1)", auth) }
             } else {
                 fact("Banner", p.rawBanner)

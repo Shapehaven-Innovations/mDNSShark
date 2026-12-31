@@ -236,9 +236,44 @@ struct PortScannerCameraTests {
         let port = try #require(await listener.start())
         defer { listener.stop() }
         let found = await scan(PortScanner(tlsPorts: [port]), [port])
-        print("TLS error:", found.first?.tlsError ?? "none")
         #expect(found.first?.port == port && found.first?.tlsError != nil)
         #expect(await DeviceEnrichmentCoordinator.facts(ports: found).facts.map(\.label) == ["TLS error"])
+    }
+
+    @Test("a TLS port that accepts the connection and stays silent is open, with the time TCP took")
+    func silentTLSPortIsOpen() async throws {
+        let listener = try #require(LoopbackListener())
+        let port = try #require(await listener.start())
+        defer { listener.stop() }
+        let closed = try #require(LoopbackListener())
+        let closedPort = try #require(await closed.start())
+        closed.stop()
+        try await Task.sleep(for: .milliseconds(200))
+        let result = await withCheckedContinuation { c in
+            PortScanner(tlsPorts: [port, closedPort]).scan(ip: "127.0.0.1", ports: [port, closedPort], timeout: 1.5) { c.resume(returning: $0) }
+        }
+        #expect(result.open.map(\.port) == [port] && result.open.first?.tlsError == "No answer")
+        #expect(result.states.refused == [closedPort] && result.states.timedOut.isEmpty)
+        let time = try #require(result.states.replyTimes[port])
+        #expect(time < 1)
+    }
+
+    @Test("an RTSP reply in pieces is read to the end of its headers and body, and one that stops says so")
+    func wholeRTSPReply() async throws {
+        let start = "RTSP/1.0 200 OK\r\nCSeq: 1\r\nServer: Acme\r\n"
+        let whole = try #require(LoopbackListener(reply: Data(start.utf8), later: Data("X-Model: AC-1\r\nContent-Length: 5\r\n\r\nhello".utf8)))
+        let port = try #require(await whole.start())
+        defer { whole.stop() }
+        let found = await scan(PortScanner(rtspPort: port), [port], timeout: 4)
+        #expect(found.first?.rtsp?.body == "hello" && found.first?.incomplete == nil)
+        let facts = await DeviceEnrichmentCoordinator.facts(ports: found).facts
+        #expect(facts.map { "\($0.label): \($0.value)" } == ["Status: RTSP/1.0 200 OK", "Server: Acme", "CSeq: 1", "X-Model: AC-1", "Content-Length: 5", "Body: hello"])
+        #expect(facts.map(\.isMain) == [true, true, false, false, false, false])
+        let stalled = try #require(LoopbackListener(reply: Data(start.utf8)))
+        let stalledPort = try #require(await stalled.start())
+        defer { stalled.stop() }
+        let part = await scan(PortScanner(rtspPort: stalledPort), [stalledPort])
+        #expect(part.first?.rtsp?.server == "Acme" && part.first?.incomplete == "Ended at the timeout")
     }
 
     @Test("a failed port names its reason")
@@ -272,7 +307,7 @@ struct PortScannerCameraTests {
         let silentPort = try #require(await silent.start())
         defer { silent.stop() }
         let partial = await scan(PortScanner(sshPort: silentPort), [silentPort])
-        #expect(partial.first?.rawBanner == "SSH-2.0-dropbear" && partial.first?.ssh == nil)
+        #expect(partial.first?.rawBanner == "SSH-2.0-dropbear" && partial.first?.ssh == nil && partial.first?.incomplete == "Ended at the timeout")
     }
 
     @Test("binary data after a greeting line leaves the line")

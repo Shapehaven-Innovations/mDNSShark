@@ -7,6 +7,7 @@ struct HTMLPage {
     private(set) var metas: [(name: String, value: String)] = []
     private(set) var text = ""
     private(set) var scripts: [String] = []
+    private(set) var styles: [String] = []
     private(set) var paths: [String] = []
     private(set) var comments: [String] = []
 
@@ -54,6 +55,7 @@ struct HTMLPage {
             if ["script", "style", "title"].contains(tag.name) {
                 let close = Self.find("</" + tag.name, in: bytes, from: at) ?? bytes.count
                 if tag.name == "script" { Self.add(string(at..<close), to: &scripts) }
+                if tag.name == "style" { Self.add(string(at..<close), to: &styles) }
                 at = close
             }
         }

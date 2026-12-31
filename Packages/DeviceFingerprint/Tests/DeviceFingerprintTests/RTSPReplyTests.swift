@@ -98,4 +98,15 @@ final class RTSPReplyTests: XCTestCase {
         XCTAssertTrue(CameraHint.rowLooksLikeCamera(manufacturer: "Dahua Technology", serviceType: "_http._tcp", serviceName: "x", txtRecords: nil))
         XCTAssertFalse(CameraHint.rowLooksLikeCamera(manufacturer: "Apple, Inc.", serviceType: "_airplay._tcp", serviceName: "TV", txtRecords: [:]))
     }
+
+    func test_everyOtherHeaderAndTheBodyAreKept() throws {
+        let raw = "RTSP/1.0 200 OK\r\nCSeq: 1\r\nServer: a\r\nServer: b\r\nX-Model: AC-1\r\n more\r\nodd line\r\nX-Empty:\r\nContent-Length: 5\r\n\r\nhello"
+        let reply = try XCTUnwrap(RTSPReply.parse(Data(raw.utf8)))
+        XCTAssertEqual(reply.server, "a")
+        XCTAssertEqual(reply.otherHeaders.map { "\($0.name): \($0.value)" }, ["CSeq: 1", "Server: b", "X-Model: AC-1 more", "Header line: odd line", "X-Empty: ", "Content-Length: 5"])
+        XCTAssertEqual(reply.body, "hello")
+        let bare = try XCTUnwrap(RTSPReply.parse("RTSP/1.0 200 OK\r\n\r\n"))
+        XCTAssertTrue(bare.otherHeaders.isEmpty && bare.body == nil)
+        XCTAssertEqual(RTSPReply.parse(Data("RTSP/1.0 200 OK\r\n\r\n".utf8) + Data([0xFF, 0x00]))?.body, "ff 00")
+    }
 }

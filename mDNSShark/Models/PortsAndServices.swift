@@ -15,7 +15,7 @@ struct PortsAndServices: Equatable {
         var isRefused = false
         /// "No answer" or why it failed, for an advertised port that did not open.
         var failure: String?
-        /// What an open port adds to its state: "3 ms" or "TLS failed".
+        /// What an open port adds to its state: "3 ms" or "3 ms, TLS failed".
         var detail: String?
 
         var id: String { portText ?? serviceTypes.joined(separator: ",") }
@@ -66,10 +66,15 @@ struct PortsAndServices: Equatable {
             }
         }
         let states = device.portStates
-        let failedTLS = Set(device.facts.filter { $0.appLabel == DeviceFact.tlsError }.compactMap(\.port))
+        func tlsText(_ port: Int) -> String? {
+            device.facts.first { $0.appLabel == DeviceFact.tlsError && $0.port == port }.map { $0.value == PortScanner.silentTLS ? "TLS: no answer" : "TLS failed" }
+        }
         for (key, row) in ported where row.transport == "tcp" {
             guard let port = row.port else { continue }
-            if row.isOpen { ported[key]?.detail = failedTLS.contains(port) ? "TLS failed" : states.replyTimes[port].map(DiscoveredDevice.timeText) }
+            if row.isOpen {
+                let parts = [states.replyTimes[port].map(DiscoveredDevice.timeText), tlsText(port)].compactMap { $0 }
+                ported[key]?.detail = parts.isEmpty ? nil : parts.joined(separator: ", ")
+            }
             if states.refused.contains(port) { ported[key]?.isRefused = true }
             ported[key]?.failure = states.failed[port] ?? (states.timedOut.contains(port) ? "No answer" : nil)
         }

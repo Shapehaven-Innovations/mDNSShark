@@ -65,4 +65,58 @@ struct HTTPReplyReaderTests {
         #expect(needs([head("Transfer-Encoding: chunked") + "zz\r\na"]) == [.moreOrQuiet])
         #expect(needs([head("Content-Length: \(Int.max)") + "a"]) == [.more])
     }
+
+    /// What reading `reply` in pieces of `size` bytes gives: the need after the last byte, the text for a timeout there, and the bytes looked at.
+    private func read(_ reply: Data, by size: Int) -> (need: HTTPReplyReader.Need, incomplete: String?, expected: Int?, data: Data, examined: Int) {
+        var reader = HTTPReplyReader(), need = HTTPReplyReader.Need.more, at = 0
+        while at < reply.count, need != .done {
+            need = reader.add(reply[at..<min(at + size, reply.count)], isComplete: false)
+            at += size
+        }
+        if need != .done { reader.stop(.timedOut) }
+        return (need, reader.incomplete, reader.expectedBytes, reader.data, reader.examinedBytes)
+    }
+
+    @Test func everyByteIsLookedAtOnce() {
+        let page = String(repeating: "<p>a</p>", count: 7_000)
+        let chunks = String(repeating: "10\r\n0123456789abcdef\r\n", count: 2_500)
+        let replies = [head("Content-Type: text/html") + page, head("Content-Type: text/html", "Transfer-Encoding: chunked") + chunks,
+                       "HTTP/1.1 200 OK\r\n" + String(repeating: "X-A: b\r\n", count: 7_000), "HTTP/1.1 200 OK\r\nX-A: " + String(repeating: "\r", count: 60_000),
+                       head("Content-Type: text/html", "Transfer-Encoding: chunked") + "10\r\n0123456789abcdef\r\nzz\r\n" + page]
+        for reply in replies.map({ Data($0.utf8) }) {
+            #expect(read(reply, by: 16).examined <= 3 * reply.count)
+            #expect(read(reply, by: 1).examined <= 3 * reply.count)
+        }
+    }
+
+    @Test func theSizeOfThePiecesChangesNothing() {
+        let html = head("Content-Type: text/html"), chunked = head("Content-Type: text/html", "Transfer-Encoding: chunked")
+        let replies = [
+            html + "<html><TITLE>Acme</Title>", html + "<p>no marker", html + "<bod", html + "<html><BODY class=a>", head("Content-Type: text/html", "Content-Length: 40") + "<title>Acme</title>",
+            chunked + "13\r\n<title>Acme</title>\r\n0\r\n\r\n", chunked + "13;x=y\n<title>Acme</title>\n0\nX-Sum: 1\n\n", chunked + "13\r\n<title>Ac", chunked + "zz\r\n<title>Acme</title>",
+            chunked + "2\r\nab\r\nzz\r\n<body>", chunked + "5\r\nhello\r\n0\r\nX-Sum: 1\r\n", chunked + "FFFFFFFFFFFFFFFF\r\na", chunked + "\r\n\r\n", chunked + "5",
+            "HTTP/1.1 200 OK\nServer: a\n\nbody", "HTTP/1.1 200 OK\r\nServer: a\n\r\n", "HTTP/1.1 204 No Content\r\n\r\n", "\n\nabc", "hello\r\n\r\nabc", "RTSP/1.0 200 OK\r\nCSeq: 1\r\n\r\n"
+        ]
+        for reply in replies.map({ Data($0.utf8) }) {
+            let whole = read(reply, by: reply.count)
+            for size in [1, 2, 3, 16] {
+                let pieces = read(reply, by: size)
+                // A reply that is done early leaves the bytes after its end unread.
+                #expect(pieces.need == whole.need && pieces.incomplete == whole.incomplete && pieces.expected == whole.expected, "\(String(bytes: reply, encoding: .utf8) ?? "") by \(size)")
+                #expect(reply.starts(with: pieces.data))
+            }
+        }
+    }
+
+    @Test func anRTSPReplyEndsWithItsHeadersOrItsLength() {
+        let head = "RTSP/1.0 200 OK\r\nCSeq: 1\r\n"
+        #expect(needs([head]) == [.more])
+        #expect(needs([head, "Public: OPTIONS\r\n\r\n"]) == [.more, .done])
+        #expect(needs([head + "Content-Length: 5\r\n\r\nhe", "llo"]) == [.more, .done])
+        #expect(needs(["RT", "SP/1.0 200 OK\r\n\r\n"]) == [.more, .done])
+        var reader = HTTPReplyReader()
+        #expect(reader.add(Data((head + "Content-Length: 9\r\n\r\nhe").utf8), isComplete: true) == .done && reader.incomplete == "Closed early, 2 of 9 bytes")
+        var unfinished = HTTPReplyReader()
+        #expect(unfinished.add(Data(head.utf8), isComplete: true) == .done && unfinished.incomplete == "Closed early")
+    }
 }

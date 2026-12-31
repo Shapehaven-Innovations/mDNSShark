@@ -45,4 +45,29 @@ struct SSHKexInitTests {
                      "arcfour256", "hmac-sha1", "hmac-md5-96", "hmac-sha2-512", "none"]
         #expect(SSHKexInit.legacy(in: names) == ["diffie-hellman-group14-sha1", "ssh-rsa", "ssh-dss", "aes128-cbc", "3des-cbc", "arcfour256", "hmac-sha1", "hmac-md5-96", "none"])
     }
+
+    private func read(_ data: Data, by size: Int) -> SSHReplyReader {
+        var reader = SSHReplyReader(), at = 0
+        while at < data.count, !reader.add(data[at..<min(at + size, data.count)]) { at += size }
+        return reader
+    }
+
+    @Test func theReaderKeepsItsPlace() {
+        let whole = message(lists, version: "Welcome\r\nSSH-2.0-dropbear\r\n")
+        for size in [1, 3, 16, whole.count] {
+            let reader = read(whole, by: size)
+            #expect(reader.algorithms == SSHKexInit.parse(whole) && reader.algorithms != nil && reader.incomplete(.timedOut) == nil)
+        }
+        let lines = read(Data(repeating: 0x0A, count: 40_000), by: 16)
+        #expect(lines.examinedBytes == SSHKexInit.maxBytes && lines.incomplete(.timedOut) == "Cut at 35,000 bytes")
+    }
+
+    @Test func anExchangeThatStopsSaysWhy() {
+        let part = read(message(lists).dropLast(30), by: 16), version = read(Data("SSH-2.0-dropbear\r\n".utf8), by: 16)
+        for reader in [part, version] { #expect(reader.incomplete(.timedOut) == "Ended at the timeout" && reader.incomplete(.closedEarly) == "Closed early") }
+        // A port that says something else and hangs up is done.
+        let other = read(Data("Too many users\r\n".utf8), by: 16)
+        #expect(other.incomplete(.closedEarly) == nil && other.incomplete(.timedOut) == "Ended at the timeout")
+        #expect(SSHReplyReader().incomplete(.timedOut) == nil)
+    }
 }

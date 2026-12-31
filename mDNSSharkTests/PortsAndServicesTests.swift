@@ -179,11 +179,12 @@ struct PortsAndServicesTests {
     }
 
     @Test func anOpenRowSaysHowFastOrThatTLSFailed() {
-        let card = PortsAndServices(device: device(openPorts: [53, 80, 443]) {
-            $0.portStates.replyTimes = [80: 0.0031]
-            $0.facts = [DeviceFact(label: DeviceFact.tlsError, value: "-9806", source: .portBanner, port: 443)].compactMap { $0 }
+        let card = PortsAndServices(device: device(openPorts: [53, 80, 443, 8443]) {
+            $0.portStates.replyTimes = [80: 0.0031, 8443: 0.0031]
+            $0.facts = [DeviceFact(label: DeviceFact.tlsError, value: "-9806", source: .portBanner, port: 443),
+                        DeviceFact(label: DeviceFact.tlsError, value: PortScanner.silentTLS, source: .portBanner, port: 8443)].compactMap { $0 }
         })
-        #expect(card.rows.map(\.stateText) == ["Open Port", "Open Port, 3 ms", "Open Port, TLS failed"])
+        #expect(card.rows.map(\.stateText) == ["Open Port", "Open Port, 3 ms", "Open Port, TLS failed", "Open Port, 3 ms, TLS: no answer"])
     }
 
     @Test func anAdvertisedPortThatDidNotOpenSaysSoInItsRow() {

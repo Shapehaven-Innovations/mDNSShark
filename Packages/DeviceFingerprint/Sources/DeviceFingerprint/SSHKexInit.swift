@@ -55,10 +55,58 @@ public struct SSHKexInit: Equatable, Sendable {
     private static func splitVersion(_ bytes: [UInt8]) -> (line: String, next: Int)? {
         var start = 0
         while let end = bytes[start...].firstIndex(of: 0x0A) {
-            let line = String(bytes: bytes[start..<end], encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            if let line, line.hasPrefix("SSH-") { return (line, end + 1) }
+            if let line = version(bytes[start..<end]) { return (line, end + 1) }
             start = end + 1
         }
         return nil
+    }
+
+    /// The text of a line that names the server, nil for any other.
+    fileprivate static func version(_ line: ArraySlice<UInt8>) -> String? {
+        guard line.drop(while: { $0 <= 0x20 }).starts(with: Array("SSH-".utf8)) else { return nil }
+        return String(bytes: line, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+/// Collects what an SSH server says until its algorithm lists are complete. Each line is looked at once, however small the pieces are.
+public struct SSHReplyReader: Sendable {
+    public private(set) var data = Data()
+    public private(set) var versionLine: String?
+    public private(set) var algorithms: SSHKexInit?
+    /// How many bytes were looked at for the version line.
+    private(set) var examinedBytes = 0
+    private var lineStart = 0, searchAt = 0
+    private var hasParsed = false
+
+    public init() {}
+
+    /// True when there is nothing more to wait for.
+    public mutating func add(_ chunk: Data) -> Bool {
+        data.append(chunk.prefix(SSHKexInit.maxBytes - data.count))
+        while versionLine == nil, searchAt < data.count {
+            let at = searchAt
+            searchAt += 1
+            examinedBytes += 1
+            guard data[at] == 0x0A else { continue }
+            versionLine = SSHKexInit.version(ArraySlice(data[lineStart..<at]))
+            lineStart = searchAt
+        }
+        // The packet after the line starts with its length.
+        if versionLine != nil, !hasParsed, data.count >= lineStart + 4 {
+            let length = data[lineStart..<lineStart + 4].reduce(0) { $0 << 8 | Int($1) }
+            if data.count >= lineStart + 4 + length {
+                hasParsed = true
+                algorithms = SSHKexInit.parse(data)
+            }
+        }
+        return algorithms != nil || data.count == SSHKexInit.maxBytes
+    }
+
+    /// Why the algorithm lists are missing, nil when they came, when nothing came, or when a port that never named itself hung up.
+    public func incomplete(_ end: HTTPReplyReader.End) -> String? {
+        guard !data.isEmpty, algorithms == nil else { return nil }
+        if data.count == SSHKexInit.maxBytes { return "Cut at \(DeviceFact.grouped(SSHKexInit.maxBytes)) bytes" }
+        if end == .timedOut { return "Ended at the timeout" }
+        return versionLine == nil ? nil : "Closed early"
     }
 }

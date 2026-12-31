@@ -124,32 +124,27 @@ class PortScanner {
     
     /// Collects what an SSH port says until its algorithm lists are complete; the timeout reads what came so far.
     final class SSHGreeting: @unchecked Sendable {
-        private var data = Data()
+        private var reader = SSHReplyReader()
         private var sentVersion = false
         private let queue = DispatchQueue(label: "SSHGreetingQueue")
 
         /// True when there is nothing more to wait for.
-        func add(_ chunk: Data?) -> Bool {
-            queue.sync {
-                data.append(chunk ?? Data())
-                return data.count >= SSHKexInit.maxBytes || SSHKexInit.parse(data) != nil
-            }
-        }
+        func add(_ chunk: Data?) -> Bool { queue.sync { reader.add(chunk ?? Data()) } }
 
         /// True once: when the server has named itself and may be waiting for the client's line.
         func shouldSendVersion() -> Bool {
             queue.sync {
-                guard !sentVersion, SSHKexInit.versionLine(in: data) != nil else { return false }
+                guard !sentVersion, reader.versionLine != nil else { return false }
                 sentVersion = true
                 return true
             }
         }
 
-        func result(port: Int) -> ScannedPort {
-            let data = queue.sync { self.data }
-            let version = SSHKexInit.versionLine(in: data)
-            let line = version ?? PortScanner.displayBanner(Data(data.prefix(256)))
-            return ScannedPort(port: port, banner: line, rawBanner: line, ssh: SSHKexInit.parse(data), bannerHex: version == nil ? PortScanner.hexBanner(data) : nil)
+        func result(port: Int, end: HTTPReplyReader.End) -> ScannedPort {
+            let reader = queue.sync { self.reader }
+            let line = reader.versionLine ?? PortScanner.displayBanner(Data(reader.data.prefix(256)))
+            return ScannedPort(port: port, banner: line, rawBanner: line, ssh: reader.algorithms, incomplete: reader.incomplete(end),
+                               bannerHex: reader.versionLine == nil ? PortScanner.hexBanner(reader.data) : nil)
         }
     }
 
@@ -174,15 +169,16 @@ class PortScanner {
 
         func isSilent(since chunks: Int) -> Bool { queue.sync { self.chunks == chunks } }
 
-        func result(port: Int, scanner: PortScanner) -> ScannedPort {
+        /// Silence ends a greeting, so one that the timeout ended was still arriving.
+        func result(port: Int, scanner: PortScanner, isTimedOut: Bool = false) -> ScannedPort {
             let (data, isCut) = queue.sync { (self.data, self.isCut) }
             let banner = scanner.listenBanner(port: port, data: data)
             return ScannedPort(port: port, banner: banner, rawBanner: banner ?? PortScanner.displayBanner(data),
-                               incomplete: isCut ? "Cut at 4 KB" : nil, bannerHex: PortScanner.hexBanner(data))
+                               incomplete: isCut ? "Cut at 4 KB" : isTimedOut && !data.isEmpty ? "Ended at the timeout" : nil, bannerHex: PortScanner.hexBanner(data))
         }
     }
 
-    /// Collects a web answer until it is complete, silent or out of time; the timeout and a lost connection read what came so far.
+    /// Collects a web or RTSP answer until it is complete, silent or out of time; the timeout and a lost connection read what came so far.
     private final class HTTPAnswer: @unchecked Sendable {
         private var reader = HTTPReplyReader()
         private var chunks = 0
@@ -199,16 +195,22 @@ class PortScanner {
         func isSilent(since chunks: Int) -> Bool { queue.sync { self.chunks == chunks } }
 
         /// `end` is nil when the reader itself said it is done.
-        func result(port: Int, end: HTTPReplyReader.End?, certificate: TLSCertificateSummary?) -> ScannedPort {
+        func result(port: Int, end: HTTPReplyReader.End?, certificate: TLSCertificateSummary?, isRTSP: Bool) -> ScannedPort {
             let reader = queue.sync {
                 if let end { self.reader.stop(end) }
                 return self.reader
             }
             let data = reader.data
             guard !data.isEmpty else { return ScannedPort(port: port, banner: nil, certificate: certificate) }
+            if isRTSP {
+                let reply = RTSPReply.parse(data), banner = PortScanner.rtspBanner(from: data)
+                return ScannedPort(port: port, banner: reply?.bannerText ?? banner.map { String($0.prefix(PortScanner.guessedBytes)) }, rtsp: reply, rawBanner: banner,
+                                   incomplete: reader.incomplete, bannerHex: reply == nil ? PortScanner.hexBanner(data) : nil)
+            }
+            let info = HTTPBannerParser.parse(data)
             // Only the start is searched for a maker, so a name deep in a page or script does not count.
-            return ScannedPort(port: port, banner: PortScanner.httpBannerString(from: Data(data.prefix(PortScanner.guessedBytes))),
-                               redirectLocation: HTTPBannerParser.redirectLocation(data), httpInfo: HTTPBannerParser.parse(data),
+            return ScannedPort(port: port, banner: PortScanner.httpBannerString(from: Data(data.prefix(PortScanner.guessedBytes)), info: info),
+                               redirectLocation: info?.redirectLocation, httpInfo: info,
                                certificate: certificate, incomplete: reader.incomplete)
         }
     }
@@ -291,6 +293,9 @@ class PortScanner {
         let isText = String(data: data, encoding: .utf8) != nil && !data.contains { $0 < 0x20 && ![0x09, 0x0A, 0x0D].contains($0) || $0 == 0x7F }
         return isText ? nil : HTTPBannerParser.hex(data)
     }
+
+    /// The `tlsError` of a port that accepted the connection and never answered the handshake.
+    static let silentTLS = "No answer"
 
     /// "-9806 connection closed via error": the status and Apple's text for it.
     static func tlsText(_ error: NWError) -> String {
@@ -393,10 +398,9 @@ class PortScanner {
     /// `<title>Admin Panel</title>` (narrow guess finds nothing), with its
     /// only identifying string ("gl-ui", GL.iNet's own admin-UI product
     /// name) sitting in the body's `<noscript>` fallback text.
-    private static func httpBannerString(from data: Data?) -> String? {
-        guard let data, !data.isEmpty else { return nil }
+    private static func httpBannerString(from data: Data, info: HTTPBannerInfo?) -> String? {
         let raw = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
-        guard let info = HTTPBannerParser.parse(data) else { return raw }
+        guard let info else { return raw }
 
         var parts: [String] = []
         if let server = info.server { parts.append("Server: \(server)") }
@@ -430,6 +434,23 @@ class PortScanner {
             let certificate = CertificateBox()
             let parameters = PortScanner.connectionParameters(tls: tlsPorts.contains(port), ip: ip) { certificate.value = $0 }
             let isDirect = ScanRoute.shared.apply(to: parameters)
+            let tcpTracker = ReadyTracker()
+            let probe = ScanTrafficLedger.shared.record(ip: ip, port: port, isDirect: isDirect)
+            let isTLS = tlsPorts.contains(port)
+            let started = DispatchTime.now().uptimeNanoseconds
+            func noteReply() {
+                let elapsed = Double(DispatchTime.now().uptimeNanoseconds - started) / 1_000_000_000
+                resultsQueue.sync {
+                    replyTime = min(replyTime ?? elapsed, elapsed)
+                    states.replyTimes[port] = elapsed
+                }
+            }
+            if isTLS {
+                TCPConnectMark.add(to: parameters) {
+                    tcpTracker.markReady()
+                    noteReply()
+                }
+            }
             let connection = NWConnection(host: NWEndpoint.Host(ip), port: nwPort, using: parameters)
             let flag = Flag()
             let readyTracker = ReadyTracker()
@@ -437,11 +458,12 @@ class PortScanner {
             let isConnectOnly = connectOnlyPorts.contains(port)
             let isRTSP = port == rtspPort
             let greeting = port == sshPort ? SSHGreeting() : nil
-            let web = isHTTPShaped ? HTTPAnswer() : nil
+            let web = isHTTPShaped || isRTSP ? HTTPAnswer() : nil
             let spoken = Greeting()
             /// What an accepted connection gave before it ended.
             func partial(_ end: HTTPReplyReader.End) -> ScannedPort {
-                greeting?.result(port: port) ?? web?.result(port: port, end: end, certificate: certificate.value) ?? spoken.result(port: port, scanner: self)
+                greeting?.result(port: port, end: end) ?? web?.result(port: port, end: end, certificate: certificate.value, isRTSP: isRTSP)
+                    ?? spoken.result(port: port, scanner: self, isTimedOut: end == .timedOut)
             }
             func finish(_ result: @autoclosure () -> ScannedPort) {
                 guard flag.setCompleted() else { return }
@@ -454,11 +476,11 @@ class PortScanner {
                 connection.receive(minimumIncompleteLength: 1, maximumLength: HTTPReplyReader.maxBytes) { data, _, isComplete, error in
                     let (need, chunks) = web.add(data, isComplete: isComplete)
                     if need == .done || error != nil {
-                        return finish(web.result(port: port, end: need == .done ? nil : .closedEarly, certificate: certificate.value))
+                        return finish(web.result(port: port, end: need == .done ? nil : .closedEarly, certificate: certificate.value, isRTSP: isRTSP))
                     }
                     if need == .moreOrQuiet {
                         queue.asyncAfter(deadline: .now() + HTTPReplyReader.quiet) {
-                            if web.isSilent(since: chunks) { finish(web.result(port: port, end: .quiet, certificate: certificate.value)) }
+                            if web.isSilent(since: chunks) { finish(web.result(port: port, end: .quiet, certificate: certificate.value, isRTSP: isRTSP)) }
                         }
                     }
                     readWeb(web)
@@ -476,7 +498,7 @@ class PortScanner {
             }
             func readGreeting(_ greeting: SSHGreeting) {
                 connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { data, _, isComplete, error in
-                    if greeting.add(data) || isComplete || error != nil { return finish(greeting.result(port: port)) }
+                    if greeting.add(data) || isComplete || error != nil { return finish(greeting.result(port: port, end: .closedEarly)) }
                     if greeting.shouldSendVersion() {
                         connection.send(content: SSHKexInit.clientVersionLine, completion: .contentProcessed { _ in })
                     }
@@ -484,16 +506,6 @@ class PortScanner {
                 }
             }
 
-            let probe = ScanTrafficLedger.shared.record(ip: ip, port: port, isDirect: isDirect)
-            let isTLS = tlsPorts.contains(port)
-            let started = DispatchTime.now().uptimeNanoseconds
-            func noteReply() {
-                let elapsed = Double(DispatchTime.now().uptimeNanoseconds - started) / 1_000_000_000
-                resultsQueue.sync {
-                    replyTime = min(replyTime ?? elapsed, elapsed)
-                    states.replyTimes[port] = elapsed
-                }
-            }
             connection.stateUpdateHandler = { state in
                 ScanTrafficLedger.shared.setLocalPort(connection.localPort, of: probe)
                 switch state {
@@ -508,7 +520,7 @@ class PortScanner {
                     // closure below of its only chance to ever resolve this
                     // port.
                     readyTracker.markReady()
-                    // A TLS port is ready only after its handshake, which is not the network's delay.
+                    // A TLS port is ready only after its handshake, so its time was taken when TCP connected.
                     if !isTLS { noteReply() }
 
                     if isConnectOnly {
@@ -517,21 +529,13 @@ class PortScanner {
                     } else if let greeting {
                         // Reads the version line and the algorithm lists, both sent in the clear. No login is tried.
                         readGreeting(greeting)
-                    } else if isRTSP {
-                        // The only bytes ever sent to an RTSP port: one OPTIONS request, then a bounded read.
-                        connection.send(content: RTSPReply.optionsRequest(ip: ip, port: port), completion: .contentProcessed { _ in
-                            connection.receive(minimumIncompleteLength: 1, maximumLength: RTSPReply.maxParsedBytes) { data, _, _, _ in
-                                let banner = PortScanner.rtspBanner(from: data)
-                                let reply = data.flatMap { RTSPReply.parse($0) }
-                                finish(ScannedPort(port: port, banner: banner, rtsp: reply, rawBanner: banner, bannerHex: reply == nil ? data.flatMap(PortScanner.hexBanner) : nil))
-                            }
-                        })
                     } else if let web {
                         // HTTP servers wait for the client to speak first;
                         // unlike SSH/telnet below, nothing arrives here
                         // unprompted, so send a minimal GET before reading.
-                        let request = "GET / HTTP/1.1\r\nHost: \(ip)\r\nConnection: close\r\n\r\n"
-                        connection.send(content: Data(request.utf8), completion: .contentProcessed { _ in
+                        // The only bytes ever sent to an RTSP port are one OPTIONS request.
+                        let request = isRTSP ? RTSPReply.optionsRequest(ip: ip, port: port) : Data("GET / HTTP/1.1\r\nHost: \(ip)\r\nConnection: close\r\n\r\n".utf8)
+                        connection.send(content: request, completion: .contentProcessed { _ in
                             // Proceed to receive regardless of send outcome:
                             // a send error just means the read below will
                             // most likely time out with no data, which the
@@ -549,10 +553,8 @@ class PortScanner {
                     if isRefused { noteReply() }
                     // A connection lost after it opened keeps the port and what it said.
                     if readyTracker.wasReady() { return finish(partial(.closedEarly)) }
-                    // A TLS error or a dropped handshake means that TCP connected, so the port is open.
-                    var isHandshake = false
-                    if case .tls = error { isHandshake = true }
-                    if isTLS, isHandshake || certificate.value != nil || error == .posix(.ECONNRESET) {
+                    // The handshake failed after TCP connected, so the port is open.
+                    if tcpTracker.wasReady() {
                         return finish(ScannedPort(port: port, banner: nil, certificate: certificate.value, tlsError: PortScanner.tlsText(error)))
                     }
                     guard flag.setCompleted() else { return }
@@ -566,8 +568,9 @@ class PortScanner {
             queue.asyncAfter(deadline: .now() + timeout) {
                 // The port accepted a connection but never spoke, or not to the end: it is still open, as a web UI on 443 without a banner.
                 if readyTracker.wasReady() { return finish(partial(.timedOut)) }
-                if let seen = certificate.value {
-                    return finish(ScannedPort(port: port, banner: nil, certificate: seen, tlsError: "Ended at the timeout"))
+                if tcpTracker.wasReady() {
+                    let seen = certificate.value
+                    return finish(ScannedPort(port: port, banner: nil, certificate: seen, tlsError: seen == nil ? PortScanner.silentTLS : "Ended at the timeout"))
                 }
                 guard flag.setCompleted() else { return }
                 resultsQueue.sync { states.timedOut.append(port) }
