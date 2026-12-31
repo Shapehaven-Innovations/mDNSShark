@@ -25,22 +25,22 @@ struct TopologySelectionTests {
         let map = select(network(42), matching: ["192.168.1.30", "192.168.1.40"])
         #expect(map.hub?.hostname == "gate")
         #expect(map.others.map(\.hostname) == ["d30", "d40"])
-        #expect(map.note == nil)
+        #expect(map.countText == "2 devices")
     }
 
     @Test("without a filter the map draws the hub and ten devices and says how many there are")
-    func noteCountsWhatIsLeftOut() {
+    func countSaysWhatIsLeftOut() {
         let map = select(network(42))
         #expect(map.others.count == 10)
-        #expect(map.note == "Showing 11 of 43 devices")
-        #expect(select(network(10)).note == nil)
+        #expect(map.countText == "11 of 43 devices")
+        #expect(select(network(10)).countText == "11 devices")
     }
 
-    @Test("the note counts matching devices only, so a hub that does not match is left out")
-    func noteWithFilter() {
+    @Test("the text counts matching devices only, so a hub that does not match is left out")
+    func countWithFilter() {
         let map = select(network(42), matching: Set((20..<40).map { "192.168.1.\($0)" }))
         #expect(map.others.count == 10)
-        #expect(map.note == "Showing 10 of 20 devices")
+        #expect(map.countText == "10 of 20 devices")
     }
 
     @Test("pins that match come on top of the ten, pins that do not match are not drawn")
@@ -49,7 +49,7 @@ struct TopologySelectionTests {
         #expect(map.others.first?.hostname == "d39")
         #expect(map.others.count == 11)
         #expect(!map.others.contains { $0.hostname == "d5" })
-        #expect(map.note == "Showing 11 of 20 devices")
+        #expect(map.countText == "11 of 20 devices")
     }
 
     @Test("a pinned hub is drawn once") func pinnedHub() {
@@ -60,7 +60,8 @@ struct TopologySelectionTests {
     @Test("no match keeps the hub and says so") func noMatch() {
         let map = select(network(3), matching: [])
         #expect(map.hub?.hostname == "gate" && map.others.isEmpty)
-        #expect(map.note == "No other devices match the current filter.")
-        #expect(select([]).hub == nil && select([]).note == nil)
+        #expect(map.countText == "No devices")
+        #expect(select([]).hub == nil && select([]).countText == "No devices"
+                && select(network(0)).countText == "1 device")
     }
 }

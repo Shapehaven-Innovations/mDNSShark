@@ -119,11 +119,16 @@ struct OffNetworkProbeTests {
         #expect(rec.probes == ["10.10.50.1"])
     }
 
-    @Test("Not checked is offered on the map only when a device has it or it is the active filter")
-    func notCheckedChip() {
-        #expect(TopologyView.visibleStatuses(present: [.noFindings], active: []) == [.pending, .noFindings, .informational, .warning, .critical])
-        #expect(TopologyView.visibleStatuses(present: [.notChecked, .accepted], active: []) == SecurityStatus.allCases)
-        #expect(TopologyView.visibleStatuses(present: [], active: [.notChecked, .accepted]) == SecurityStatus.allCases)
+    @Test("the legend names only the colours on the map, in severity order")
+    func legend() {
+        func node(settled: Bool) -> TopologyNode {
+            var d = device(ip: "10.10.30.9", onLocal: true)
+            d.probesSettled = settled
+            return TopologyNode(device: d)
+        }
+        #expect(TopologyView.legend(for: []).isEmpty)
+        #expect(TopologyView.legend(for: [node(settled: true), node(settled: true)]) == [.noFindings])
+        #expect(TopologyView.legend(for: [node(settled: true), node(settled: false)]) == [.pending, .noFindings])
     }
 
     // MARK: networkNote

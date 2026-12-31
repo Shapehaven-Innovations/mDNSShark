@@ -295,12 +295,7 @@ struct PacketCaptureScreen: View {
                 // Opens the separate advertisement log; it is not a protocol filter.
                 Section { Button("Bluetooth log") { showingBluetoothLog = true } }
             } label: {
-                HStack(spacing: 4) {
-                    Text(PacketCaptureChip.title(protocolChoice.wrappedValue))
-                    Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold))
-                }
-                .fixedSize()
-                .tapTarget()
+                MenuValueLabel(text: PacketCaptureChip.title(protocolChoice.wrappedValue))
             }
             .accessibilityLabel("Protocol")
             .accessibilityValue(PacketCaptureChip.title(protocolChoice.wrappedValue))

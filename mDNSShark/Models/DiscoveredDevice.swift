@@ -20,7 +20,7 @@ enum DeviceType: String, Hashable, CaseIterable {
         }
     }
 
-    /// The one label every surface shows (Topology chips, pin picker, Devices card).
+    /// The one label every surface shows (Topology menu, pin picker, Devices card).
     var label: String {
         switch self {
         case .router:   return "Router"

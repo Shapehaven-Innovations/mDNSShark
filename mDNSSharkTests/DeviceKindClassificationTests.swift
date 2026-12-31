@@ -84,11 +84,14 @@ struct DeviceKindClassificationTests {
         #expect(DeviceType(kind: .nas) == .nas)
     }
 
-    @Test("the chip row shows only present or actively filtered types, and none for a device without a type")
-    func chipFilter() {
-        let devices = [device(services: [service("_hue._tcp")]), device(services: [])]
-        #expect(TopologyView.visibleTypeChips(devices: devices, active: []) == [.smartHome])
-        #expect(TopologyView.visibleTypeChips(devices: devices, active: [.nas]) == [.smartHome, .nas])
+    @Test("the type menu counts the types present, most first, and keeps the chosen one")
+    func typeMenu() {
+        let speaker = device(services: [service("_hap._tcp", "Spk", ["ci": "26"])])
+        let devices = [speaker, device(services: [service("_hue._tcp")]), device(services: [service("_hue._tcp")]), device(services: [])]
+        let menu = TopologyView.typeMenu(devices: devices, chosen: nil)
+        #expect(menu.map(\.type) == [.smartHome, .audio] && menu.map(\.count) == [2, 1])
+        let chosen = TopologyView.typeMenu(devices: devices, chosen: .nas)
+        #expect(chosen.map(\.type) == [.smartHome, .audio, .nas] && chosen.map(\.count) == [2, 1, 0])
     }
 
     @Test("the vendor is only the device's own non-empty TXT claim, never a guess from the type name")
