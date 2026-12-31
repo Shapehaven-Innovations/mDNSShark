@@ -218,9 +218,9 @@ struct DiscoveredDevice: Identifiable, Equatable {
         var notes: [String] = []
         if ipAddress.hasPrefix("169.254.") {
             let direct = ownCIDRs.contains { $0.hasPrefix("169.254.") }
-            notes.append("169.254 addresses are self-assigned, not given by the router. " + (direct
-                ? "This iPhone also has a direct link, such as a USB cable to a computer, so the same device may be listed a second time at its Wi-Fi address."
-                : "The device may not have received an address."))
+            notes.append(direct
+                ? "Self-assigned address, not from the router. This iPhone has a direct link, such as a USB cable, so this device may also be listed at its Wi-Fi address."
+                : "Self-assigned address. The device may not have received an address from the router.")
         }
         if hostname == ipAddress, saved?.name == nil { notes.append("No device name was found, so the address is shown.") }
         return notes
