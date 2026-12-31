@@ -86,6 +86,11 @@ struct ReverseDNSPacketTests {
         #expect(ReverseDNSPacket.answer(from: reply([], answers: 0), id: 0x1234) == ReverseDNSPacket.Answer.none)
     }
 
+    @Test func aWildcardIsNoName() {
+        let wildcard = [UInt8(1)] + Array("*".utf8) + [3] + Array("lan".utf8) + [0]
+        #expect(ReverseDNSPacket.answer(from: reply(wildcard), id: 0x1234) == ReverseDNSPacket.Answer.none)
+    }
+
     @Test func brokenPacketsNeverCrash() {
         let loop = reply([0xC0, 40])
         for id in 0..<loop.count { _ = ReverseDNSPacket.answer(from: loop.prefix(id), id: 0x1234) }

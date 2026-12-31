@@ -1,12 +1,10 @@
 // mDNSShark/Settings/UpgradeRowModel.swift
 import Foundation
 
-/// The two offers at the top of Settings.
+/// The two offers at the top of Settings. What each one holds is on the page it opens.
 struct UpgradeRowModel: Equatable, Identifiable {
     let context: PaywallContext
-    let symbol: String
     let title: String
-    let subtitle: String
     /// A store price or what the user already has; nil until the store answers.
     let trailing: String?
     var id: PaywallContext { context }
@@ -21,12 +19,9 @@ struct UpgradeRowModel: Equatable, Identifiable {
         case .paymentIssue: toolkitTrailing = "Payment issue"
         case .unavailable: toolkitTrailing = nil
         }
-        let tls = UpgradeRowModel(context: .tls, symbol: "lock.open.fill", title: PlanName.pro,
-                                  subtitle: "TLS Inspection, plus everything in \(PlanName.toolkit)",
-                                  trailing: tlsStatus ?? tlsFrom.map { "from \($0)" })
+        let tls = UpgradeRowModel(context: .tls, title: PlanName.pro, trailing: tlsStatus ?? tlsFrom.map { "from \($0)" })
         guard let toolkitTrailing else { return [tls] }
-        return [UpgradeRowModel(context: .toolkit, symbol: "clock.arrow.circlepath", title: PlanName.toolkit,
-                                subtitle: "PDF report, exports, change history, cURL, saved requests", trailing: toolkitTrailing), tls]
+        return [UpgradeRowModel(context: .toolkit, title: PlanName.toolkit, trailing: toolkitTrailing), tls]
     }
 
     static func tlsStatus(hasAccess: Bool, ownsLifetime: Bool, state: SubscriptionUIState, plan: PurchaseManager.Plan?) -> String? {
