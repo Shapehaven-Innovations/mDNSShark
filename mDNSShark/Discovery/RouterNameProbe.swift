@@ -29,11 +29,13 @@ enum RouterNameProbe {
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(sock, $0, &length) }
         }
         if named == 0 { ScanTrafficLedger.shared.setLocalPort(Int(UInt16(bigEndian: local.sin_port)), of: probe) }
-        guard payload.withUnsafeBytes({ send(sock, $0.baseAddress, $0.count, 0) }) == payload.count,
-              await SocketWait.readable(sock, timeout: timeout) else { return nil }
-        var buffer = [UInt8](repeating: 0, count: 1024)
-        let received = recv(sock, &buffer, buffer.count, MSG_DONTWAIT)
-        guard received > 0 else { return nil }
-        return ReverseDNSPacket.answer(from: Data(buffer[0..<received]), id: id)
+        guard payload.withUnsafeBytes({ send(sock, $0.baseAddress, $0.count, 0) }) == payload.count else { return nil }
+        // The first valid answer ends the wait; anything else, such as a late reply to an earlier question, does not.
+        let end = Date(timeIntervalSinceNow: timeout)
+        while case let left = end.timeIntervalSinceNow, left > 0, await SocketWait.readable(sock, timeout: left) {
+            guard let reply = UDPReplies.receive(sock) else { return nil }
+            if let answer = ReverseDNSPacket.answer(from: reply.data, id: id) { return answer }
+        }
+        return nil
     }
 }

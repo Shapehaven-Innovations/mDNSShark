@@ -66,6 +66,9 @@ final class NetworkScanViewModel: ObservableObject {
     func freshUPnPName(forAddresses addresses: Set<String>) -> String? {
         addresses.sorted().compactMap { upnpNameByIP[$0] }.first { $0.generation == scanGeneration }?.value
     }
+    func freshNetBIOSName(forAddresses addresses: Set<String>) -> String? {
+        addresses.sorted().compactMap { netBIOSNameByIP[$0] }.first { $0.generation == scanGeneration }?.value
+    }
     private static let rememberedScans = 3
     /// The name the router has for an address. The last scan's stays until this scan's answer, so rows do not flicker back to the address.
     private var routerNameByIP: [String: Stamped<String>] = [:]
@@ -105,6 +108,7 @@ final class NetworkScanViewModel: ObservableObject {
     private var carriedEnrichmentsByIP: [String: Stamped<[DeviceEnrichment]>] = [:]
     // UPnP friendly names by probed address, kept like `identityByIP` so a TV that is off during a rescan keeps its name for three scans.
     private var upnpNameByIP: [String: Stamped<String>] = [:]
+    private var netBIOSNameByIP: [String: Stamped<String>] = [:]
     // The scanner rows last applied, so an enrichment result rebuilds the same rows instead of patching one device in place.
     private var lastRaw: [NetworkScanner.Device] = []
     // True from scan start until the scanner publishes its first rows, so a result landing meanwhile does not rebuild last scan's rows.
@@ -222,7 +226,7 @@ final class NetworkScanViewModel: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] result in
                 self?.ingestEnrichment(ip: result.ip, enrichments: result.enrichments, completesProbeSet: result.completesProbeSet,
-                                       upnpName: result.upnpName, portStates: result.portStates, replyTime: result.replyTime)
+                                       upnpName: result.upnpName, netBIOSName: result.netBIOSName, portStates: result.portStates, replyTime: result.replyTime)
             }
             .store(in: &cancellables)
     }
@@ -306,6 +310,7 @@ final class NetworkScanViewModel: ObservableObject {
         let oldest = scanGeneration - Self.rememberedScans
         identityByIP = identityByIP.filter { $0.value.generation >= oldest }
         upnpNameByIP = upnpNameByIP.filter { $0.value.generation >= oldest }
+        netBIOSNameByIP = netBIOSNameByIP.filter { $0.value.generation >= oldest }
         carriedEnrichmentsByIP = carriedEnrichmentsByIP.filter { $0.value.generation >= oldest }
         carriedPortStatesByIP = carriedPortStatesByIP.filter { $0.value.generation >= oldest }
         routerNameByIP = routerNameByIP.filter { $0.value.generation >= scanGeneration - 1 }
@@ -491,7 +496,7 @@ final class NetworkScanViewModel: ObservableObject {
 
     /// Stores a probe result under the address it probed and rebuilds the rows; only a full probe set settles the address and retires
     /// its carried result. While the scan start still holds the previous list, the result is stored without rebuilding last scan's rows.
-    func ingestEnrichment(ip: String, enrichments: [DeviceEnrichment], completesProbeSet: Bool = true, upnpName: String? = nil,
+    func ingestEnrichment(ip: String, enrichments: [DeviceEnrichment], completesProbeSet: Bool = true, upnpName: String? = nil, netBIOSName: String? = nil,
                           portStates: PortStates? = nil, replyTime: TimeInterval? = nil) {
         if completesProbeSet, let id = rechecking[ip], portStates?.hasAnswer != true, enrichments.allSatisfy({ $0.openPorts.isEmpty }) {
             // Nothing answered, as when the device sleeps or left. That says nothing about its ports, so the earlier results stand.
@@ -504,6 +509,7 @@ final class NetworkScanViewModel: ObservableObject {
         if let portStates { portStatesByIP[ip] = portStates }
         if completesProbeSet { replyTimeByIP[ip] = replyTime }
         if let upnpName { upnpNameByIP[ip] = Stamped(value: upnpName, generation: scanGeneration) }
+        if let netBIOSName { netBIOSNameByIP[ip] = Stamped(value: netBIOSName, generation: scanGeneration) }
         store(ip: ip, enrichments: enrichments, completesProbeSet: completesProbeSet)
         if completesProbeSet, let id = rechecking.removeValue(forKey: ip) { recheckedAt[id] = Date() }
         guard !holdingUntilFirstResult else { return }
@@ -634,7 +640,8 @@ final class NetworkScanViewModel: ObservableObject {
     /// Plans a merge. One host's services can each resolve to a different address (LAN IPv4, self-assigned 169.254, or IPv6), so
     /// every row sharing a host key collapses onto that host's preferred address; `remembered` is the identity memory from past scans.
     nonisolated static func plan(raw: [NetworkScanner.Device], own: LocalInterfaces.OwnAddresses,
-                                 remembered: [String: String], upnpNames: [String: String] = [:], routerNames: [String: String] = [:]) -> MergePlan {
+                                 remembered: [String: String], upnpNames: [String: String] = [:], netBIOSNames: [String: String] = [:],
+                                 routerNames: [String: String] = [:]) -> MergePlan {
         var addressesByHost: [String: [String]] = [:]
         for device in raw {
             if let key = device.hostKey, let ip = device.resolvedIPAddress { addressesByHost[key, default: []].append(ip) }
@@ -723,8 +730,8 @@ final class NetworkScanViewModel: ObservableObject {
             guard let host = device.hostName, let ip else { continue }
             if hostNameByIP[ip].map({ host < $0 }) ?? true { hostNameByIP[ip] = host }
         }
-        // No host name: a Bonjour instance name beats a RAOP "MAC@Name" one, which beats the UPnP friendly name, and anything else falls back
-        // to the address (the SSDP SERVER header and a bare USN are never names). Within a tier the smallest wins, so the name never
+        // No host name: a Bonjour instance name beats a RAOP "MAC@Name" one, which beats the UPnP friendly name, then the NetBIOS
+        // computer name, then the router's name, and anything else falls back to the address (the SSDP SERVER header and a bare USN are never names). Within a tier the smallest wins, so the name never
         // depends on which row arrived first.
         var fallbackNameByIP: [String: (tier: Int, name: String)] = [:]
         func offer(_ ip: String, _ tier: Int, _ name: String) {
@@ -739,7 +746,8 @@ final class NetworkScanViewModel: ObservableObject {
         for ip in Set(effectiveIPByRow.compactMap { $0 }) where hostNameByIP[ip] == nil {
             for address in addressesByEffectiveIP[ip] ?? [ip] {
                 if let name = upnpNames[address] { offer(ip, 2, name) }
-                if let name = routerNames[address] { offer(ip, 3, name) }
+                if let name = netBIOSNames[address] { offer(ip, 3, name) }
+                if let name = routerNames[address] { offer(ip, 4, name) }
             }
         }
         return MergePlan(effectiveIPByRow: effectiveIPByRow, identityByEffectiveIP: identityByEffectiveIP,
@@ -754,7 +762,7 @@ final class NetworkScanViewModel: ObservableObject {
     func mergeScan(raw: [NetworkScanner.Device]) -> ScanMerge {
         let own = currentOwnAddresses()
         let plan = Self.plan(raw: raw, own: own, remembered: identityByIP.mapValues(\.value),
-                             upnpNames: upnpNameByIP.mapValues(\.value), routerNames: routerNameByIP.mapValues(\.value))
+                             upnpNames: upnpNameByIP.mapValues(\.value), netBIOSNames: netBIOSNameByIP.mapValues(\.value), routerNames: routerNameByIP.mapValues(\.value))
         planned = (raw, plan)
         for (address, identity) in plan.hostIdentityByAddress {
             identityByIP[address] = Stamped(value: identity, generation: scanGeneration)

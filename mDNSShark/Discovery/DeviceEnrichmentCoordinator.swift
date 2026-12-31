@@ -33,6 +33,8 @@ final class DeviceEnrichmentCoordinator {
         let completesProbeSet: Bool
         /// The UPnP `friendlyName` from a device description, when one answered; a display-name candidate, not an enrichment field.
         var upnpName: String? = nil
+        /// The computer name of a NetBIOS answer, also a display-name candidate.
+        var netBIOSName: String?
         /// What the ports did, nil when this probe set did not scan them.
         var portStates: PortStates?
         /// How fast the device answered the port scan, nil when it did not.
@@ -87,6 +89,8 @@ final class DeviceEnrichmentCoordinator {
     /// fresh scan starts so a previous scan's still-running probes can never
     /// race or deliver results into the new scan's state.
     private var activeTasks: [UUID: Task<Void, Never>] = [:]
+    /// What the ARP gate's NBSTAT datagram brought back, kept for the probe set that follows it.
+    private var triggerAnswers: [String: UDPAnswers<NetBIOSReply>] = [:]
 
     /// Fire all seven probes for one IP concurrently and publish the combined
     /// results, with the ARP gate's `arpMAC` as the ARP fact, once every
@@ -122,16 +126,14 @@ final class DeviceEnrichmentCoordinator {
             async let ports = limitedPortScan(ip: ip, cameraHint: cameraHint)
 
             var enrichments: [DeviceEnrichment] = []
-            if let r = await ubiquiti {
-                enrichments.append(DeviceEnrichment(mac: r.mac, manufacturer: "Ubiquiti Networks Inc.",
-                                                     inferredOS: r.model.map { "UniFi (\($0))" } ?? "UniFi OS",
-                                                     openPorts: [], source: .ubiquitiDiscovery, facts: Self.facts(ubiquiti: r)))
-            }
-            if let r = await asus {
-                enrichments.append(DeviceEnrichment(mac: r.mac, manufacturer: "ASUS",
-                                                     inferredOS: r.model.map { "ASUS (\($0))" },
-                                                     openPorts: [], source: .asusDiscovery, facts: Self.facts(asus: r)))
-            }
+            let ubiquitiAnswers = await ubiquiti
+            enrichments += ubiquitiAnswers.own.map(Self.enrichment(ubiquiti:))
+            enrichments += Self.incomplete(ubiquitiAnswers.incomplete, .ubiquitiDiscovery)
+            for other in ubiquitiAnswers.others { sendPartial(ip: other.ip, Self.enrichment(ubiquiti: other.answer)) }
+            let asusAnswers = await asus ?? UDPAnswers()
+            enrichments += asusAnswers.own.map(Self.enrichment(asus:))
+            enrichments += Self.incomplete(asusAnswers.incomplete, .asusDiscovery)
+            for other in asusAnswers.others { sendPartial(ip: other.ip, Self.enrichment(asus: other.answer)) }
             if let r = await jnapHnap {
                 // Unlike UbiquitiDiscoveryProbe/ASUSDiscoveryProbe, this
                 // probe covers multiple vendors (Linksys, D-Link), so the
@@ -141,17 +143,21 @@ final class DeviceEnrichmentCoordinator {
                                                      inferredOS: label.map { l in r.firmwareVersion.map { "\(l) (\($0))" } ?? l },
                                                      openPorts: [], source: .jnapHnapDiscovery, facts: Self.facts(jnap: r)))
             }
-            if let r = await netbios, let mac = r.mac {
-                enrichments.append(DeviceEnrichment(mac: mac, manufacturer: OUIDatabase.shared.manufacturer(for: mac), inferredOS: nil,
-                                                     openPorts: [], source: .ouiLookup))
-            }
+            // The three NBSTAT questions are one: a datagram can get lost, and a second reply can hold more names.
+            var netBIOSAnswers = triggerAnswers.removeValue(forKey: ip) ?? UDPAnswers()
+            netBIOSAnswers.add(await netbios)
+            let ttlAnswer = await ttl
+            netBIOSAnswers.add(ttlAnswer.answers)
+            let netBIOS = Self.enrichment(netBIOS: netBIOSAnswers.own, ttl: ttlAnswer.ttl, incomplete: netBIOSAnswers.incomplete)
+            enrichments += [netBIOS].compactMap { $0 }
+            sendOthers(netBIOSAnswers)
             // Read by the ARP gate before this fan-out started. manufacturer comes from the same OUI table the NetBIOS-sourced mac
             // above resolves through; arpTableLookup is just another path to a real mac, not a different kind of signal.
             if let mac = arpMAC {
                 enrichments.append(DeviceEnrichment(mac: mac, manufacturer: OUIDatabase.shared.manufacturer(for: mac), inferredOS: nil,
                                                      openPorts: [], source: .arpTableLookup))
             }
-            if let os = await ttl {
+            if let os = ttlAnswer.ttl.flatMap(guessOSFamily) {
                 enrichments.append(DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: os,
                                                      openPorts: [], source: .ttlGuess))
             }
@@ -179,7 +185,7 @@ final class DeviceEnrichmentCoordinator {
 
             // A scan restart cancels this task; its late answer must not land in the new scan's state.
             guard !Task.isCancelled else { return }
-            results.send(Result(ip: ip, enrichments: enrichments, completesProbeSet: true, upnpName: upnpName,
+            results.send(Result(ip: ip, enrichments: enrichments, completesProbeSet: true, upnpName: upnpName, netBIOSName: Self.computerName(netBIOSAnswers.own),
                                 portStates: scan.states, replyTime: scan.replyTime))
         }
         activeTasks[taskID] = task
@@ -264,12 +270,28 @@ final class DeviceEnrichmentCoordinator {
     }
 
     /// The ARP gate's last resort for a host still missing from the ARP table: one NBSTAT datagram, so the kernel resolves the
-    /// address. Returns the MAC the reply carries, if any.
+    /// address. What comes back joins the probe set of that address.
     func arpTrigger(ip: String) async {
         guard SSDPDescriptionFetcher.isLANLocalAddress(ip) else { return }
         await limiter.acquire()
         defer { Task { await limiter.release() } }
-        _ = await netBIOSProbe.probe(ip: ip, pacer: udpPacer, timeout: arpTriggerTimeout)
+        let answers = await netBIOSProbe.probe(ip: ip, pacer: udpPacer, timeout: arpTriggerTimeout)
+        // A scan restart cancels the gate; its late answer must not land in the new scan's state.
+        guard !Task.isCancelled else { return }
+        triggerAnswers[ip] = answers
+    }
+
+    /// An answer from an address that was not the one asked, stored under its own address.
+    private func sendPartial(ip: String, _ enrichment: DeviceEnrichment?, netBIOSName: String? = nil) {
+        guard let enrichment, !Task.isCancelled else { return }
+        results.send(Result(ip: ip, enrichments: [enrichment], completesProbeSet: false, netBIOSName: netBIOSName))
+    }
+
+    private func sendOthers(_ answers: UDPAnswers<NetBIOSReply>) {
+        for (ip, replies) in Dictionary(grouping: answers.others, by: \.ip) {
+            let replies = replies.map(\.answer)
+            sendPartial(ip: ip, Self.enrichment(netBIOS: replies), netBIOSName: Self.computerName(replies))
+        }
     }
 
     /// A 2xx description fetch is a real TCP connection to the LOCATION port, so it is the one port an SSDP reply confirms.
@@ -330,6 +352,40 @@ final class DeviceEnrichmentCoordinator {
         return (facts.compactMap { $0 }, certificates)
     }
 
+    static func enrichment(ubiquiti r: UbiquitiDiscoveryReply) -> DeviceEnrichment {
+        DeviceEnrichment(mac: r.mac, manufacturer: "Ubiquiti Networks Inc.", inferredOS: r.model.map { "UniFi (\($0))" } ?? "UniFi OS",
+                         openPorts: [], source: .ubiquitiDiscovery, facts: facts(ubiquiti: r))
+    }
+
+    static func enrichment(asus r: ASUSDiscoveryReply) -> DeviceEnrichment {
+        DeviceEnrichment(mac: r.mac, manufacturer: "ASUS", inferredOS: r.model.map { "ASUS (\($0))" }, openPorts: [], source: .asusDiscovery, facts: facts(asus: r))
+    }
+
+    /// Every NBSTAT reply of one address as one enrichment, nil when nothing came. The first MAC leads and the others stay beside it.
+    static func enrichment(netBIOS replies: [NetBIOSReply], ttl: UInt8? = nil, incomplete: String? = nil) -> DeviceEnrichment? {
+        guard !replies.isEmpty || ttl != nil || incomplete != nil else { return nil }
+        let joined = join(replies)
+        var macs: [String] = []
+        for mac in replies.compactMap(\.mac) where !macs.contains(mac) { macs.append(mac) }
+        let values = [(DeviceFact.computerName, joined.computerName), ("Workgroup", joined.workgroup)] + joined.names.map { ("Names", $0.text) }
+            + [("Received TTL", ttl.map(String.init)), (DeviceFact.incomplete, incomplete)]
+        return DeviceEnrichment(mac: macs.first, manufacturer: macs.first.flatMap(OUIDatabase.shared.manufacturer(for:)), inferredOS: nil, openPorts: [], source: .netBIOS,
+                                facts: facts(.netBIOS, values), otherMACs: Array(macs.dropFirst()))
+    }
+
+    static func computerName(_ replies: [NetBIOSReply]) -> String? { join(replies).computerName }
+
+    private static func join(_ replies: [NetBIOSReply]) -> NetBIOSReply {
+        var names: [NetBIOSName] = []
+        for name in replies.flatMap(\.names) where !names.contains(name) { names.append(name) }
+        return NetBIOSReply(mac: nil, names: names)
+    }
+
+    /// The count of replies past the limit, for the group of `source`.
+    private static func incomplete(_ text: String?, _ source: EnrichmentSource) -> [DeviceEnrichment] {
+        text.map { [DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: [], source: source, facts: facts(source, [(DeviceFact.incomplete, $0)]))] } ?? []
+    }
+
     static func facts(ubiquiti r: UbiquitiDiscoveryReply) -> [DeviceFact] {
         facts(.ubiquitiDiscovery, [("Model", r.model), ("Firmware", r.firmware), ("Host name", r.hostname), ("Serial", r.serial)])
     }
@@ -365,15 +421,16 @@ final class DeviceEnrichmentCoordinator {
     func cancelAll() {
         for task in activeTasks.values { task.cancel() }
         activeTasks.removeAll()
+        triggerAnswers.removeAll()
     }
 
-    private func limitedUbiquitiProbe(ip: String) async -> UbiquitiDiscoveryReply? {
+    private func limitedUbiquitiProbe(ip: String) async -> UDPAnswers<UbiquitiDiscoveryReply> {
         await limiter.acquire()
         defer { Task { await limiter.release() } }
         return await ubiquitiProbe.probe(ip: ip, pacer: udpPacer, timeout: probeTimeout)
     }
 
-    private func limitedASUSProbe(ip: String) async -> ASUSDiscoveryReply? {
+    private func limitedASUSProbe(ip: String) async -> UDPAnswers<ASUSDiscoveryReply> {
         await limiter.acquire()
         defer { Task { await limiter.release() } }
         return await asusProbe.probe(ip: ip, pacer: udpPacer, timeout: probeTimeout)
@@ -391,18 +448,15 @@ final class DeviceEnrichmentCoordinator {
         return await googleWifiProbe.probe(ip: ip, timeout: googleWifiTimeout)
     }
 
-    private func limitedNetBIOSProbe(ip: String) async -> NetBIOSReply? {
+    private func limitedNetBIOSProbe(ip: String) async -> UDPAnswers<NetBIOSReply> {
         await limiter.acquire()
         defer { Task { await limiter.release() } }
         return await netBIOSProbe.probe(ip: ip, pacer: udpPacer, timeout: probeTimeout)
     }
 
-    private func limitedTTLProbe(ip: String) async -> String? {
+    private func limitedTTLProbe(ip: String) async -> (ttl: UInt8?, answers: UDPAnswers<NetBIOSReply>) {
         await limiter.acquire()
         defer { Task { await limiter.release() } }
-        // TTLProbe now sends a real NBSTAT-to-port-137 query (Task 8 was redesigned -
-        // the original ICMP-unreachable mechanism cannot work on Darwin) and so takes
-        // a pacer like the other two UDP probes.
         return await ttlProbe.probe(ip: ip, pacer: udpPacer, timeout: probeTimeout)
     }
 

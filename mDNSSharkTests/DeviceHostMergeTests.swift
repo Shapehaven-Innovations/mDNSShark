@@ -817,4 +817,24 @@ struct DeviceHostMergeTests {
         let facts = try #require(vm.devices.first?.facts)
         #expect(Set(facts.map(\.value)) == ["B", "Acme", "2 more values"] && facts.count == 3)
     }
+
+    @Test("the NetBIOS computer name ranks after the UPnP name and before the router's, and is remembered for three scans")
+    func netBIOSNameOrder() {
+        let row = sweepRow("10.10.30.61")
+        func name(_ upnp: String?, _ netBIOS: String?, _ router: String?) -> String? {
+            func names(_ name: String?) -> [String: String] { name.map { ["10.10.30.61": $0] } ?? [:] }
+            return NetworkScanViewModel.plan(raw: [row], own: .init(primary: [], all: []), remembered: [:], upnpNames: names(upnp), netBIOSNames: names(netBIOS), routerNames: names(router)).fallbackNameByIP["10.10.30.61"]
+        }
+        #expect(name("TV", "FRONTDESK-PC", "a.lan") == "TV" && name(nil, "FRONTDESK-PC", "a.lan") == "FRONTDESK-PC" && name(nil, nil, "a.lan") == "a.lan")
+        let vm = viewModel()
+        vm.apply(raw: [row])
+        vm.ingestEnrichment(ip: "10.10.30.61", enrichments: [], netBIOSName: "FRONTDESK-PC")
+        #expect(vm.devices.first?.hostname == "FRONTDESK-PC" && vm.freshNetBIOSName(forAddresses: ["10.10.30.61"]) == "FRONTDESK-PC")
+        for scan in 1...4 {
+            vm.resetForNewScan()
+            vm.apply(raw: [row])
+            #expect(vm.devices.first?.hostname == (scan <= 3 ? "FRONTDESK-PC" : "10.10.30.61"))
+            #expect(vm.freshNetBIOSName(forAddresses: ["10.10.30.61"]) == nil)
+        }
+    }
 }
