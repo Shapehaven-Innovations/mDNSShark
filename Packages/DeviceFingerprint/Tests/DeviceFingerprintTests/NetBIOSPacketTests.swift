@@ -87,10 +87,7 @@ final class NetBIOSPacketTests: XCTestCase {
         let bytes = makeReplyBytes(numNames: 0, afterNumNames: [0xFC, 0xEC, 0xDA, 0x01, 0x02, 0x03])
         let reply = NetBIOSPacket.decode(Data(bytes))
         XCTAssertEqual(reply?.mac, "fc:ec:da:01:02:03")
-        // decode() never populates the name field: documented behavior, not
-        // just an omission, so pin it down explicitly rather than leaving it
-        // to whatever the struct's default happens to be.
-        XCTAssertNil(reply?.name)
+        XCTAssertEqual(reply?.names, [])
     }
 
     func test_decodesMacAfterMultipleNodeNameEntries_notFromInsideNames() {
@@ -154,12 +151,36 @@ final class NetBIOSPacketTests: XCTestCase {
         XCTAssertEqual(reply?.mac, "fc:ec:da:01:02:03")
     }
 
-    func test_allZeroMacBytes_decodesAsAllZeroMacString() {
-        // Not a malformed-input case, but pins down that an all-zero unit ID
-        // is decoded faithfully rather than being treated as "absent".
-        let bytes = makeReplyBytes(numNames: 0, afterNumNames: [0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
+    func test_allZeroMacGivesNoMacAndKeepsTheNames() {
+        let reply = NetBIOSPacket.decode(Data(makeReplyBytes(numNames: 1, afterNumNames: nodeNameEntry("NAS") + [UInt8](repeating: 0, count: 6))))
+        XCTAssertNotNil(reply)
+        XCTAssertNil(reply?.mac)
+        XCTAssertEqual(reply?.names.map(\.name), ["NAS"])
+    }
+
+    // MARK: - Names
+
+    private func entry(_ name: String, _ suffix: UInt8, group: Bool = false) -> [UInt8] {
+        nodeNameEntry(name).prefix(15) + [suffix, group ? 0x84 : 0x04, 0x00]
+    }
+
+    func test_namesRolesAndMAC() {
+        let bytes = makeReplyBytes(numNames: 3, afterNumNames: entry("FRONTDESK-PC", 0) + entry("OFFICE", 0, group: true) + entry("FRONTDESK-PC", 0x20) + [0x02, 0, 0x5E, 0, 0x53, 0x10])
         let reply = NetBIOSPacket.decode(Data(bytes))
-        XCTAssertEqual(reply?.mac, "00:00:00:00:00:00")
+        XCTAssertEqual(reply, NetBIOSReply(mac: "02:00:5e:00:53:10", names: [NetBIOSName(name: "FRONTDESK-PC", suffix: 0, isGroup: false), NetBIOSName(name: "OFFICE", suffix: 0, isGroup: true),
+                                                                             NetBIOSName(name: "FRONTDESK-PC", suffix: 0x20, isGroup: false)]))
+        XCTAssertEqual(reply?.computerName, "FRONTDESK-PC")
+        XCTAssertEqual(reply?.workgroup, "OFFICE")
+        XCTAssertEqual(reply?.names.map(\.text), ["FRONTDESK-PC <00> Workstation", "OFFICE <00> Workgroup or domain", "FRONTDESK-PC <20> File server"])
+        XCTAssertEqual(NetBIOSName(name: "A", suffix: 0xBE, isGroup: false).text, "A <BE>")
+        XCTAssertEqual(NetBIOSReply(mac: nil, names: [NetBIOSName(name: "NAS", suffix: 0x20, isGroup: false)]).computerName, "NAS")
+    }
+
+    func test_255NamesDecode() {
+        let bytes = makeReplyBytes(numNames: 255, afterNumNames: (0..<255).flatMap { entry("N\($0)", 0) } + [2, 0, 0, 0, 0, 1])
+        XCTAssertEqual(bytes.count, 4_653)
+        XCTAssertEqual(NetBIOSPacket.decode(Data(bytes))?.names.count, 255)
+        XCTAssertNil(NetBIOSPacket.decode(Data(bytes.prefix(4_000))))
     }
 
     // MARK: - Plausibility-check coverage (added alongside the offset fix,

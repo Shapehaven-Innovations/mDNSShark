@@ -139,9 +139,12 @@ struct FindingDetailView: View {
             if let vendor = finding.vendor { SeenRow(label: "Vendor", value: vendor, splitsList: false) }
             if let port { SeenRow(label: live == nil ? "Port open earlier" : "Open port", value: "\(port)/tcp") }
             if let device, let port {
-                let facts = device.facts.filter { $0.port == port }
-                ForEach(facts, id: \.self) { SeenRow(label: $0.label, value: $0.value) }
-                if facts.isEmpty, live != nil { SeenRow(label: "Answer", value: "Accepted a connection") }
+                let group = ReceivedDetails.groups(device.facts.filter { $0.port == port }).first
+                ForEach(group?.main ?? [], id: \.self) { SeenRow(fact: $0) }
+                if let group, !group.more.isEmpty {
+                    FoldRow(group.moreTitle) { ForEach(group.more, id: \.self) { SeenRow(fact: $0) } }
+                }
+                if group == nil, live != nil { SeenRow(label: "Answer", value: "Accepted a connection") }
             }
             SeenRow(label: "Found by", value: finding.source.foundBy)
             if let first = finding.firstSeen { SeenRow(label: "On record since", value: first.formatted(date: .abbreviated, time: .shortened)) }
@@ -200,14 +203,17 @@ private struct SeenRow: View {
     /// A long list, such as SSH algorithms, gets one line per name, so no name is broken.
     private var items: [String] { splitsList && value.count > 40 ? value.components(separatedBy: ", ") : [] }
 
+    /// Beside a very long value the label would be far out of sight.
+    private var isStacked: Bool { items.count > 1 || value.count > ReceivedDetails.longValue }
+
     @ViewBuilder var body: some View {
-        if items.count > 1 { list } else { single }
+        if isStacked { list } else { single }
     }
 
     private var list: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label).foregroundStyle(.secondary)
-            ForEach(items, id: \.self) { Text(verbatim: $0.wrappingWithoutHyphens(longerThan: 24)).monospaced() }
+            ForEach(Array((items.count > 1 ? items : [value]).enumerated()), id: \.offset) { Text(verbatim: $0.element.wrappingWithoutHyphens(longerThan: 24)).monospaced() }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: "\(label), \(value)"))
@@ -227,6 +233,11 @@ private struct SeenRow: View {
     }
 
     private var copyButton: some View { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = value } }
+}
+
+private extension SeenRow {
+    /// Only a value the app put together is a list; a header or a page text keeps its commas.
+    init(fact: DeviceFact) { self.init(label: fact.label, value: fact.value, splitsList: fact.part == .other) }
 }
 
 /// The flaws of one group, each linked to its NVD page.

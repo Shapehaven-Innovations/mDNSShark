@@ -6,10 +6,29 @@ public struct HTTPBannerInfo: Equatable {
     public let authRealm: String?
     /// The numeric status of the response's first line ("HTTP/1.1 301 ..." gives 301), nil when there is no status line.
     public let statusCode: Int?
+    /// The code and the words after it as received, "401 Unauthorized". Also set when the code is none a standard knows.
+    public var statusText: String?
     /// The `Location:` header value exactly as received.
     public let location: String?
     /// True when the part of the page that was read has a password input.
     public let hasPasswordField: Bool
+    /// Every header line in order, repeats included, under the name the device used.
+    public var headers: [(name: String, value: String)] = []
+    /// Every realm the login headers name; `authRealm` is the first.
+    public var realms: [String] = []
+    public var cookieNames: [String] = []
+    public var generator: String?
+    /// What the body holds beside the title, each part with its label.
+    public var page: [(label: String, value: String)] = []
+
+    public static func == (a: Self, b: Self) -> Bool {
+        a.server == b.server && a.title == b.title && a.authRealm == b.authRealm && a.statusCode == b.statusCode && a.statusText == b.statusText && a.location == b.location
+            && a.hasPasswordField == b.hasPasswordField && a.realms == b.realms && a.cookieNames == b.cookieNames && a.generator == b.generator
+            && a.headers.elementsEqual(b.headers, by: ==) && a.page.elementsEqual(b.page, by: ==)
+    }
+
+    /// The `Location` of a 301, 302, 303, 307 or 308 answer, nil for any other.
+    public var redirectLocation: String? { statusCode.map([301, 302, 303, 307, 308].contains) == true ? location : nil }
 
     /// What marks the answer as a login or admin page, nil when nothing does. An error page or a redirect is never one.
     public var loginSign: String? {
@@ -48,106 +67,108 @@ public enum HTTPBannerParser {
             return HTTPBannerInfo(server: nil, title: nil, authRealm: nil)
         }
 
-        // Decode leniently: a truncated read can split a multi-byte UTF-8
-        // sequence, so fall back to Latin-1 (which never fails to decode)
-        // rather than giving up on the whole response.
-        guard let text = String(data: response, encoding: .utf8)
-            ?? String(data: response, encoding: .isoLatin1) else {
-            return HTTPBannerInfo(server: nil, title: nil, authRealm: nil)
+        let parts = HTTPReplyParts(response)
+        let head = Head(parts.head)
+        var bytes = parts.body ?? Data()
+        if head.isChunked, let joined = HTTPReplyParts.joined(bytes) { bytes = joined.data }
+        let body = text(bytes)
+        var info = HTTPBannerInfo(server: head.first("server"), title: extractTitle(body), authRealm: head.realms.first,
+                                  statusCode: head.statusCode, location: head.first("location"),
+                                  hasPasswordField: body.range(of: "type\\s*=\\s*[\"']?password", options: [.regularExpression, .caseInsensitive]) != nil)
+        info.statusText = head.statusText
+        info.headers = head.lines
+        info.realms = head.realms
+        for name in head.all("set-cookie").compactMap(cookieName) where !info.cookieNames.contains(name) { info.cookieNames.append(name) }
+        if head.isHTML || (head.first("content-type") == nil && looksLikeHTML(body)) {
+            let page = HTMLPage(body)
+            info.generator = page.generator
+            info.page = (page.generator.map { [("Generator", $0)] } ?? []) + page.headings.map { ("Heading", $0) } + page.metas.map { (metaPrefix + $0.name, $0.value) }
+                + (page.text.isEmpty ? [] : [("Page text", page.text)]) + page.scripts.map { ("Script", $0) } + page.styles.map { ("Style", $0) }
+                + page.paths.map { ("Path", $0) } + page.comments.map { ("Comment", $0) }
+        } else if !bytes.isEmpty {
+            info.page = [("Body", String(data: bytes, encoding: .utf8) ?? trimmedUTF8(bytes) ?? hex(bytes))]
         }
-
-        // Split header block from body on the first blank line. HTTP uses
-        // CRLF, but be tolerant of bare LF too. If there's no blank-line
-        // separator at all, treat the whole thing as headers-less body text
-        // (still worth scanning for a <title>).
-        let headerBlock: String
-        let body: String
-        if let range = text.range(of: "\r\n\r\n") {
-            headerBlock = String(text[text.startIndex..<range.lowerBound])
-            body = String(text[range.upperBound...])
-        } else if let range = text.range(of: "\n\n") {
-            headerBlock = String(text[text.startIndex..<range.lowerBound])
-            body = String(text[range.upperBound...])
-        } else {
-            headerBlock = ""
-            body = text
-        }
-
-        let headers = parseHeaders(headerBlock)
-        let server = headers["server"]
-        let authRealm = headers["www-authenticate"].flatMap(extractRealm)
-        let title = extractTitle(body)
-
-        return HTTPBannerInfo(server: server, title: title, authRealm: authRealm,
-                              statusCode: statusCode(ofHeaderBlock: headerBlock), location: headers["location"],
-                              hasPasswordField: body.range(of: "type\\s*=\\s*[\"']?password", options: [.regularExpression, .caseInsensitive]) != nil)
+        return info
     }
 
-    /// The status code from a leading "HTTP/x.y NNN ..." line, nil for anything else.
-    private static func statusCode(ofHeaderBlock block: String) -> Int? {
-        guard let firstLine = block.split(whereSeparator: { $0 == "\r\n" || $0 == "\n" }).first else { return nil }
-        let parts = firstLine.split(separator: " ", omittingEmptySubsequences: true)
-        guard parts.count >= 2, parts[0].uppercased().hasPrefix("HTTP/"), let code = Int(parts[1]), (100...599).contains(code) else { return nil }
-        return code
+    static let metaPrefix = "Meta "
+
+    /// The name of the cookie a `Set-Cookie` value sets.
+    public static func cookieName(_ value: String) -> String? {
+        let name = value.prefix { $0 != ";" && $0 != "=" }.trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? nil : name
     }
 
-    /// The `Location` of a 301, 302, 303, 307 or 308 response, nil for any other answer.
-    public static func redirectLocation(_ response: Data) -> String? {
-        guard let info = parse(response), let code = info.statusCode, [301, 302, 303, 307, 308].contains(code) else { return nil }
-        return info.location
+    /// Lower case with spaces, "ff fd 01".
+    public static func hex(_ data: Data) -> String { data.map { String(format: "%02x", $0) }.joined(separator: " ") }
+
+    /// UTF-8, also when the read ended inside a character, else Latin-1, which never fails.
+    static func text(_ data: Data) -> String {
+        String(data: data, encoding: .utf8) ?? trimmedUTF8(data) ?? String(data: data, encoding: .isoLatin1) ?? ""
     }
 
-    /// Splits a header block into a lowercase-keyed name->value map. Skips
-    /// the request/status line (no ":" or it's the first line and doesn't
-    /// look like "name: value"), and any line that isn't well-formed.
-    private static func parseHeaders(_ block: String) -> [String: String] {
-        var result: [String: String] = [:]
-        let lines = block.split(whereSeparator: { $0 == "\r\n" || $0 == "\n" })
-        for rawLine in lines {
-            let line = rawLine.trimmingCharacters(in: .whitespaces)
-            guard let colonIndex = line.firstIndex(of: ":") else { continue }
-            let name = line[line.startIndex..<colonIndex]
-                .trimmingCharacters(in: .whitespaces)
-                .lowercased()
-            guard !name.isEmpty else { continue }
-            // A status line ("HTTP/1.1 401 Unauthorized") has no colon, so
-            // it's already skipped by the guard above; nothing further to
-            // exclude here.
-            let value = line[line.index(after: colonIndex)...]
-                .trimmingCharacters(in: .whitespaces)
-            guard !value.isEmpty else { continue }
-            // First-wins: don't let a duplicate/continuation header clobber
-            // the first value seen.
-            if result[name] == nil {
-                result[name] = value
+    private static func trimmedUTF8(_ data: Data) -> String? {
+        (1...3).lazy.filter { $0 < data.count && data[data.endIndex - $0] >= 0x80 }.compactMap { String(data: data.dropLast($0), encoding: .utf8) }.first
+    }
+
+    private static func looksLikeHTML(_ body: String) -> Bool {
+        body.range(of: "<(!doctype html|html|head|title|body|meta|script|h[1-6]|p|div|form|frameset)[\\s>]", options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// The status line and headers of a reply.
+    struct Head {
+        let statusCode: Int?
+        let statusText: String?
+        private(set) var lines: [(name: String, value: String)] = []
+
+        init(_ data: Data) {
+            let block = HTTPBannerParser.text(data)
+            statusText = HTTPBannerParser.statusText(ofHeaderBlock: block)
+            statusCode = statusText?.split(separator: " ").first.flatMap { Int($0) }.flatMap { (100...599).contains($0) ? $0 : nil }
+            for (index, raw) in block.split(whereSeparator: { $0 == "\r\n" || $0 == "\n" }).enumerated() {
+                let line = raw.trimmingCharacters(in: .whitespaces)
+                guard !line.isEmpty, !(index == 0 && line.uppercased().hasPrefix("HTTP/")) else { continue }
+                // An indented line continues the one before it.
+                if raw.first == " " || raw.first == "\t", !lines.isEmpty {
+                    lines[lines.count - 1].value += " " + line
+                } else if let colon = line.firstIndex(of: ":"), colon != line.startIndex {
+                    lines.append((line[..<colon].trimmingCharacters(in: .whitespaces), line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)))
+                } else {
+                    lines.append(("Header line", line))
+                }
             }
         }
-        return result
+
+        func all(_ name: String) -> [String] { lines.filter { $0.name.lowercased() == name && !$0.value.isEmpty }.map(\.value) }
+        func first(_ name: String) -> String? { all(name).first }
+
+        var realms: [String] { all("www-authenticate").flatMap(HTTPBannerParser.realms) }
+        var isChunked: Bool { all("transfer-encoding").contains { $0.lowercased().contains("chunked") } }
+        var contentLength: Int? { first("content-length").flatMap(Int.init).flatMap { $0 >= 0 ? $0 : nil } }
+        var isHTML: Bool { first("content-type")?.lowercased().contains("html") == true }
     }
 
-    /// Pulls the `realm="..."` (or unquoted `realm=...`) portion out of a
-    /// `WWW-Authenticate` header value, e.g.
-    /// `Basic realm="NETGEAR R7000"` -> "NETGEAR R7000".
-    private static func extractRealm(_ headerValue: String) -> String? {
-        guard let range = headerValue.range(of: "realm=", options: .caseInsensitive) else {
-            return nil
+    /// What follows the version in a leading "HTTP/x.y NNN ..." line, nil for anything else.
+    private static func statusText(ofHeaderBlock block: String) -> String? {
+        guard let line = block.split(whereSeparator: { $0 == "\r\n" || $0 == "\n" }).first?.trimmingCharacters(in: .whitespaces), line.uppercased().hasPrefix("HTTP/"),
+              let space = line.firstIndex(of: " ") else { return nil }
+        return line[space...].trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Every `realm="..."` or `realm=...` in a login header, which can offer several schemes.
+    public static func realms(_ header: String) -> [String] {
+        var found: [String] = [], rest = header[...]
+        while let range = rest.range(of: "realm=", options: .caseInsensitive) {
+            rest = rest[range.upperBound...]
+            let isQuoted = rest.first == "\""
+            if isQuoted { rest = rest.dropFirst() }
+            // A quote that never closes takes what is left.
+            let end = rest.firstIndex(of: isQuoted ? "\"" : ",") ?? rest.endIndex
+            let value = rest[..<end].trimmingCharacters(in: .whitespaces)
+            if !value.isEmpty { found.append(value) }
+            rest = rest[end...]
         }
-        var rest = headerValue[range.upperBound...]
-        if rest.first == "\"" {
-            rest = rest.dropFirst()
-            guard let endQuote = rest.firstIndex(of: "\"") else {
-                // Unterminated quote: take whatever remains rather than nil.
-                let value = rest.trimmingCharacters(in: .whitespaces)
-                return value.isEmpty ? nil : value
-            }
-            let value = String(rest[rest.startIndex..<endQuote])
-            return value.isEmpty ? nil : value
-        } else {
-            // Unquoted realm; ends at the next comma or end of string.
-            let end = rest.firstIndex(of: ",") ?? rest.endIndex
-            let value = rest[rest.startIndex..<end].trimmingCharacters(in: .whitespaces)
-            return value.isEmpty ? nil : value
-        }
+        return found
     }
 
     /// Pulls the content of an HTML `<title>` element, case-insensitively,
@@ -168,5 +189,27 @@ public enum HTTPBannerParser {
         let content = body[openEnd.upperBound..<closeRange.lowerBound]
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
+extension HTTPBannerInfo {
+    /// Headers the app looks for by name, so their label is the app's.
+    private static let known = ["Set-Cookie", "X-Powered-By", "WWW-Authenticate"]
+
+    /// Everything the reply held, as shown under its port.
+    public func facts(port: Int) -> [DeviceFact] {
+        func fact(_ label: String, _ value: String?, _ part: DeviceFact.Part = .other, isDeviceLabel: Bool = false) -> DeviceFact? {
+            DeviceFact(label: label, value: value, source: .portBanner, port: port, part: part, isDeviceLabel: isDeviceLabel)
+        }
+        var facts = [fact("Status", statusText ?? statusCode.map(String.init)), fact("Server", server), fact("Title", title), fact("Realm", authRealm), fact(DeviceFact.loginPage, loginSign)]
+        var showsServer = false
+        for (name, value) in headers {
+            // The first one is the "Server" row above.
+            if !showsServer, name.lowercased() == "server", value == server { showsServer = true; continue }
+            let known = Self.known.first { $0.lowercased() == name.lowercased() }
+            facts.append(fact(known ?? name, value.isEmpty ? "(empty)" : value, .header, isDeviceLabel: known == nil))
+        }
+        facts += page.map { fact($0.label, $0.value, .page, isDeviceLabel: $0.label.hasPrefix(HTTPBannerParser.metaPrefix)) }
+        return facts.compactMap { $0 }
     }
 }

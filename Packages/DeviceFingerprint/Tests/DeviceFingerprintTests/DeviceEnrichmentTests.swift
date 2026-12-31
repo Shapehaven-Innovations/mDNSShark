@@ -163,6 +163,16 @@ final class DeviceEnrichmentTests: XCTestCase {
         XCTAssertEqual(result.inferredOS, "Google Wifi (15068.66.1)")
     }
 
+    func test_groundTruthWithOnlyFacts_doesNotHideOneThatNamesTheDevice() {
+        let existing = EnrichedFields(mac: nil, manufacturer: "Espressif", inferredOS: nil, openPorts: [])
+        let unread = DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: [], source: .ubiquitiDiscovery,
+                                      facts: [DeviceFact(label: "Reply not decoded", value: "ff", source: .ubiquitiDiscovery)].compactMap { $0 })
+        let named = DeviceEnrichment(mac: nil, manufacturer: "Linksys", inferredOS: nil, openPorts: [], source: .jnapHnapDiscovery)
+        let result = merge(existing: existing, incoming: [unread, named])
+        XCTAssertEqual(result.manufacturer, "Linksys")
+        XCTAssertEqual(result.facts.map(\.value), ["ff"])
+    }
+
     func test_jnapHnapBeatsGoogleWifi_whenBothGroundTruthSourcesAnswer() {
         // jnapHnapDiscovery (rawValue 2) is declared before
         // googleWifiDiscovery (rawValue 3), so it's the stronger of the two
@@ -203,9 +213,12 @@ final class DeviceEnrichmentTests: XCTestCase {
         XCTAssertEqual(EnrichmentSource.googleWifiDiscovery.rawValue, 3)
         XCTAssertEqual(EnrichmentSource.arpTableLookup.rawValue, 4)
         XCTAssertEqual(EnrichmentSource.ouiLookup.rawValue, 5)
-        XCTAssertEqual(EnrichmentSource.ssdpDescription.rawValue, 6)
-        XCTAssertEqual(EnrichmentSource.portBanner.rawValue, 7)
-        XCTAssertEqual(EnrichmentSource.ttlGuess.rawValue, 8)
+        XCTAssertEqual(EnrichmentSource.netBIOS.rawValue, 6)
+        XCTAssertEqual(EnrichmentSource.ssdpDescription.rawValue, 7)
+        XCTAssertEqual(EnrichmentSource.ssdpReply.rawValue, 8)
+        XCTAssertEqual(EnrichmentSource.portBanner.rawValue, 9)
+        XCTAssertEqual(EnrichmentSource.reverseDNS.rawValue, 10)
+        XCTAssertEqual(EnrichmentSource.ttlGuess.rawValue, 11)
         XCTAssertTrue(EnrichmentSource.asusDiscovery.isGroundTruth)
         XCTAssertTrue(EnrichmentSource.googleWifiDiscovery.isGroundTruth)
         XCTAssertTrue(EnrichmentSource.googleWifiDiscovery < EnrichmentSource.ouiLookup)
@@ -315,10 +328,10 @@ final class DeviceEnrichmentTests: XCTestCase {
 
     private var empty: EnrichedFields { EnrichedFields(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: []) }
 
-    func test_facts_unionAcrossSources_strongestWinsOnSameKey() {
+    func test_facts_unionAcrossSources_keepsBothStrongestFirst() {
         let banner = facts([DeviceFact(label: "Server", value: "nginx", source: .portBanner, port: 80)], .portBanner)
         let ssdp = facts([DeviceFact(label: "Server", value: "Linux UPnP/1.0", source: .ssdpDescription, port: 80)], .ssdpDescription)
-        XCTAssertEqual(merge(existing: empty, incoming: [banner, ssdp]).facts.map(\.value), ["Linux UPnP/1.0"])
+        XCTAssertEqual(merge(existing: empty, incoming: [banner, ssdp]).facts.map(\.value), ["Linux UPnP/1.0", "nginx"])
     }
 
     func test_facts_perPortKeysDoNotCollide() {
@@ -344,7 +357,7 @@ final class DeviceEnrichmentTests: XCTestCase {
         XCTAssertEqual(DeviceFact(label: "Banner", value: "SSH-2.0-dropbear\r\n", source: .portBanner)?.value, "SSH-2.0-dropbear")
         XCTAssertNil(DeviceFact(label: "Banner", value: " \r\n", source: .portBanner))
         XCTAssertNil(DeviceFact(label: "Banner", value: nil, source: .portBanner))
-        XCTAssertEqual(DeviceFact(label: "Title", value: String(repeating: "x", count: 600), source: .portBanner)?.value.count, 513)
+        XCTAssertEqual(DeviceFact(label: "Title", value: String(repeating: "x", count: 600), source: .portBanner)?.value.count, 600)
     }
 
     func test_mergeWithoutFactsStaysEmpty() {

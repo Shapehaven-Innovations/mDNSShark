@@ -9,6 +9,12 @@ enum ConnectionRefusal {
         return code == .ECONNREFUSED
     }
 
+    /// A connection the other side dropped. It proves a host, but says nothing about the port.
+    static func isReset(_ error: NWError, unsatisfiedReason: NWPath.UnsatisfiedReason?) -> Bool {
+        guard unsatisfiedReason != .localNetworkDenied, case .posix(let code) = error else { return false }
+        return code == .ECONNRESET
+    }
+
     /// Whether the relay may reset a SYN whose upstream connection failed. On the captured LAN only a real refusal does,
     /// so the app's sweep never reads a dead address as one that refused.
     static func relaySendsReset(to destinationIP: String, lanRoute: LANIPv4Route?, error: NWError?,

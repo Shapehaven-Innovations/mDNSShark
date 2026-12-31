@@ -4,25 +4,71 @@ import DeviceFingerprint
 
 /// The wording around values a device sent. The values themselves are never reworded.
 enum ReceivedDetails {
-    /// Values by port, then those from discovery protocols in the order they were kept.
-    static func ordered(_ facts: [DeviceFact]) -> [DeviceFact] {
-        let ported = facts.enumerated().filter { $0.element.port != nil }
-            .sorted { ($0.element.port ?? 0, $0.offset) < ($1.element.port ?? 0, $1.offset) }.map(\.element)
-        return ported + facts.filter { $0.port == nil }
+    /// Longer values are folded, whatever they are.
+    static let longValue = 512
+    private static let shownWithoutMain = 3
+
+    /// What one port or one protocol answer sent: the main values, and the rest behind a fold.
+    struct Group: Identifiable, Equatable {
+        let id: String
+        let title: String
+        var main: [DeviceFact]
+        var more: [DeviceFact]
+        /// "Port 80: 14 more, 1 cut".
+        var moreTitle: String
     }
 
-    /// "Port 80 Server" or "UPnP Model".
-    static func label(_ fact: DeviceFact) -> String {
-        if let port = fact.port { return "Port \(port) \(fact.label)" }
-        switch fact.source {
-        case .ssdpDescription: return "UPnP \(fact.label)"
-        case .ubiquitiDiscovery: return "UniFi \(fact.label)"
-        case .asusDiscovery: return "ASUS \(fact.label)"
-        case .jnapHnapDiscovery: return "Router \(fact.label)"
-        case .googleWifiDiscovery: return "Google Wifi \(fact.label)"
-        case .samsungTV: return "Samsung TV \(fact.label)"
-        case .arpTableLookup, .ouiLookup, .portBanner, .ttlGuess: return fact.label
+    /// Ports ascending, then sources in the order they were kept.
+    static func groups(_ facts: [DeviceFact]) -> [Group] {
+        var order: [DeviceFact.GroupID] = []
+        var members: [DeviceFact.GroupID: [DeviceFact]] = [:]
+        for fact in facts {
+            if members[fact.group] == nil { order.append(fact.group) }
+            members[fact.group, default: []].append(fact)
         }
+        let ports = order.filter { $0.port != nil }.sorted { ($0.port ?? 0) < ($1.port ?? 0) }
+        return (ports + order.filter { $0.port == nil }).map { group($0, members[$0] ?? []) }
+    }
+
+    private static func group(_ id: DeviceFact.GroupID, _ facts: [DeviceFact]) -> Group {
+        func isLong(_ fact: DeviceFact) -> Bool { fact.value.count > longValue }
+        let hasMain = facts.contains { $0.isMain && !isLong($0) }
+        var main: [DeviceFact] = [], more: [DeviceFact] = [], longMain: [DeviceFact] = []
+        for fact in facts {
+            if !isLong(fact), hasMain ? fact.isMain : main.count < shownWithoutMain { main.append(fact) } else if fact.isMain { longMain.append(fact) } else { more.append(fact) }
+        }
+        more = longMain + more
+        if more.count == 1, !isLong(more[0]) { main += more; more = [] }
+        let title = title(id), cut = more.count(where: \.isCut)
+        return Group(id: title, title: title, main: main, more: more, moreTitle: "\(title): \(more.count) more" + (cut > 0 ? ", \(cut) cut" : ""))
+    }
+
+    private static func title(_ id: DeviceFact.GroupID) -> String {
+        if let port = id.port { return "Port \(port)" }
+        return [id.source.map(sourceName), id.origin].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    static func sourceName(_ source: EnrichmentSource) -> String {
+        switch source {
+        case .ssdpDescription: return "UPnP"
+        case .ssdpReply: return "SSDP"
+        case .netBIOS: return "NetBIOS"
+        case .ubiquitiDiscovery: return "UniFi"
+        case .asusDiscovery: return "ASUS"
+        case .jnapHnapDiscovery: return "Router"
+        case .googleWifiDiscovery: return "Google Wifi"
+        case .samsungTV: return "Samsung TV"
+        case .arpTableLookup: return "ARP"
+        case .ouiLookup: return "Bonjour"
+        case .reverseDNS: return "DNS"
+        case .portBanner: return "Port answer"
+        case .ttlGuess: return "TTL"
+        }
+    }
+
+    /// "Manufacturer (UPnP)" or "System (port 8080)", for a value that differs from the main one.
+    static func label(_ field: String, _ value: SourcedValue) -> String {
+        "\(field) (\(value.port.map { "port \($0)" } ?? sourceName(value.source)))"
     }
 
     /// True once this device's probes ran, so an empty card means nothing was sent rather than nothing was asked.
@@ -61,12 +107,30 @@ struct ReceivedDetailsCard: View {
                     if device.facts.isEmpty {
                         Text("Nothing beyond the port list was received.").font(.body).foregroundStyle(.secondary)
                     }
-                    ForEach(ReceivedDetails.ordered(device.facts), id: \.self) { fact in
-                        DetailRow(label: ReceivedDetails.label(fact), value: fact.value, literal: true)
-                    }
+                    ForEach(ReceivedDetails.groups(device.facts)) { ReceivedGroup(group: $0) }
                 }
             }
         }
+    }
+}
+
+private struct ReceivedGroup: View {
+    let group: ReceivedDetails.Group
+
+    var body: some View {
+        Text(verbatim: group.title).font(.body.weight(.semibold)).accessibilityAddTraits(.isHeader)
+        rows(group.main)
+        if !group.more.isEmpty {
+            DisclosureGroup {
+                LazyVStack(alignment: .leading, spacing: 10) { rows(group.more) }.padding(.top, 8)
+            } label: {
+                Text(verbatim: group.moreTitle).font(.body).multilineTextAlignment(.leading)
+            }
+        }
+    }
+
+    private func rows(_ facts: [DeviceFact]) -> some View {
+        ForEach(facts, id: \.self) { DetailRow(label: $0.label, value: $0.value, literal: true) }
     }
 }
 

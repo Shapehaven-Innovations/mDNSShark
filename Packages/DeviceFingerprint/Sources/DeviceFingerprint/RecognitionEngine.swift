@@ -20,7 +20,7 @@ public struct Recognition: Equatable, Sendable {
 
 public enum RecognitionEngine {
     /// Longer values are cut before matching, and the mark at the cut keeps a pattern from reading the cut as the end.
-    private static let maxLength = DeviceFact.maxValueLength
+    private static let maxLength = 512
 
     /// The strongest matching rule wins per answer, whatever order the evidence arrived in. A distribution gives way to a product found on it.
     public static func recognize(_ evidence: RecognitionEvidence, table: RecognitionTable = .bundled) -> Recognition {

@@ -1,5 +1,6 @@
 // mDNSShark/Models/PortsAndServices.swift
 import Foundation
+import DeviceFingerprint
 
 /// The literal lines of the device detail "Ports and Services" card.
 struct PortsAndServices: Equatable {
@@ -12,6 +13,10 @@ struct PortsAndServices: Equatable {
         var serviceTypes: [String] = []
         var isOpen = false
         var isRefused = false
+        /// "No answer" or why it failed, for an advertised port that did not open.
+        var failure: String?
+        /// What an open port adds to its state: "3 ms" or "3 ms, TLS failed".
+        var detail: String?
 
         var id: String { portText ?? serviceTypes.joined(separator: ",") }
         var portText: String? { port.map { "\($0)/\(transport)" } }
@@ -20,7 +25,11 @@ struct PortsAndServices: Equatable {
         var stateText: String {
             guard port != nil else { return "" }
             var states: [String] = []
-            if isOpen { states.append("Open Port") } else if isRefused { states.append("Closed Port (TCP RST)") }
+            if isOpen {
+                states += ["Open Port", detail].compactMap { $0 }
+            } else if isRefused {
+                states.append("Closed Port (TCP RST)")
+            } else if let failure { states.append(failure) }
             if !serviceTypes.isEmpty { states.append("Port Advertisement") }
             return states.joined(separator: ", ")
         }
@@ -56,14 +65,35 @@ struct PortsAndServices: Equatable {
                 portless[type] = Row(port: nil, transport: transport, serviceTypes: [type])
             }
         }
+        let states = device.portStates
+        func tlsText(_ port: Int) -> String? {
+            device.facts.first { $0.appLabel == DeviceFact.tlsError && $0.port == port }.map { $0.value == PortScanner.silentTLS ? "TLS: no answer" : "TLS failed" }
+        }
+        for (key, row) in ported where row.transport == "tcp" {
+            guard let port = row.port else { continue }
+            if row.isOpen {
+                let parts = [states.replyTimes[port].map(DiscoveredDevice.timeText), tlsText(port)].compactMap { $0 }
+                ported[key]?.detail = parts.isEmpty ? nil : parts.joined(separator: ", ")
+            }
+            if states.refused.contains(port) { ported[key]?.isRefused = true }
+            ported[key]?.failure = states.failed[port] ?? (states.timedOut.contains(port) ? "No answer" : nil)
+        }
         let byPort = ported.values.sorted { ($0.port ?? 0, $0.transport) < ($1.port ?? 0, $1.transport) }.map { row in
             var sorted = row
             sorted.serviceTypes.sort()
             return sorted
         }
         rows = byPort + portless.sorted { $0.key < $1.key }.map(\.value)
-        let answered = byPort.contains { $0.isOpen || $0.isRefused } || !device.bonjourServices.isEmpty || device.heardSSDP
-        notes = (device.heardSSDP ? [Self.ssdpLine] : [])
+        let answered = byPort.contains { $0.isOpen || $0.isRefused } || states.hasAnswer || !device.bonjourServices.isEmpty || device.heardSSDP
+        // A port with its own row is not repeated below. One address can refuse a port that is silent on another.
+        let shown = Set(byPort.filter { $0.transport == "tcp" }.compactMap(\.port))
+        let closed = Set(states.refused).subtracting(shown)
+        let failed = states.failed.filter { !shown.contains($0.key) && !closed.contains($0.key) }
+        let silent = Set(states.timedOut).subtracting(shown).subtracting(closed).subtracting(failed.keys)
+        func line(_ title: String, _ ports: [String]) -> [String] { ports.isEmpty ? [] : ["\(title): \(ports.joined(separator: ", "))"] }
+        notes = line("Closed (TCP RST)", closed.sorted().map(String.init)) + line("No answer", silent.sorted().map(String.init))
+            + line("Failed", failed.sorted { $0.key < $1.key }.map { "\($0.key) (\($0.value))" })
+            + (device.heardSSDP ? [Self.ssdpLine] : [])
             // The ".1" guess is not called the default gateway; only the one the system reports is.
             + (device.isAssumedGateway && device.isDefaultGateway == true && !answered ? [Self.silentGatewayLine] : [])
     }

@@ -55,7 +55,7 @@ struct LANFixture {
 
     /// `refused` is what a probe set that ran was refused on; nil stands for an address that was settled without probing.
     func settle(_ ip: String, _ enrichments: [DeviceEnrichment] = [], refused: [Int]? = nil, timedOut: [Int] = []) {
-        vm.ingestEnrichment(ip: ip, enrichments: enrichments, completesProbeSet: true, unopened: refused.map { .init(refused: $0, timedOut: timedOut) })
+        vm.ingestEnrichment(ip: ip, enrichments: enrichments, completesProbeSet: true, portStates: refused.map { .init(refused: $0, timedOut: timedOut) })
     }
 
     func observation(_ ip: String) -> LANObservation? {

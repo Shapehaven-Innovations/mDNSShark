@@ -78,7 +78,8 @@ extension NetworkScanViewModel {
         // Only a name this scan gave (host, advertisement, UPnP fetched now): never a remembered one, and never the address itself.
         let advertised = rows.filter { $0.serviceType.hasPrefix("_") }.map(\.identifier)
             .min { ($0.contains("@") ? 1 : 0, $0) < ($1.contains("@") ? 1 : 0, $1) }
-        let name = [hostName, advertised, freshUPnPName(forAddresses: group), freshRouterName(forAddresses: group)].compactMap { $0 }.first { $0 != row.ipAddress }
+        let name = [hostName, advertised, freshUPnPName(forAddresses: group), freshNetBIOSName(forAddresses: group),
+                    freshRouterName(forAddresses: group)].compactMap { $0 }.first { $0 != row.ipAddress }
         return LANObservation(rowID: row.id, name: name, ip: row.ipAddress, ipv4s: group.filter { !$0.contains(":") }.sorted(),
                               macs: macs, hostNames: hostNames, manufacturer: row.manufacturer, type: row.deviceType.rawValue,
                               settled: group.contains { settledIPsThisScan.contains($0) }, answered: answered, seenAt: seenAt,
@@ -88,13 +89,14 @@ extension NetworkScanViewModel {
 
     /// Nil unless a probe set ran on one of `addresses` this scan; carried results and skipped devices never count.
     private func probeSnapshot(rows: [NetworkScanner.Device], addresses: Set<String>, enrichments: [DeviceEnrichment]) -> LANProbeSnapshot? {
-        let probed = addresses.compactMap { unopenedPortsByIP[$0] }
+        let probed = addresses.compactMap { portStatesByIP[$0] }
         guard !probed.isEmpty else { return nil }
         var open = Set(enrichments.flatMap(\.openPorts)), refused = Set(probed.flatMap(\.refused))
         for answer in rows.compactMap(\.sweepAnswer) {
             switch answer {
             case .open(let port): open.insert(port)
             case .refused(let port): refused.insert(port)
+            case .reset: break
             }
         }
         // A sleeping iPhone closes this port, so it would read as a port change in every other scan.

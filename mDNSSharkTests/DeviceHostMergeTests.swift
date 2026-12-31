@@ -644,7 +644,7 @@ struct DeviceHostMergeTests {
 
     @Test("the redirect of a web port is read from the status line and Location header, and only for redirect statuses")
     func redirectLocationParsing() {
-        func answer(_ text: String) -> String? { HTTPBannerParser.redirectLocation(Data(text.utf8)) }
+        func answer(_ text: String) -> String? { HTTPBannerParser.parse(Data(text.utf8))?.redirectLocation }
         #expect(answer("HTTP/1.1 301 Moved Permanently\r\nLocation: https://10.10.30.1/\r\nServer: x\r\n\r\n") == "https://10.10.30.1/")
         #expect(answer("HTTP/1.0 302 Found\nlocation: http://10.10.30.1:8080/\n\n") == "http://10.10.30.1:8080/")
         #expect(answer("HTTP/1.1 200 OK\r\nLocation: https://10.10.30.1/\r\n\r\n") == nil)
@@ -796,5 +796,45 @@ struct DeviceHostMergeTests {
         #expect(NetworkScanner.preferredAddress(from: ["192.168.1.9", "192.168.1.10"]) == "192.168.1.9")
         #expect(NetworkScanner.preferredAddress(from: ["2001:db8::9", "2001:db8::1"]) == "2001:db8::1")
         #expect(NetworkScanner.preferredAddress(from: ["2001:db8::1", "2001:db8::9"]) == "2001:db8::1")
+    }
+
+    // MARK: - Values of an earlier scan
+
+    @Test("while a rescan runs, a new value replaces the earlier one of the same header, and an unanswered one stays")
+    func aNewValueReplacesTheCarriedOne() throws {
+        let vm = viewModel(), row = sweepRow("10.10.30.60")
+        func answer(_ facts: [DeviceFact?], _ notKept: Int) -> [DeviceEnrichment] {
+            [DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: [80], source: .portBanner, facts: facts.compactMap { $0 },
+                              notKept: [DeviceFact.GroupID(port: 80, source: nil): notKept])]
+        }
+        func date(_ value: String) -> DeviceFact? { DeviceFact(label: "Date", value: value, source: .portBanner, port: 80, part: .header, isDeviceLabel: true) }
+        vm.apply(raw: [row])
+        vm.ingestEnrichment(ip: "10.10.30.60", enrichments: answer([date("A"), DeviceFact(label: "Title", value: "Acme", source: .portBanner, port: 80)], 3))
+        vm.resetForNewScan()
+        vm.apply(raw: [row])
+        #expect(vm.devices.first?.facts.map(\.value) == ["A", "Acme", "3 more values"])
+        vm.ingestEnrichment(ip: "10.10.30.60", enrichments: answer([date("B")], 2), completesProbeSet: false)
+        let facts = try #require(vm.devices.first?.facts)
+        #expect(Set(facts.map(\.value)) == ["B", "Acme", "2 more values"] && facts.count == 3)
+    }
+
+    @Test("the NetBIOS computer name ranks after the UPnP name and before the router's, and is remembered for three scans")
+    func netBIOSNameOrder() {
+        let row = sweepRow("10.10.30.61")
+        func name(_ upnp: String?, _ netBIOS: String?, _ router: String?) -> String? {
+            func names(_ name: String?) -> [String: String] { name.map { ["10.10.30.61": $0] } ?? [:] }
+            return NetworkScanViewModel.plan(raw: [row], own: .init(primary: [], all: []), remembered: [:], upnpNames: names(upnp), netBIOSNames: names(netBIOS), routerNames: names(router)).fallbackNameByIP["10.10.30.61"]
+        }
+        #expect(name("TV", "FRONTDESK-PC", "a.lan") == "TV" && name(nil, "FRONTDESK-PC", "a.lan") == "FRONTDESK-PC" && name(nil, nil, "a.lan") == "a.lan")
+        let vm = viewModel()
+        vm.apply(raw: [row])
+        vm.ingestEnrichment(ip: "10.10.30.61", enrichments: [], netBIOSName: "FRONTDESK-PC")
+        #expect(vm.devices.first?.hostname == "FRONTDESK-PC" && vm.freshNetBIOSName(forAddresses: ["10.10.30.61"]) == "FRONTDESK-PC")
+        for scan in 1...4 {
+            vm.resetForNewScan()
+            vm.apply(raw: [row])
+            #expect(vm.devices.first?.hostname == (scan <= 3 ? "FRONTDESK-PC" : "10.10.30.61"))
+            #expect(vm.freshNetBIOSName(forAddresses: ["10.10.30.61"]) == nil)
+        }
     }
 }

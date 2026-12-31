@@ -1,8 +1,46 @@
 import Foundation
 
-public struct NetBIOSReply {
+/// One registered name with its suffix, which says what the name is for.
+public struct NetBIOSName: Equatable, Sendable {
+    public let name: String
+    public let suffix: UInt8
+    public let isGroup: Bool
+
+    public init(name: String, suffix: UInt8, isGroup: Bool) {
+        self.name = name; self.suffix = suffix; self.isGroup = isGroup
+    }
+
+    /// Nil for a suffix with no common meaning.
+    public var role: String? {
+        switch (suffix, isGroup) {
+        case (0x00, false): return "Workstation"
+        case (0x00, true): return "Workgroup or domain"
+        case (0x03, _): return "Messenger"
+        case (0x1B, _): return "Domain master browser"
+        case (0x1C, true): return "Domain controllers"
+        case (0x1D, _): return "Master browser"
+        case (0x1E, true): return "Browser elections"
+        case (0x20, _): return "File server"
+        default: return nil
+        }
+    }
+
+    /// "FRONTDESK-PC <20> File server".
+    public var text: String { ["\(name) <\(String(format: "%02X", suffix))>", role ?? (isGroup ? "Group" : nil)].compactMap { $0 }.joined(separator: " ") }
+}
+
+public struct NetBIOSReply: Equatable, Sendable {
+    /// Nil when the device sent zeros, as Samba does.
     public let mac: String?
-    public let name: String?
+    public let names: [NetBIOSName]
+
+    public init(mac: String?, names: [NetBIOSName] = []) {
+        self.mac = mac; self.names = names
+    }
+
+    /// The workstation name, else the file server's.
+    public var computerName: String? { (names.first { $0.suffix == 0x00 && !$0.isGroup } ?? names.first { $0.suffix == 0x20 && !$0.isGroup })?.name }
+    public var workgroup: String? { names.first { $0.suffix == 0x00 && $0.isGroup }?.name }
 }
 
 /// Encoder/decoder for a NetBIOS Name Service NBSTAT query/response
@@ -63,7 +101,14 @@ public enum NetBIOSPacket {
         let numNames = Int(bytes[56])
         let macOffset = 57 + 18 * numNames
         guard bytes.count >= macOffset + 6 else { return nil }
-        let mac = bytes[macOffset..<macOffset + 6].map { String(format: "%02x", $0) }.joined(separator: ":")
-        return NetBIOSReply(mac: mac, name: nil)
+        let unit = bytes[macOffset..<macOffset + 6]
+        let mac = unit.allSatisfy { $0 == 0 } ? nil : unit.map { String(format: "%02x", $0) }.joined(separator: ":")
+        // 15 characters padded with spaces, the suffix, and two flag bytes whose top bit marks a group.
+        let names = (0..<numNames).map { index in
+            let start = 57 + 18 * index, raw = Data(bytes[start..<start + 15])
+            let name = (String(data: raw, encoding: .utf8) ?? String(data: raw, encoding: .isoLatin1) ?? "").trimmingCharacters(in: CharacterSet(charactersIn: " \0"))
+            return NetBIOSName(name: name, suffix: bytes[start + 15], isGroup: bytes[start + 16] & 0x80 != 0)
+        }
+        return NetBIOSReply(mac: mac, names: names)
     }
 }

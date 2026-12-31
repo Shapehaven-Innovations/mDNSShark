@@ -220,12 +220,15 @@ struct DeviceDetailView: View {
                         if let note = device.macNote(vendorLookup: { OUIDatabase.shared.manufacturer(for: $0) }) {
                             Text(note).font(.body).foregroundColor(.secondary)
                         }
+                        otherValues("MAC Address", device.otherMACs, whole: true)
                         DetailRow(label: "Manufacturer", value: device.manufacturer ?? (device.hasLocallyAdministeredMAC ? "Unknown (private MAC)" : "Unknown"))
                         if let chip = device.chipMaker { DetailRow(label: "Network chip", value: chip) }
+                        otherValues("Manufacturer", device.otherManufacturers)
                         if let type = device.typeText { DetailRow(label: "Type", value: type) }
                         if device.isApplianceMaker { Text("Appliance maker (vendor name is on the appliance list)").font(.body).foregroundColor(.secondary) }
                         DetailRow(label: "Inferred OS", value: system.name ?? "Unknown")
                         if let reason = system.reason { Text(reason).font(.body).foregroundColor(.secondary) }
+                        otherValues("System", device.otherSystems)
                         if let time = device.replyTimeText, !isOwnPhone { DetailRow(label: "Reply time", value: time) }
                         if let name = device.routerName { DetailRow(label: "Router DNS name", value: name, selectable: true) }
                         if let server = device.ssdpServer { DetailRow(label: "Server header", value: server, selectable: true) }
@@ -267,6 +270,11 @@ struct DeviceDetailView: View {
         }
         .detailScreen("Device details")
         .opensFindings($openFinding, linksToDevice: false)
+    }
+
+    /// The values other sources gave, each named after its source.
+    private func otherValues(_ field: String, _ values: [SourcedValue], whole: Bool = false) -> some View {
+        ForEach(values, id: \.self) { DetailRow(label: ReceivedDetails.label(field, $0), value: $0.value, whole: whole, literal: !whole) }
     }
 
     private func findingRows(_ findings: [SecurityFinding]) -> some View {
@@ -390,14 +398,14 @@ struct DeviceDetailView: View {
                     if let draft = DevicePortRequest.draft(for: row, device: device) {
                         AdaptiveRow(spacing: 8) {
                             // The button takes the place of "Open Port", which it implies; stacked there is room for both.
-                            portLine(row, showsState: dynamicTypeSize.isAccessibilitySize)
+                            portLine(row, state: dynamicTypeSize.isAccessibilitySize ? row.stateText : row.detail ?? "")
                             Button("New request") { openRequest = .prepared(draft, note: nil) }
                                 .font(.body.weight(.semibold)).buttonStyle(.borderless).fixedSize(horizontal: false, vertical: true)
                                 .frame(minHeight: 44)
                                 .accessibilityLabel("New request to open port \(String(row.port ?? 0))")
                         }
                     } else {
-                        portLine(row)
+                        portLine(row, state: row.stateText)
                     }
                 }
                 ForEach(summary.notes, id: \.self) { Text($0).font(.body) }
@@ -414,7 +422,7 @@ struct DeviceDetailView: View {
     }
 
     /// One port line: three columns, stacked at accessibility text sizes where columns would break words apart.
-    private func portLine(_ row: PortsAndServices.Row, showsState: Bool = true) -> some View {
+    private func portLine(_ row: PortsAndServices.Row, state: String) -> some View {
         let stacked = dynamicTypeSize.isAccessibilitySize
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
                              : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
@@ -428,9 +436,11 @@ struct DeviceDetailView: View {
                 Text(verbatim: row.serviceTypes.joined(separator: ", ")).font(.body)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if showsState, !stacked || !row.stateText.isEmpty {
-                Text(row.stateText).font(.body).foregroundColor(.secondary)
+            if !state.isEmpty {
+                Text(verbatim: state).font(.body).foregroundColor(.secondary)
                     .multilineTextAlignment(stacked ? .leading : .trailing)
+                    // An empty column in the middle gives its room to the state.
+                    .layoutPriority(row.serviceTypes.isEmpty ? 1 : 0)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

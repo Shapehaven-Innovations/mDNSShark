@@ -18,12 +18,47 @@ extension String {
 
 /// One value a probe received from a device, shown as it arrived.
 public struct DeviceFact: Equatable, Hashable, Codable, Sendable {
-    /// Longer values end in an ellipsis, so a hostile reply cannot fill the screen and the cut is visible.
-    public static let maxValueLength = 512
+    /// Longer values are cut, with the full length in the text, so a hostile reply cannot fill the screen and the cut is visible.
+    public static let maxValueLength = 4_096
+    /// Limits against a reply made to fill memory. What they drop is counted in a "Not kept" fact.
+    public static let maxPerDevice = 1_500, maxHeadersPerPort = 64, maxPagePerPort = 256, maxPerMainLabel = 8
 
     /// Labels that findings are derived from.
     public static let loginPage = "Login page"
     public static let legacySSH = "Legacy algorithms"
+    /// A reply that was not read to its end, and values a limit dropped.
+    public static let incomplete = "Incomplete"
+    public static let notKept = "Not kept"
+    public static let tlsError = "TLS error"
+    public static let computerName = "Computer name"
+
+    /// Labels shown without unfolding.
+    public static let mainLabels: Set<String> = [
+        "Status", "Server", "Title", "Realm", loginPage, "Name", "Model", "Model number", "Firmware", "Serial", "Manufacturer", "Vendor", "Banner", legacySSH,
+        computerName, "Workgroup", tlsError, "Host key", incomplete, notKept
+    ]
+
+    /// Which limit counts the value.
+    public enum Part: Codable, Sendable { case other, header, page }
+
+    /// What is shown together: everything one port sent, or one answer of a protocol that has no port.
+    public struct GroupID: Hashable, Sendable {
+        public let port: Int?
+        /// Nil when there is a port, as is `origin`.
+        public let source: EnrichmentSource?
+        public let origin: String?
+
+        public init(port: Int?, source: EnrichmentSource?, origin: String? = nil) {
+            self.port = port
+            self.source = port == nil ? source : nil
+            self.origin = port == nil ? origin : nil
+        }
+
+        /// Ports ascending, then sources by strength.
+        static func isBefore(_ a: Self, _ b: Self) -> Bool {
+            (a.port ?? .max, a.source?.rawValue ?? 0, a.origin ?? "") < (b.port ?? .max, b.source?.rawValue ?? 0, b.origin ?? "")
+        }
+    }
 
     /// What the value is, for example "Server", "Title" or "Firmware".
     public var label: String
@@ -31,23 +66,102 @@ public struct DeviceFact: Equatable, Hashable, Codable, Sendable {
     public var source: EnrichmentSource
     /// The port that answered, nil for a discovery protocol.
     public var port: Int?
+    /// Tells two answers of one source apart, for example "port 8200".
+    public var origin: String?
+    public var part: Part
+    /// True when the device chose the label, as with a header name, so nothing may be derived from it.
+    public var isDeviceLabel: Bool
+    public private(set) var isCut: Bool
+
+    /// The label when the app chose it. Findings and recognition read only this one.
+    public var appLabel: String? { isDeviceLabel ? nil : label }
+    public var isMain: Bool { appLabel.map(Self.mainLabels.contains) ?? false }
+    public var group: GroupID { GroupID(port: port, source: source, origin: origin) }
 
     /// Removes control characters and trims the value; nil when nothing is left to show.
-    public init?(label: String, value: String?, source: EnrichmentSource, port: Int? = nil) {
+    public init?(label: String, value: String?, source: EnrichmentSource, port: Int? = nil, origin: String? = nil, part: Part = .other, isDeviceLabel: Bool = false) {
         guard let trimmed = value?.removingControls.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        let count = trimmed.count
+        isCut = count > Self.maxValueLength
         self.label = label
-        self.value = trimmed.count > Self.maxValueLength ? trimmed.prefix(Self.maxValueLength) + "…" : trimmed
+        self.value = isCut ? "\(trimmed.prefix(Self.maxValueLength))… (cut at \(Self.grouped(Self.maxValueLength)) of \(Self.grouped(count)) characters)" : trimmed
         self.source = source
         self.port = port
+        self.origin = origin
+        self.part = part
+        self.isDeviceLabel = isDeviceLabel
     }
 
-    /// One fact is kept per key. Without a port the protocol is part of it, so two protocols can each name a model.
+    /// "5,000", the same in every region like the rest of the app's English text.
+    static func grouped(_ number: Int) -> String { number.formatted(.number.locale(Locale(identifier: "en_US"))) }
+
+    /// A fact is a repeat only when all of this is equal.
     struct Key: Hashable {
-        let label: String
+        let label: String, value: String
+        let isDeviceLabel: Bool
         let port: Int?
-        let source: EnrichmentSource?
+        let source: EnrichmentSource
+        let origin: String?
     }
-    var key: Key { Key(label: label, port: port, source: port == nil ? source : nil) }
+    var key: Key { Key(label: label, value: value, isDeviceLabel: isDeviceLabel, port: port, source: source, origin: origin) }
+
+    /// True when `other` answers the same question, so a new scan's value replaces the earlier one.
+    public func hasSameQuestion(as other: DeviceFact) -> Bool {
+        label == other.label && isDeviceLabel == other.isDeviceLabel && port == other.port && source == other.source && origin == other.origin
+    }
+}
+
+/// One value with the source that gave it, for a field where sources can differ.
+public struct SourcedValue: Hashable, Sendable {
+    public var value: String
+    public var source: EnrichmentSource
+    public var port: Int?
+
+    public init(value: String, source: EnrichmentSource, port: Int? = nil) { (self.value, self.source, self.port) = (value, source, port) }
+}
+
+/// Applies the limits of `DeviceFact` and counts what they drop.
+enum FactLimits {
+    static func apply(_ facts: [DeviceFact], notKept earlier: [DeviceFact.GroupID: Int]) -> (facts: [DeviceFact], notKept: [DeviceFact.GroupID: Int]) {
+        var notKept = earlier
+        var perLabel: [DeviceFact.GroupID: [String: Int]] = [:], perPart: [DeviceFact.GroupID: [DeviceFact.Part: Int]] = [:]
+        // The count fact is written again below.
+        var kept = facts.filter { $0.appLabel != DeviceFact.notKept }.filter { fact in
+            let group = fact.group
+            let isKept: Bool
+            if fact.isMain {
+                perLabel[group, default: [:]][fact.label, default: 0] += 1
+                isKept = perLabel[group]?[fact.label] ?? 0 <= DeviceFact.maxPerMainLabel
+            } else {
+                perPart[group, default: [:]][fact.part, default: 0] += 1
+                let limit = fact.part == .header ? DeviceFact.maxHeadersPerPort : fact.part == .page ? DeviceFact.maxPagePerPort : .max
+                isKept = perPart[group]?[fact.part] ?? 0 <= limit
+            }
+            if !isKept { notKept[group, default: 0] += 1 }
+            return isKept
+        }
+        if kept.count > DeviceFact.maxPerDevice { dropFolded(&kept, &notKept) }
+        for (group, count) in notKept.sorted(by: { DeviceFact.GroupID.isBefore($0.key, $1.key) }) where count > 0 {
+            guard let fact = DeviceFact(label: DeviceFact.notKept, value: "\(DeviceFact.grouped(count)) more \(count == 1 ? "value" : "values")",
+                                        source: group.source ?? .portBanner, port: group.port, origin: group.origin) else { continue }
+            kept.append(fact)
+        }
+        return (kept, notKept)
+    }
+
+    /// Takes the last folded fact of the group that has the most, until the device fits.
+    private static func dropFolded(_ facts: inout [DeviceFact], _ notKept: inout [DeviceFact.GroupID: Int]) {
+        var folded: [DeviceFact.GroupID: [Int]] = [:]
+        for (index, fact) in facts.enumerated() where !fact.isMain { folded[fact.group, default: []].append(index) }
+        var dropped = Set<Int>()
+        while facts.count - dropped.count > DeviceFact.maxPerDevice,
+              let largest = folded.max(by: { $0.value.count != $1.value.count ? $0.value.count < $1.value.count : DeviceFact.GroupID.isBefore($1.key, $0.key) })?.key,
+              let last = folded[largest]?.popLast() {
+            dropped.insert(last)
+            notKept[largest, default: 0] += 1
+        }
+        facts = facts.enumerated().filter { !dropped.contains($0.offset) }.map(\.element)
+    }
 }
 
 /// The readable fields of a certificate a device presented.

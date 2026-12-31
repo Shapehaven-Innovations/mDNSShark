@@ -453,7 +453,7 @@ final class SecurityViewModel: ObservableObject {
         return device.openPorts.flatMap { port -> [SecurityFinding] in
             guard let base = portRules[port] else { return [] }
             var (sev, title, rule, ruleRec) = base
-            func fact(_ label: String) -> String? { device.facts.first { $0.port == port && $0.label == label }?.value }
+            func fact(_ label: String) -> String? { device.facts.first { $0.port == port && $0.appLabel == label }?.value }
             let isLogin = fact(DeviceFact.loginPage) != nil
             if [80, 8080].contains(port), isLogin {
                 sev = .warning
@@ -465,6 +465,8 @@ final class SecurityViewModel: ObservableObject {
                 rule = "An encrypted web service answers on port 443."
                 ruleRec = "Confirm this is an intended service."
             }
+            // The title stays, so the finding keeps its identity.
+            if [443, 8443].contains(port), let error = fact(DeviceFact.tlsError) { rule = "Port \(port) is open; the TLS handshake failed: \(error)." }
             // A web port that only answers with a redirect to https:// keeps its title (so the finding keeps its identity) but is described as that.
             var desc = rule, rec = ruleRec
             var weakness: Weakness? = [21, 23].contains(port) || title == Self.httpLoginTitle ? .cleartext : nil

@@ -9,9 +9,18 @@ public struct RTSPReply: Equatable {
     public let publicMethods: String?
     /// Every `WWW-Authenticate` line, in order, as received.
     public let wwwAuthenticate: [String]
+    /// Every header line that is in none of the fields above, in order, under the name the device used.
+    public var otherHeaders: [Header] = []
+    /// What followed the headers, as hex when it is not text.
+    public var body: String?
 
-    /// Replies are read in one bounded chunk; anything past this many bytes is ignored.
-    public static let maxParsedBytes = 8192
+    public struct Header: Equatable {
+        public let name: String
+        public var value: String
+    }
+
+    /// Anything past this many bytes is ignored.
+    public static let maxParsedBytes = HTTPReplyReader.maxBytes
 
     /// The one request this app sends to an RTSP port. Nothing else is ever written.
     public static func optionsRequest(ip: String, port: Int = 554) -> Data {
@@ -20,35 +29,48 @@ public struct RTSPReply: Equatable {
     }
 
     public static func parse(_ data: Data) -> RTSPReply? {
-        let head = data.prefix(maxParsedBytes)
-        guard !head.isEmpty else { return nil }
-        let text = String(data: head, encoding: .utf8) ?? String(data: head, encoding: .isoLatin1) ?? ""
-        return parse(text)
+        let data = Data(data.prefix(maxParsedBytes)), parts = HTTPReplyParts(data)
+        // Without an empty line the parts hold no head, and all of it is headers.
+        let hasEnd = !parts.head.isEmpty
+        guard var reply = parse(headers: HTTPBannerParser.text(hasEnd ? parts.head : data)) else { return nil }
+        if hasEnd, let body = parts.body, !body.isEmpty { reply.body = String(data: body, encoding: .utf8) ?? HTTPBannerParser.hex(body) }
+        return reply
     }
 
-    public static func parse(_ text: String) -> RTSPReply? {
-        var lines = text.prefix(maxParsedBytes)
+    public static func parse(_ text: String) -> RTSPReply? { parse(Data(text.utf8)) }
+
+    private static func parse(headers text: String) -> RTSPReply? {
+        var lines = text
             .split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\r\n" || $0 == "\n" || $0 == "\r" })
             .map(String.init)
         guard let first = lines.first, first.hasPrefix("RTSP/") else { return nil }
         lines.removeFirst()
         let code = first.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true).dropFirst().first.flatMap { Int($0) }
 
-        var server: String?, methods: String?
-        var auth: [String] = []
-        for line in lines {
-            if line.isEmpty { break }
-            guard let colon = line.firstIndex(of: ":") else { continue }
-            let name = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
-            let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-            switch name {
-            case "server": server = server ?? value
-            case "public": methods = methods ?? value
-            case "www-authenticate": auth.append(value)
-            default: break
+        var headers: [Header] = []
+        for raw in lines {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty else { continue }
+            // An indented line continues the one before it.
+            if raw.first == " " || raw.first == "\t", !headers.isEmpty {
+                headers[headers.count - 1].value += " " + line
+            } else if let colon = line.firstIndex(of: ":"), colon != line.startIndex {
+                headers.append(Header(name: line[..<colon].trimmingCharacters(in: .whitespaces), value: line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)))
+            } else {
+                headers.append(Header(name: "Header line", value: line))
             }
         }
-        return RTSPReply(statusLine: first, statusCode: code, server: server, publicMethods: methods, wwwAuthenticate: auth)
+        var server: String?, methods: String?
+        var auth: [String] = [], others: [Header] = []
+        for header in headers {
+            switch header.name.lowercased() {
+            case "server" where server == nil: server = header.value
+            case "public" where methods == nil: methods = header.value
+            case "www-authenticate": auth.append(header.value)
+            default: others.append(header)
+            }
+        }
+        return RTSPReply(statusLine: first, statusCode: code, server: server, publicMethods: methods, wwwAuthenticate: auth, otherHeaders: others)
     }
 
     /// The reply as one banner string for `guessFromBanner`: the status line plus each field present, joined with ` | `.
