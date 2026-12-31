@@ -42,7 +42,7 @@ enum LANChangeDiff {
         var entry = LANScanEntry(startedAt: scan.startedAt, updatedAt: now, network: scan.network, wifi: scan.wifi, isShort: scan.isShort,
                                  bound: sorted(bound), seen: sorted(seen), snapshots: snapshots, events: [])
         // Only scans that may have been on this network; everything below compares with these.
-        let earlier = history.filter { $0.startedAt < scan.startedAt && LANMatcher.compatible($0.network, scan.network) && !differentWiFi($0, entry) }
+        let earlier = history.filter { $0.startedAt < scan.startedAt && mayShareNetwork($0, entry) }
         let events = presence(entry, seen: seen, earlier: earlier, tracked: tracked)
             + entry.bound.flatMap { id in tracked(id).map { probeChanges($0, entry, earlier: earlier) } ?? [] }
         entry.events = ordered(events, reusing: history.first { $0.startedAt == scan.startedAt }?.events ?? [])
@@ -82,6 +82,11 @@ enum LANChangeDiff {
     /// Without a router ID or Wi-Fi name, the same address range is taken for the same network only when at least half its devices are here.
     private static func sharesMostDevices(_ earlier: LANScanEntry, seen: Set<UUID>) -> Bool {
         !earlier.bound.isEmpty && earlier.bound.filter(seen.contains).count * 2 >= earlier.bound.count
+    }
+
+    /// Whether two scans may have run on one network: the same address range and router, and no two different Wi-Fi names.
+    static func mayShareNetwork(_ a: LANScanEntry, _ b: LANScanEntry) -> Bool {
+        LANMatcher.compatible(a.network, b.network) && !differentWiFi(a, b)
     }
 
     /// True only when both names are known; a missing one says nothing.

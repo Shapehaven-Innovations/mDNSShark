@@ -14,7 +14,6 @@ struct SnapshotStoreTests {
     func missing() {
         let store = makeStore()
         #expect(store.loadSnapshot() == .missing)
-        #expect(store.loadSeen() == [:])
     }
 
     @Test("save then load round trips")
@@ -37,8 +36,7 @@ struct SnapshotStoreTests {
         let store = makeStore()
         let long = String(repeating: "h", count: 8000)
         let briefs = (0..<12).map { i in
-            DeviceBrief(key: "k\(i)", name: long, ip: "192.168.1.\(i)", typeLabel: "TV", symbol: "tv", status: "not probed",
-                        offNetwork: false, isGateway: false, firstSeen: Date(timeIntervalSince1970: Double(i)))
+            DeviceBrief(key: "k\(i)", name: long, ip: "192.168.1.\(i)", symbol: "tv", firstSeen: Date(timeIntervalSince1970: Double(i)), lastSeen: nil)
         }
         let s = WidgetSnapshot(version: 1, scannedAt: Date(timeIntervalSince1970: 100), subnet: nil, counts: .zero,
                                typeCounts: [:], history: [], newDevices: briefs)
@@ -50,12 +48,14 @@ struct SnapshotStoreTests {
         #expect(size <= 65_536)
     }
 
-    @Test("seen map round trips")
-    func seen() throws {
+    @Test("a save removes the first-seen file of earlier versions")
+    func removesSeenFile() throws {
         let store = makeStore()
-        let d = Date(timeIntervalSince1970: 42.5)
-        try store.saveSeen(["aa:bb": d])
-        #expect(store.loadSeen() == ["aa:bb": d])
+        try FileManager.default.createDirectory(at: store.directory, withIntermediateDirectories: true)
+        let old = store.directory.appendingPathComponent(SnapshotStore.seenFile)
+        try Data("{}".utf8).write(to: old)
+        try store.save(SnapshotCodingTests.sample)
+        #expect(!FileManager.default.fileExists(atPath: old.path))
     }
 
     @Test("a fresh scan request is consumed once")

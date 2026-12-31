@@ -32,7 +32,7 @@ struct SecurityWidgetModelTests {
         let m = home(c(9, 2, 1, 0))!
         #expect(m.hero == .count(3, unit: "warnings") && m.headerSymbol == .critical)
         #expect(m.grid.map(\.count) == [9, 2, 1] && m.grid.map(\.kind) == [.secure, .warning, .critical])
-        #expect(m.smallCaption == "2 min ago" && m.ageText == "Scanned 2 min ago")
+        #expect(m.ageText == "Scanned 2 min ago")
         #expect(m.largeCaption == "Scanned 2 min ago" && m.checkingNote == nil)
     }
 
@@ -40,7 +40,7 @@ struct SecurityWidgetModelTests {
     func allClearSmall() {
         let m = home(c(12, 0, 0, 0))!
         #expect(m.hero == .title("No warnings") && m.headerSymbol == .secure)
-        #expect(m.smallCaption == "2 min ago")
+        #expect(m.ageText == "Scanned 2 min ago")
     }
 
     @Test("pending blocks all clear and adds a checking note")

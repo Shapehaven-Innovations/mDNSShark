@@ -17,8 +17,8 @@ extension StatusKind {
 /// A status symbol with its literal count; outlined kinds stay outlined in secondary so they never read as a status fill.
 struct StatusCountRow: View {
     enum Style {
-        /// 22pt symbol, 20pt count and the word under it, for the medium grid.
-        case grid
+        /// Symbol, word and the count at the trailing edge, for the medium list.
+        case row
         /// Symbol and count in one line, with the word only when asked, for the large legend and lock screen rows.
         case inline(showsWord: Bool = false, size: CGFloat = 12)
     }
@@ -29,25 +29,15 @@ struct StatusCountRow: View {
 
     var body: some View {
         switch style {
-        case .grid:
-            HStack(spacing: 6) {
-                symbol.font(.system(size: 22))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("\(segment.count)")
-                        .font(.system(size: 20, weight: .bold))
-                        .monospacedDigit()
-                        .foregroundStyle(WidgetPalette.text)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                    // Only a two-word label may wrap, so a single word is never hyphenated.
-                    Text(segment.kind.word)
-                        .font(.caption2)
-                        .foregroundStyle(WidgetPalette.secondary)
-                        .lineLimit(segment.kind.word.contains(" ") ? 2 : 1)
-                        .minimumScaleFactor(0.7)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+        case .row:
+            HStack(spacing: 8) {
+                symbol.font(.system(size: 15)).frame(width: 20)
+                Text(segment.kind.word).foregroundStyle(WidgetPalette.secondary).minimumScaleFactor(0.8)
+                Spacer(minLength: 4)
+                Text("\(segment.count)").fontWeight(.semibold).monospacedDigit().foregroundStyle(WidgetPalette.text)
             }
+            .font(.footnote)
+            .lineLimit(1)
         case .inline(let showsWord, let size):
             HStack(spacing: 3) {
                 symbol
@@ -112,7 +102,7 @@ struct SecurityCaption: View {
             if isStale {
                 Text("\(Text(Image(systemName: "clock")).foregroundStyle(WidgetPalette.warning)) \(WidgetCopy.outOfDate)")
             }
-            Text(text).lineLimit(textLines)
+            if textLines == 1 { AgeText(text: text) } else { Text(text).lineLimit(textLines) }
             if let checkingNote {
                 Text("\(Text(Image(systemName: StatusKind.pending.symbol))) \(checkingNote)")
             }
@@ -124,11 +114,24 @@ struct SecurityCaption: View {
     }
 }
 
+/// "Scanned 12 min ago", or "12 min ago" where that does not fit.
+struct AgeText: View {
+    let text: String
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            Text(text)
+            Text(text.replacingOccurrences(of: "Scanned ", with: ""))
+        }
+        .lineLimit(1)
+    }
+}
+
 /// A tile with the inner 12pt corners, the shared fill and a hairline stroke.
 struct SecurityTile: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .padding(.vertical, 12)
+            .padding(.vertical, 10)
             .padding(.horizontal, 14)
             .background(RoundedRectangle(cornerRadius: 12).fill(WidgetPalette.tileFill))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.white.opacity(0.22), lineWidth: 0.5))

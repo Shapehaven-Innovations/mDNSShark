@@ -200,7 +200,7 @@ public struct DevicesWidgetModel: Equatable, Sendable {
             return DevicesWidgetModel(
                 total: s.counts.total, unit: WidgetCopy.deviceUnit(s.counts.total),
                 segments: s.counts.capsuleSegments, types: types,
-                ageText: "Scanned " + SnapshotFormatting.age(since: s.scannedAt, now: now),
+                ageText: "Scanned " + SnapshotFormatting.shortAge(since: s.scannedAt, now: now),
                 isStale: stale, isScanRunning: isScanRunning, bluetooth: bluetooth,
                 accessibilityLabel: label, mediumAccessibilityLabel: medium)
         }

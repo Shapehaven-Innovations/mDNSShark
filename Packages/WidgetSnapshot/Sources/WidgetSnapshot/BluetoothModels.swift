@@ -16,8 +16,6 @@ public struct BluetoothIndicatorModel: Equatable, Sendable {
     public var ageText: String
     /// "7" fresh, "7 · 3 hr ago" stale; "7 · 30+ min ago" from the stale edge to the hour.
     public var pillText: String
-    /// "7 nearby · 12 min ago".
-    public var lineText: String
     /// "7 nearby · not assessed · 12 min ago".
     public var securityLineText: String
     public var accessibilityClause: String
@@ -25,8 +23,6 @@ public struct BluetoothIndicatorModel: Equatable, Sendable {
     /// The clause the Security shapes speak; Bluetooth devices are never security assessed.
     public var securityAccessibilityClause: String { accessibilityClause + ", not security assessed" }
 
-    /// The line without the age, the last text step before the pill.
-    public var lineTextWithoutAge: String { nearbyPart }
     /// The Security line without the age, so "not assessed" outlasts the age in a narrow column.
     public var securityLineTextWithoutAge: String { Self.join(nearbyPart, WidgetCopy.notAssessed) }
     /// The shortest Security line that still says "not assessed".
@@ -57,7 +53,6 @@ public struct BluetoothIndicatorModel: Equatable, Sendable {
         return BluetoothIndicatorModel(
             nearby: n, isStale: stale, ageText: age,
             pillText: stale ? "\(n)" + WidgetCopy.captionSeparator + age : "\(n)",
-            lineText: join(nearbyPart, age),
             securityLineText: join(nearbyPart, WidgetCopy.notAssessed, age),
             accessibilityClause: clause)
     }

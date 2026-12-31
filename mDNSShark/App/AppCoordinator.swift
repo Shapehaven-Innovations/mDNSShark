@@ -151,7 +151,8 @@ final class AppCoordinator: ObservableObject {
             localNetworkDeniedBanner: networkScanViewModel.isLocalNetworkDenied,
             // A scan ending with the app not active (a widget run) may replace the snapshot only after a confirmed grant.
             requiresConfirmedGrant: UIApplication.shared.applicationState != .active,
-            bluetooth: bluetoothViewModel.widgetUpdate())
+            bluetooth: bluetoothViewModel.widgetUpdate(),
+            newDevices: lanInventory.newDeviceBriefs(devices: networkScanViewModel.devices))
     }
 
     /// The header Scan is the LAN scan only; Bluetooth scans only from its own button in Devices.
@@ -211,7 +212,7 @@ final class AppCoordinator: ObservableObject {
             sceneActive: UIApplication.shared.applicationState == .active)
     }
 
-    /// Settings, "Delete all saved devices": removes the saved LAN file; the widget snapshot is last-scan data and is left alone.
+    /// Settings, "Delete all saved devices": removes the saved LAN file; the widget snapshot keeps its counts and drops its new devices.
     @discardableResult
     func deleteAllSavedDevices() -> LANInventory.DeleteAllResult {
         let result = lanInventory.deleteAll()
@@ -265,6 +266,8 @@ final class AppCoordinator: ObservableObject {
         WidgetSnapshotWriter.rewriteTriggers(
             devices: networkScanViewModel.$devices, findings: securityViewModel.$findings,
             bluetooth: bluetoothViewModel.widgetUpdates.throttle(for: .seconds(60), scheduler: DispatchQueue.main, latest: true))
+            // History settles after the scan ends, when late answers arrive.
+            .merge(with: lanInventory.$historyEntries.dropFirst().map { _ in () })
             .sink { [weak self] _ in
                 self?.widgetWriter.scheduleRewrite { [weak self] in
                     guard let self, !self.networkScanViewModel.isScanning else { return nil }

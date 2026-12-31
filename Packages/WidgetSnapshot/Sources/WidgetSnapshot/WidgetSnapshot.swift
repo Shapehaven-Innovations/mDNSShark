@@ -7,15 +7,27 @@ public enum AppGroup {
 public enum WidgetKind {
     public static let devices = "devices"
     public static let security = "security"
+    public static let newDevices = "newDevices"
+    /// The Control Center button. It shows no data, so it is not in `all`.
+    public static let scanControl = "scanControl"
 
     /// In display order.
-    public static let all: [String] = [devices, security]
+    public static let all: [String] = [devices, security, newDevices]
 }
 
 public enum WidgetLink {
     /// Parsed by the app's DeepLinkRouter, which owns the URL scheme.
     public static let devicesTab = URL(string: "mdnsshark://tab/devices")!
     public static let securityTab = URL(string: "mdnsshark://tab/security")!
+
+    /// The device's page while the app lists it, else the Devices tab.
+    public static func device(_ brief: DeviceBrief) -> URL {
+        var parts = URLComponents()
+        parts.scheme = "mdnsshark"
+        parts.host = "device"
+        parts.queryItems = [brief.mac.map { URLQueryItem(name: "mac", value: $0) }, URLQueryItem(name: "ip", value: brief.ip)].compactMap { $0 }
+        return brief.isListed == true ? parts.url ?? devicesTab : devicesTab
+    }
 }
 
 public struct StatusCounts: Codable, Equatable, Sendable {
@@ -64,34 +76,30 @@ public struct ScanSample: Codable, Equatable, Sendable {
     }
 }
 
+/// One device that change history marks new.
 public struct DeviceBrief: Codable, Equatable, Sendable {
+    /// The saved record's id.
     public var key: String
     public var name: String
     public var ip: String
-    public var typeLabel: String
+    public var mac: String?
+    /// False when the device is not in the app's list any more, so its address may belong to another device by now.
+    public var isListed: Bool?
     public var symbol: String
-    public var status: String
-    public var offNetwork: Bool
-    public var isGateway: Bool
     public var firstSeen: Date
+    /// Missing in files saved before the New Devices widget, whose entries it does not show.
+    public var lastSeen: Date?
 
-    public init(key: String, name: String, ip: String, typeLabel: String, symbol: String, status: String,
-                offNetwork: Bool, isGateway: Bool, firstSeen: Date) {
+    public init(key: String, name: String, ip: String, mac: String? = nil, isListed: Bool? = nil, symbol: String,
+                firstSeen: Date, lastSeen: Date?) {
         self.key = key
         self.name = name
         self.ip = ip
-        self.typeLabel = typeLabel
+        self.mac = mac
+        self.isListed = isListed
         self.symbol = symbol
-        self.status = status
-        self.offNetwork = offNetwork
-        self.isGateway = isGateway
         self.firstSeen = firstSeen
-    }
-
-    /// The lowercased MAC when present, else "ip:" plus the literal address.
-    public static func key(mac: String?, ip: String) -> String {
-        if let mac, !mac.isEmpty { return mac.lowercased() }
-        return "ip:" + ip
+        self.lastSeen = lastSeen
     }
 }
 

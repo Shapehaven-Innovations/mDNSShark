@@ -2,7 +2,8 @@ import Foundation
 
 public struct SnapshotStore: Sendable {
     public static let snapshotFile = "widget-snapshot.json"
-    public static let seenFile = "widget-seen.json"
+    /// Written by earlier versions; removed on the next save.
+    static let seenFile = "widget-seen.json"
 
     public let directory: URL
 
@@ -21,16 +22,7 @@ public struct SnapshotStore: Sendable {
 
     public func save(_ snapshot: WidgetSnapshot) throws {
         try write(SnapshotCoding.encode(snapshot.trimmedToFit()), file: Self.snapshotFile)
-    }
-
-    public func loadSeen() -> [String: Date] {
-        guard let data = try? Data(contentsOf: directory.appendingPathComponent(Self.seenFile)),
-              let seen = try? JSONDecoder().decode([String: Date].self, from: data) else { return [:] }
-        return seen
-    }
-
-    public func saveSeen(_ seen: [String: Date]) throws {
-        try write(SnapshotCoding.encode(seen), file: Self.seenFile)
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent(Self.seenFile))
     }
 
     private func load<T: Decodable & Sendable>(_ type: T.Type, file: String, supported: Int) -> SnapshotDecodeResult<T> {
