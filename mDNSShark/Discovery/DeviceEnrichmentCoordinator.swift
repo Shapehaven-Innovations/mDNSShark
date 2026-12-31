@@ -424,9 +424,24 @@ final class DeviceEnrichmentCoordinator {
     /// Tells two descriptions of one device apart by the port each came from.
     static func origin(_ url: URL?) -> String? { url.map { "port \($0.port ?? 80)" } }
 
+    /// The app's labels for the fields UPnP defines, in the order they are shown.
+    private static let upnpLabels = [
+        ("friendlyName", "Name"), ("manufacturer", "Manufacturer"), ("modelName", "Model"), ("modelNumber", "Model number"), ("modelDescription", "Description"),
+        ("deviceType", "Device type"), ("serialNumber", "Serial"), ("UDN", "UDN"), ("UPC", "UPC"), ("manufacturerURL", "Manufacturer URL"), ("modelURL", "Model URL"),
+        ("presentationURL", "Admin page")
+    ]
+
+    /// Every value of a description. An embedded device is a group of its own, so each name stays beside its own serial.
     static func facts(ssdp r: SSDPDescriptionInfo, origin: String? = nil) -> [DeviceFact] {
-        facts(.ssdpDescription, [("Name", r.friendlyName), ("Manufacturer", r.manufacturer), ("Model", r.modelName), ("Device type", r.deviceType),
-                                  ("Serial", r.serialNumber)], origin: origin)
+        let devices = r.devices.enumerated().flatMap { index, leaves -> [DeviceFact] in
+            let origin = index == 0 ? origin : [origin, "device \(index + 1)"].compactMap { $0 }.joined(separator: ", ")
+            let filled = leaves.filter { !$0.value.isEmpty }
+            let named = upnpLabels.compactMap { field in filled.first { $0.name == field.0 }.map { (label: field.1, leaf: $0) } }
+                + filled.filter { $0.name == "serviceType" }.map { (label: "Service", leaf: $0) }
+            return facts(.ssdpDescription, named.map { ($0.label, $0.leaf.value) }, origin: origin)
+                + leaves.facts(source: .ssdpDescription, origin: origin, known: Set(named.map(\.leaf.path)))
+        }
+        return devices + r.others.facts(source: .ssdpDescription, origin: origin) + facts(.ssdpDescription, [(DeviceFact.incomplete, r.leaves.incomplete)], origin: origin)
     }
 
     private static func facts(_ source: EnrichmentSource, _ values: [(String, String?)], origin: String? = nil) -> [DeviceFact] {

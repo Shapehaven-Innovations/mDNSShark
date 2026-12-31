@@ -79,7 +79,7 @@ final class SSDPDeviceDescriptionTests: XCTestCase {
         XCTAssertEqual(info?.serialNumber, "ROOT-SERIAL-1")
     }
 
-    func test_friendlyNameIsPlainTextRootWinsAndCapped() {
+    func test_friendlyNameIsPlainTextRootWinsAndIsWhole() {
         let long = String(repeating: "x", count: 200)
         let xml = """
         <?xml version="1.0"?>
@@ -87,7 +87,23 @@ final class SSDPDeviceDescriptionTests: XCTestCase {
         <deviceList><device><friendlyName>Embedded</friendlyName></device></deviceList></device></root>
         """
         XCTAssertEqual(SSDPDeviceDescription.parse(Data(xml.utf8))?.friendlyName, "Living Room TV")
-        let capped = "<root><device><friendlyName>\(long)</friendlyName></device></root>"
-        XCTAssertEqual(SSDPDeviceDescription.parse(Data(capped.utf8))?.friendlyName?.count, 64)
+        let whole = "<root><device><friendlyName>\(long)</friendlyName></device></root>"
+        XCTAssertEqual(SSDPDeviceDescription.parse(Data(whole.utf8))?.friendlyName, long)
+    }
+
+    private func parse(_ device: String) -> SSDPDescriptionInfo? { SSDPDeviceDescription.parse(Data("<root><device>\(device)</device></root>".utf8)) }
+
+    func test_aBareAmpersandIsText() {
+        XCTAssertEqual(parse("<friendlyName>TV & Sound</friendlyName>")?.friendlyName, "TV & Sound")
+        XCTAssertEqual(parse("<friendlyName>A &amp; B &#38; C &nbsp; <![CDATA[D & E]]></friendlyName>")?.friendlyName, "A & B & C &nbsp; D & E")
+    }
+
+    func test_whatCameBeforeAnErrorIsKept() {
+        XCTAssertEqual(SSDPDeviceDescription.parse(Data("<root><device><modelName>AC-1</modelName><serialNumber>12".utf8))?.modelName, "AC-1")
+        XCTAssertEqual(SSDPDeviceDescription.parse(Data("<root><device><modelName>AC-1</modelName><friendlyName>Caf".utf8) + Data([0xE9]) + Data("</friendlyName></device></root>".utf8))?.friendlyName, "Café")
+    }
+
+    func test_oneFieldIsEnough() {
+        XCTAssertEqual(parse("<deviceType>reef-ato</deviceType>")?.deviceType, "reef-ato")
     }
 }

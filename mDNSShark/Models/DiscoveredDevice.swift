@@ -305,7 +305,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
             case "Heading": evidence.add(.heading, fact.value)
             case DeviceFact.computerName: evidence.add(.hostName, fact.value)
             case "Device type": evidence.add(.upnpType, fact.value)
-            case "Name", "Model": evidence.add(.productName, fact.value)
+            case "Name", "Model", "Model number": evidence.add(.productName, fact.value)
             default: break
             }
         }

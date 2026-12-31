@@ -41,6 +41,25 @@ struct DeviceFactsTests {
         #expect(DeviceEnrichmentCoordinator.facts(ports: [ScannedPort(port: 80, banner: nil)]).facts.isEmpty)
     }
 
+    @Test func aDescriptionIsKeptWhole() throws {
+        let xml = "<root><device><deviceType>urn:a:1</deviceType><friendlyName>TV &amp; Sound</friendlyName><modelNumber>X-200</modelNumber><Server>nginx</Server><UDN/>"
+            + "<serviceList><service><serviceType>urn:s:1</serviceType></service><service><serviceType>urn:s:2</serviceType></service></serviceList>"
+            + "<presentationURL>/admin</presentationURL><deviceList><device><deviceType>urn:b:1</deviceType><friendlyName>Tuner</friendlyName></device></deviceList></device></root>"
+        let info = try #require(SSDPDeviceDescription.parse(Data(xml.utf8)))
+        let facts = DeviceEnrichmentCoordinator.facts(ssdp: info, origin: "port 49152")
+        #expect(facts.map { "\($0.origin ?? "-") \($0.label): \($0.value)" } == [
+            "port 49152 Name: TV & Sound", "port 49152 Model number: X-200", "port 49152 Device type: urn:a:1", "port 49152 Admin page: /admin",
+            "port 49152 Service: urn:s:1", "port 49152 Service: urn:s:2", "port 49152 Server: nginx", "port 49152 UDN: (empty)",
+            "port 49152, device 2 Name: Tuner", "port 49152, device 2 Device type: urn:b:1"
+        ])
+        var device = DiscoveredDevice(hostname: "192.0.2.40", ipAddress: "192.0.2.40")
+        device.facts = facts
+        let evidence = device.recognitionEvidence.values
+        #expect(evidence[.upnpType] == ["urn:a:1", "urn:b:1"] && evidence[.productName] == ["TV & Sound", "X-200", "Tuner"] && evidence[.serverHeader] == nil)
+        let cut = try #require(SSDPDeviceDescription.parse(Data("<root><device><modelName>AC-1</modelName>".utf8)))
+        #expect(pairs(DeviceEnrichmentCoordinator.facts(ssdp: cut)) == ["- Model: AC-1", "- Incomplete: Ends early"])
+    }
+
     @Test func twoPortsThatNameTwoSystemsAreBothKept() {
         let answer = DeviceEnrichmentCoordinator.enrichment(ports: [ScannedPort(port: 8080, banner: "Server: MikroTik RouterOS"), ScannedPort(port: 80, banner: "luci - OpenWrt")])
         #expect(answer.inferredOS == "Linux (OpenWrt, likely)" && answer.openPorts == [80, 8080])
