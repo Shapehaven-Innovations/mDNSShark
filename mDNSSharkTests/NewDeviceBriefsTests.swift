@@ -12,14 +12,14 @@ struct NewDeviceBriefsTests {
         LANRecord(userName: user, firstSeen: now, lastSeen: now.addingTimeInterval(lastSeen), lastObserved: LANLastObserved(name: name, ip: "192.168.1.30", type: DeviceType.printer.rawValue))
     }
 
-    private func entry(_ seconds: TimeInterval, _ records: [LANRecord], kind: LANChangeKind = .firstSeen, on network: LANNetwork? = nil) -> LANScanEntry {
+    private func entry(_ seconds: TimeInterval, _ records: [LANRecord], kind: LANChangeKind = .firstSeen, on network: LANNetwork? = nil, wifi: String? = nil) -> LANScanEntry {
         let at = now.addingTimeInterval(seconds)
-        return LANScanEntry(startedAt: at, updatedAt: at, network: network ?? home, bound: [], seen: [], snapshots: [:],
+        return LANScanEntry(startedAt: at, updatedAt: at, network: network ?? home, wifi: wifi.map { WiFiNetwork(ssid: $0) }, bound: [], seen: [], snapshots: [:],
                             events: records.map { LANChangeEvent(kind: kind, recordID: $0.id, name: "then") })
     }
 
-    private func make(_ entries: [LANScanEntry], _ records: [LANRecord], rows: [UUID: DiscoveredDevice] = [:], showsEnding: Bool = true) -> [DeviceBrief] {
-        NewDeviceBriefs.make(entries: entries, network: home, records: records, rows: rows, now: now, showsEnding: showsEnding)
+    private func make(_ entries: [LANScanEntry], _ records: [LANRecord], rows: [UUID: DiscoveredDevice] = [:], showsEnding: Bool = true, latest: LANScanEntry? = nil) -> [DeviceBrief] {
+        NewDeviceBriefs.make(entries: entries, latest: latest ?? entry(0, []), records: records, rows: rows, now: now, showsEnding: showsEnding)
     }
 
     @Test func newestFirstWithinADay() {
@@ -41,6 +41,13 @@ struct NewDeviceBriefsTests {
         let row = DiscoveredDevice(hostname: "Living Room TV", ipAddress: "192.168.1.77", macAddress: "AA:BB:CC:00:00:01")
         let brief = make([entry(-60, [r])], [r], rows: [r.id: row]).first
         #expect(brief?.name == "Living Room TV" && brief?.ip == "192.168.1.77" && brief?.mac == "AA:BB:CC:00:00:01" && brief?.isListed == true)
+    }
+
+    @Test func theSameAddressRangeOnAnotherWiFiIsLeftOut() {
+        let bare = LANNetwork(subnet: "192.168.1.0/24"), a = record("a")
+        let seenAtHome = entry(-3600, [a], on: bare, wifi: "Home")
+        #expect(make([seenAtHome], [a], latest: entry(0, [], on: bare, wifi: "Office")).isEmpty)
+        #expect(make([seenAtHome], [a], latest: entry(0, [], on: bare, wifi: "Home")).count == 1)
     }
 
     @Test func otherNetworksOtherChangesAndDeletedRecordsAreLeftOut() {
