@@ -8,13 +8,18 @@ import DeviceFingerprint
 @MainActor
 @Suite("Every SSDP reply is kept at its sender and every description is fetched once")
 struct SSDPReplyTests {
-    private final class Log { var fetches: [String] = [] }
+    private final class Log {
+        var fetches: [String] = []
+        /// Descriptions handed to the probe set, which fetches them itself.
+        var probed: [URL] = []
+    }
     private let a = "192.0.2.40", b = "192.0.2.41"
 
     private func viewModel(_ log: Log = Log(), arp: (@Sendable (String) -> ARPLookup)? = nil) -> NetworkScanViewModel {
         let own = LocalInterfaces.OwnAddresses(primary: ["10.10.30.5"], all: ["10.10.30.5"],
-                                               ipv4Subnets: [.init(network: LocalInterfaces.ipv4Value("10.10.30.0")!, prefixLength: 24), .init(network: LocalInterfaces.ipv4Value("192.0.2.0")!, prefixLength: 24)])
-        return NetworkScanViewModel(ownAddresses: { own }, probe: { _, _ in }, descriptionFetch: { log.fetches.append("\($0) \($1.absoluteString)") }, googleWifi: { _ in },
+                                               ipv4Subnets: [.init(network: LocalInterfaces.ipv4Value("10.10.30.0")!, prefixLength: 24), .init(network: LocalInterfaces.ipv4Value("192.0.2.0")!, prefixLength: 24)],
+                                               gatewaysIPv4: ["10.10.30.1"], primarySubnet: .init(network: LocalInterfaces.ipv4Value("10.10.30.0")!, prefixLength: 24))
+        return NetworkScanViewModel(ownAddresses: { own }, probe: { if let url = $1 { log.probed.append(url) } }, descriptionFetch: { log.fetches.append("\($0) \($1.absoluteString)") }, googleWifi: { _ in },
                                     arpLookup: arp, arpTrigger: { _ in }, arpGateTiming: .init(pollInterval: .milliseconds(10), maxWait: .milliseconds(30)))
     }
 
@@ -110,6 +115,73 @@ struct SSDPReplyTests {
         vm.apply(raw: raw)
         #expect(log.fetches.filter { $0.hasPrefix(b) }.count == 8 && log.fetches.filter { $0.hasSuffix(shared) } == ["192.0.2.50 \(shared)"])
         #expect(try values(device(vm, b), DeviceFact.incomplete) == ["Stopped after 8 descriptions, 2 more"])
+    }
+
+    @Test func oneTargetIsAskedEightTimesWhoeverNamesIt() async throws {
+        let log = Log(), vm = viewModel(log)
+        vm.apply(raw: await rows((0..<160).map { ("192.0.2.\(100 + $0 / 8)", reply(usn: "uuid:\($0)", location: "http://\(a)/\($0).xml")) }))
+        #expect(log.fetches.count == 8 && Set(log.fetches).count == 8)
+        #expect(try values(device(vm, a), DeviceFact.incomplete) == ["Stopped after 8 descriptions, 152 more"] && values(device(vm, "192.0.2.119"), DeviceFact.incomplete).isEmpty)
+        // One IPv6 address has many spellings.
+        let v6 = Log(), other = viewModel(v6)
+        other.apply(raw: await rows((0..<20).map { ("192.0.2.\(100 + $0)", reply(location: "http://[fd12:\(String(repeating: "0", count: 1 + $0 % 4))::1]/\($0).xml")) }))
+        #expect(v6.fetches.count + v6.probed.count == 8)
+    }
+
+    @Test(arguments: ["127.0.0.1", "127.9.9.9", "[::1]", "[0:0:0:0:0:0:0:1]", "10.10.30.5"]) func thisPhoneIsNeverAsked(host: String) async throws {
+        let log = Log(), vm = viewModel(log), url = "http://\(host):8080/d.xml"
+        vm.apply(raw: await rows([(b, reply(location: url))]))
+        #expect(log.fetches.isEmpty && log.probed.isEmpty && vm.devices.map(\.ipAddress) == [b])
+        let sender = try device(vm, b)
+        #expect(values(sender, DeviceFact.incomplete) == ["Not asked: the address is this phone's own"] && sender.ssdpLocations == [url])
+    }
+
+    @Test func aDescriptionIsStoredAtTheAddressItCameFrom() async throws {
+        let log = Log(), vm = viewModel(log)
+        func host(_ ip: String) -> NetworkScanner.Device {
+            let row = NetworkScanner.Device(serviceName: ip, serviceDomain: "local.", serviceType: "_http._tcp")
+            (row.resolvedIPAddress, row.hostName, row.resolveSettled) = (ip, "h.local.", true)
+            return row
+        }
+        // The second merge knows both addresses as this host's from the first.
+        vm.apply(raw: [host(a), host(b)])
+        vm.apply(raw: [host("169.254.7.7")] + (await rows([(a, reply()), (b, reply(location: "http://\(b)/d.xml"))])))
+        #expect(vm.devices.count == 1 && log.fetches == ["\(b) http://\(b)/d.xml"])
+    }
+
+    @Test func onlyTheGatewayNamesItsRootDevice() async throws {
+        let vm = viewModel(), gateway = "10.10.30.1", other = "10.10.30.2", root = "::upnp:rootdevice"
+        func udns() -> [String]? { vm.seedScanStart(Date()); return vm.lanScanInput()?.network?.gatewayUDNs }
+        func describe(_ ip: String, _ udn: String) throws {
+            let xml = "<root><device><UDN>\(udn)</UDN><deviceList><device><UDN>uuid:part</UDN></device></deviceList></device></root>"
+            let reply = LANReply(url: try #require(URL(string: "http://\(ip)/d.xml")), data: Data(xml.utf8), status: 200, headers: [], incomplete: nil)
+            vm.ingestEnrichment(ip: ip, enrichments: DeviceEnrichmentCoordinator.enrichments(description: (SSDPDeviceDescription.parse(reply.data), reply)), completesProbeSet: false)
+        }
+        let named = [(other, reply(usn: "uuid:claimed\(root)", location: "http://\(gateway)/d.xml"))]
+        vm.apply(raw: await rows(named))
+        #expect(udns() == [], "another sender's word is no proof")
+        try describe(other, "uuid:other")
+        #expect(udns() == [])
+        try describe(gateway, "uuid:gw")
+        #expect(udns() == ["uuid:gw"])
+        vm.apply(raw: await rows(named + [(gateway, reply(usn: "uuid:own\(root)", location: "http://\(other)/d.xml"))]))
+        #expect(udns() == ["uuid:gw", "uuid:own"])
+    }
+
+    @Test func aSenderIsNotNamedToItself() async throws {
+        let vm = viewModel(), url = try #require(URL(string: "http://\(b)/d.xml"))
+        vm.apply(raw: await rows([(b, reply(location: url.absoluteString))]))
+        vm.ingestEnrichment(ip: b, enrichments: [], completesProbeSet: false, unanswered: url)
+        #expect(try values(device(vm, b), DeviceFact.incomplete) == ["Did not answer"])
+    }
+
+    @Test func anErrorPageIsKept() async throws {
+        let page = "<html><h1>Acme 404</h1></html>"
+        let (listener, url) = try await serve(Data("HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\nContent-Length: \(page.count)\r\n\r\n\(page)".utf8))
+        defer { listener.cancel() }
+        let answer = await SSDPDescriptionFetcher().fetch(locationURL: url, timeout: 5)
+        let facts = DeviceEnrichmentCoordinator.enrichment(reply: try #require(answer.reply), wasRead: answer.info != nil).facts
+        #expect(facts.filter { $0.part == .page && !$0.isMain }.map { "\($0.label): \($0.value)" } == ["Body /desc.xml?x=1: \(page)"])
     }
 
     @Test func heldDescriptionsAreAllSent() async throws {

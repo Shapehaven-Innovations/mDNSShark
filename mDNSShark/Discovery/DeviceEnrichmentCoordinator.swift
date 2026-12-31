@@ -401,15 +401,18 @@ final class DeviceEnrichmentCoordinator {
     }
 
     /// What a fetch got beside the values its own reader takes, under the port that answered. An answer nobody could read also gives its
-    /// status, and its body when that was no error page. The path is the origin, so `merge` can tell it from the port's own answer.
+    /// status and body. The path is the origin, so `merge` can tell it from the port's own answer.
     static func enrichment(reply: LANReply, wasRead: Bool) -> DeviceEnrichment {
         let port = reply.url.servicePort, path = reply.url.shortPath
         func fact(_ label: String, _ value: String?, _ part: DeviceFact.Part = .other, isDeviceLabel: Bool = false) -> DeviceFact? {
             DeviceFact(label: label, value: value, source: .portBanner, port: port, origin: path, part: part, isDeviceLabel: isDeviceLabel)
         }
-        let facts = [wasRead ? nil : fact("Status \(path)", reply.status.map(String.init)), fact(DeviceFact.incomplete, reply.incomplete.map { "\(path): \($0)" })]
-            + reply.headers.map { fact($0.name, $0.value.isEmpty ? "(empty)" : $0.value, .header, isDeviceLabel: true) }
-            + [!wasRead && reply.isOK ? fact("Body \(path)", HTTPBannerParser.text(reply.data), .page) : nil]
+        var facts = [fact(DeviceFact.incomplete, reply.incomplete.map { "\(path): \($0)" })]
+        facts += reply.headers.map { fact($0.name, $0.value.isEmpty ? "(empty)" : $0.value, .header, isDeviceLabel: true) }
+        if !wasRead {
+            facts.insert(fact("Status \(path)", reply.status.map(String.init)), at: 0)
+            facts.append(fact("Body \(path)", HTTPBannerParser.text(reply.data), .page))
+        }
         // Whatever it said, the port took the connection.
         return DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: [port], source: .portBanner, facts: facts.compactMap { $0 })
     }
@@ -438,6 +441,12 @@ final class DeviceEnrichmentCoordinator {
 
     static func facts(googleWifi r: GoogleWifiStatusInfo) -> [DeviceFact] {
         facts(.googleWifiDiscovery, [("Hardware ID", r.hardwareId), ("Model ID", r.modelId), ("Software", r.softwareVersion)])
+    }
+
+    /// The `UDN` of each root device described, without those of the devices inside it.
+    static func rootUDNs(_ enrichments: [DeviceEnrichment]) -> [String] {
+        let named = enrichments.flatMap(\.facts).filter { $0.source == .ssdpDescription && $0.appLabel == "UDN" }
+        return named.filter { fact in fact.origin?.contains(/, device \d+$/) != true }.map(\.value)
     }
 
     /// Tells the descriptions of one device apart, also two on one port.

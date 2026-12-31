@@ -132,7 +132,9 @@ extension NetworkScanViewModel {
         let mac = hidden ? nil : lookup?.mac.flatMap(LANMatcher.normalizeMAC)
         var udns: [String] = []
         if let gateway {
-            for row in raw where row.serviceDomain == "ssdp" && row.locationURL?.host == gateway {
+            // Any device can name the gateway's address in its LOCATION, so only what the gateway sent or serves counts.
+            udns = Array(Set(DeviceEnrichmentCoordinator.rootUDNs(rawEnrichmentsByIP[gateway] ?? []))).sorted()
+            for row in raw where row.isHeardSSDP && row.resolvedIPAddress == gateway {
                 guard let usn = row.usn, usn.lowercased().hasSuffix("::upnp:rootdevice"),
                       let udn = usn.components(separatedBy: "::").first, !udn.isEmpty, !udns.contains(udn) else { continue }
                 udns.append(udn)

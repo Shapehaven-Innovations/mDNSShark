@@ -117,6 +117,14 @@ enum LocalInterfaces {
         (address.split(separator: "%", maxSplits: 1).first.map(String.init) ?? address).lowercased()
     }
 
+    /// One spelling per address, since a device can write an IPv6 address in many ways. Never displayed.
+    static func canonicalKey(_ address: String) -> String {
+        let key = addressMatchKey(address)
+        var bytes = in6_addr(), text = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+        guard inet_pton(AF_INET6, key, &bytes) == 1, inet_ntop(AF_INET6, &bytes, &text, socklen_t(text.count)) != nil else { return key }
+        return String(cString: text)
+    }
+
     /// Interfaces that are up and running, not loopback and not point-to-point, with their numeric addresses.
     static func interfaces() -> [Interface] {
         var ifaddr: UnsafeMutablePointer<ifaddrs>?

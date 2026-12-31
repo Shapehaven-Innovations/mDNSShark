@@ -121,7 +121,8 @@ final class NetworkScanViewModel: ObservableObject {
     // One fetch per SSDP description and scan.
     private var fetchedDescriptions = Set<URL>()
     private var unansweredDescriptions = Set<URL>()
-    static let maxDescriptionsPerSender = 8
+    /// Per sender, and per address asked, since the sender of a datagram can be forged.
+    static let maxDescriptions = 8
     // One Google Wifi probe per IP per scan.
     private var fetchedGoogleWifiIPs = Set<String>()
     /// Asks a Samsung-made device whether it is a TV, once per address and scan; nil sends nothing.
@@ -358,7 +359,7 @@ final class NetworkScanViewModel: ObservableObject {
         for address in group where refusedProbeIPs.remove(address) != nil { settledIPsThisScan.remove(address) }
         probeTargetByIP[ip] = probeIP
         guard enrichedIPsThisScan.insert(probeIP).inserted else { return }
-        let locationURL = takeDescription(device, asked: asked, target: probeIP, pinHost: onLocalSubnet == false)
+        let locationURL = takeDescription(device, asked: asked, target: probeIP, pinHost: true)
         // A routed host has no ARP entry, so it skips the ARP gate and its NBSTAT trigger.
         if onLocalSubnet == false { passARPGate(ip: probeIP, locationURL: locationURL, arpMAC: nil) } else { startARPGate(ip: probeIP, locationURL: locationURL) }
     }
@@ -416,7 +417,7 @@ final class NetworkScanViewModel: ObservableObject {
     private func passARPGate(ip: String, locationURL: URL?, arpMAC: String?) {
         arpGateByIP[ip] = .passed
         if let probeOverride { probeOverride(ip, locationURL) } else { enrichmentCoordinator.enrich(ip: ip, locationURL: locationURL, arpMAC: arpMAC, cameraHint: cameraHint(forProbeIP: ip, arpMAC: arpMAC)) }
-        for url in heldDescriptionURLByIP.removeValue(forKey: ip) ?? [] { sendDescriptionFetch(ip: ip, locationURL: url) }
+        for url in heldDescriptionURLByIP.removeValue(forKey: ip) ?? [] { sendDescriptionFetch(url) }
         if heldGoogleWifiIPs.remove(ip) != nil { sendGoogleWifi(ip: ip) }
     }
 
@@ -542,7 +543,7 @@ final class NetworkScanViewModel: ObservableObject {
         settledIPsThisScan.remove(ip)
         if fetchedGoogleWifiIPs.contains(ip) { heldGoogleWifiIPs.insert(ip) }
         var locations: [URL] = []
-        for (row, address) in planned.map({ zip($0.raw, $0.plan.effectiveIPByRow) }) ?? zip([], []) where address == device.ipAddress && row.resolvedIPAddress == row.locationURL?.host {
+        for row in lastRaw where row.resolvedIPAddress == ip && row.locationURL?.host == ip {
             if let url = row.locationURL, fetchedDescriptions.contains(url), !locations.contains(url) { locations.append(url) }
         }
         unansweredDescriptions.subtract(locations)
@@ -773,6 +774,8 @@ final class NetworkScanViewModel: ObservableObject {
     /// advertised (Bonjour resolve or SSDP LOCATION) and stays on the service; open ports arrive solely via the enrichment sink.
     /// A row with no address of its own borrows its host's (matched by `Device.hostKey`); a row with neither is a service, not a device.
     func mergeScan(raw: [NetworkScanner.Device]) -> ScanMerge {
+        // A reply that names this phone gets no row for that, which would start checks of the phone. Its sender shows it.
+        let raw = raw.filter { row in row.ssdpSender == nil || row.isHeardSSDP || row.locationURL?.host.map(isThisPhone) != true }
         let own = currentOwnAddresses()
         let plan = Self.plan(raw: raw, own: own, remembered: identityByIP.mapValues(\.value),
                              upnpNames: upnpNameByIP.mapValues(\.value), netBIOSNames: netBIOSNameByIP.mapValues(\.value), routerNames: routerNameByIP.mapValues(\.value))
@@ -969,23 +972,32 @@ final class NetworkScanViewModel: ObservableObject {
         return fresh
     }
 
-    /// The descriptions to fetch, each once and charged to the first sender with room for it, and how many each sender lost to the limit.
+    /// The descriptions to fetch, each once and charged to the first sender with room for it, and how many were lost to the limit, by the
+    /// address asked or else by sender.
     private func descriptionPlan(_ raw: [NetworkScanner.Device]) -> (asked: Set<URL>, stopped: [String: Int]) {
-        var asked = Set<URL>(), counts: [String: Int] = [:], stopped: [URL: String] = [:]
+        var asked = Set<URL>(), perSender: [String: Int] = [:], perTarget: [String: Int] = [:], stopped: [URL: String] = [:]
         for row in raw {
             guard let url = row.locationURL, let host = url.host, host == row.resolvedIPAddress, !asked.contains(url), refusal(url) == nil else { continue }
-            let sender = row.ssdpSender ?? host
-            if counts[sender, default: 0] < Self.maxDescriptionsPerSender {
-                counts[sender, default: 0] += 1
+            let sender = row.ssdpSender ?? host, target = LocalInterfaces.canonicalKey(host)
+            let isFull = perTarget[target, default: 0] >= Self.maxDescriptions
+            if !isFull, perSender[sender, default: 0] < Self.maxDescriptions {
+                perSender[sender, default: 0] += 1
+                perTarget[target, default: 0] += 1
                 asked.insert(url)
                 stopped[url] = nil
-            } else if stopped[url] == nil { stopped[url] = sender }
+            } else if stopped[url] == nil { stopped[url] = isFull ? host : sender }
         }
         return (asked, Dictionary(stopped.values.map { ($0, 1) }, uniquingKeysWith: +))
     }
 
+    private func isThisPhone(_ host: String) -> Bool {
+        let key = LocalInterfaces.canonicalKey(host)
+        return key == "::1" || (LocalInterfaces.ipv4Value(key) != nil && key.hasPrefix("127.")) || currentOwnAddresses().all.contains { LocalInterfaces.canonicalKey($0) == key }
+    }
+
     /// Why a description is never asked for, nil when it can be.
     private func refusal(_ url: URL) -> String? {
+        if url.host.map(isThisPhone) == true { return "the address is this phone's own" }
         guard descriptionFetchOverride == nil else { return nil }
         guard ["http", "https"].contains(url.scheme?.lowercased()) else { return "not a web address" }
         return url.host.map(SSDPDescriptionFetcher.isLANLocalAddress) == true ? nil : "not a private address"
@@ -995,19 +1007,20 @@ final class NetworkScanViewModel: ObservableObject {
     private func ssdpEnrichments(_ rows: [NetworkScanner.Device], stopped: [String: Int], pinnedTo probed: String?) -> [DeviceEnrichment] {
         guard !rows.isEmpty else { return [] }
         let heard = rows.filter(\.isHeardSSDP), more = heard.reduce(0) { $0 + $1.ssdpMore }, notKept = heard.reduce(0) { $0 + $1.ssdpNotKept }
-        let lost = Set(heard.compactMap(\.ssdpSender)).reduce(0) { $0 + (stopped[$1] ?? 0) }
+        let lost = Set(rows.compactMap(\.resolvedIPAddress)).reduce(0) { $0 + (stopped[$1] ?? 0) }
         func incomplete(_ text: String?, _ source: EnrichmentSource = .ssdpReply, origin: String? = nil) -> DeviceFact? {
             DeviceFact(label: DeviceFact.incomplete, value: text, source: source, origin: origin)
         }
         let replies = heard.flatMap(\.ssdpFacts) + [incomplete(more > 0 ? "\(heard.count) SSDP replies kept, \(more) more" : nil),
-                                                    incomplete(lost > 0 ? "Stopped after \(Self.maxDescriptionsPerSender) descriptions, \(lost) more" : nil)].compactMap { $0 }
+                                                    incomplete(lost > 0 ? "Stopped after \(Self.maxDescriptions) descriptions, \(lost) more" : nil)].compactMap { $0 }
         let descriptions = rows.compactMap { row -> DeviceFact? in
             guard let sender = row.ssdpSender, let address = row.resolvedIPAddress, let url = row.locationURL, let host = url.host else { return nil }
             guard NetworkScanner.isIPAddressLiteral(host) else { return incomplete("Not asked: the host is a name, not an address", .ssdpDescription, origin: "LOCATION \(host):\(url.servicePort)") }
+            if row.isHeardSSDP, isThisPhone(host) { return incomplete("Not asked: the address is this phone's own", .ssdpDescription, origin: "LOCATION \(host):\(url.servicePort)") }
             guard host == address else { return nil }
             let reason = refusal(url).map { "not asked: \($0)" } ?? (probed.map { $0 != host } == true ? "not asked: \(probed ?? "") is checked for this device" : nil)
                 ?? (unansweredDescriptions.contains(url) ? "did not answer" : nil)
-            return incomplete(reason.map { "Named in a reply from \(sender), \($0)" }, .ssdpDescription, origin: DeviceEnrichmentCoordinator.origin(url))
+            return incomplete(reason.map { sender == host ? $0.prefix(1).uppercased() + $0.dropFirst() : "Named in a reply from \(sender), \($0)" }, .ssdpDescription, origin: DeviceEnrichmentCoordinator.origin(url))
         }
         return [DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: [], source: .ssdpReply, facts: replies,
                                  notKept: notKept > 0 ? [.init(port: nil, source: .ssdpReply): notKept] : [:]),
@@ -1022,17 +1035,19 @@ final class NetworkScanViewModel: ObservableObject {
         return url
     }
 
-    /// Fetches each further description of an address once the ARP gate has passed.
+    /// Fetches each further description once the ARP gate has passed. The result is stored at the address asked, which can be another one
+    /// of the device, so it is known what that address itself said.
     private func dispatchDescriptionFetchIfNeeded(ip: String, device: NetworkScanner.Device, asked: Set<URL>, pinHost: Bool) {
         let target = probeTargetByIP[ip] ?? ip
         guard let url = takeDescription(device, asked: asked, target: target, pinHost: pinHost) else { return }
         switch arpGateByIP[target] {
         case .waiting:         heldDescriptionURLByIP[target, default: []].append(url)
-        case .passed, .none:   sendDescriptionFetch(ip: target, locationURL: url)
+        case .passed, .none:   sendDescriptionFetch(url)
         }
     }
 
-    private func sendDescriptionFetch(ip: String, locationURL: URL) {
+    private func sendDescriptionFetch(_ locationURL: URL) {
+        guard let ip = locationURL.host else { return }
         if let descriptionFetchOverride { descriptionFetchOverride(ip, locationURL) } else { enrichmentCoordinator.enrichDescription(ip: ip, locationURL: locationURL) }
     }
 
