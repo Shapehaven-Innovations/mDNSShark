@@ -14,8 +14,10 @@ enum WidgetPalette {
     static let scanFill = Color.white.opacity(0.18)
     static let scanStroke = Color.white.opacity(0.28)
 
-    /// One flat dark card in both appearances, like the app.
-    static let background = Color(hex: 0x1C1C1E)
+    /// The deep teal of the app icon, flat, in both appearances.
+    static let background = Color(hex: 0x0B3039)
+    /// The shark behind the content: dark enough that text over it keeps its contrast.
+    static let shark = Color(hex: 0x183E47)
 
     static let tileFill = Color.white.opacity(0.08)
 

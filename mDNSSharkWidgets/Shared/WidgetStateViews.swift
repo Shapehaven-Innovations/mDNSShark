@@ -50,6 +50,6 @@ struct WidgetMark: View {
 }
 
 extension View {
-    /// The plain card; the system drops it in tinted modes.
-    func mdnsWidgetBackground() -> some View { containerBackground(for: .widget) { WidgetPalette.background } }
+    /// The teal card with the shark; the system drops it in tinted modes.
+    func mdnsWidgetBackground() -> some View { containerBackground(for: .widget) { SharkBackground() } }
 }
