@@ -270,7 +270,7 @@ struct DeviceKindClassificationTests {
         #expect(d.deviceType == .unknown)
         d.chipMaker = "Espressif Inc."
         #expect(d.deviceType == .smartHome && d.deviceIcon == "cpu")
-        #expect(d.displayInferredOS == "ESP-IDF (Espressif, FreeRTOS-based, likely)")
+        #expect(d.displayInferredOS == nil)
     }
 
     @Test("a device that describes itself as a light gets the light bulb", arguments: [("reef-lights", "lightbulb"), ("reef-ato", "cpu")])

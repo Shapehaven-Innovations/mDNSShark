@@ -55,7 +55,7 @@ public enum OSInference {
         if names.contains(where: { $0.contains("webOS TV") }) { return "webOS (LG, Linux-based, likely)" }
         if e.manufacturer?.lowercased().hasPrefix("samsung") == true, (names + e.hostNames).contains(where: TVHint.isTV) { return "Tizen (Samsung, likely)" }
         if types.contains("_androidtvremote2._tcp") { return "Android TV or Google TV (likely)" }
-        if types.contains("_amzn-wplay._tcp") { return "Fire OS (Amazon, likely)" }
+        if types.contains("_amzn-wplay._tcp") { return "Fire OS or Vega OS (likely)" }
         if types.contains("_samsungmsf._tcp") { return "Tizen (Samsung, likely)" }
         if let esp = e.services.first(where: { type($0) == "_esphomelib._tcp" }) {
             return esp.txt["version"].flatMap { isVersion($0) ? "ESPHome \($0)" : nil } ?? "ESPHome"

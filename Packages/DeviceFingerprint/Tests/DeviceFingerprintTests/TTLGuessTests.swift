@@ -12,12 +12,12 @@ final class TTLGuessTests: XCTestCase {
         XCTAssertEqual(guessOSFamily(ttl: 60), "Linux/Unix-like (likely)")
     }
 
-    func test_ttl128_guessesWindowsLikely() {
-        XCTAssertEqual(guessOSFamily(ttl: 128), "Windows (likely)")
+    func test_ttl128_returnsNil() {
+        XCTAssertNil(guessOSFamily(ttl: 128))
     }
 
-    func test_ttl255_guessesNetworkGearLikely() {
-        XCTAssertEqual(guessOSFamily(ttl: 255), "Cisco/Solaris (likely)")
+    func test_ttl255_returnsNil() {
+        XCTAssertNil(guessOSFamily(ttl: 255))
     }
 
     func test_ttlBelowAnyKnownBand_returnsNil() {

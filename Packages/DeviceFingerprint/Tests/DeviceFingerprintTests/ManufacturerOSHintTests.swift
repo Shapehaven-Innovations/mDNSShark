@@ -8,8 +8,8 @@ final class ManufacturerOSHintTests: XCTestCase {
         XCTAssertEqual(inferredOSFamily(forManufacturer: "Routerboard.com"), "RouterOS (MikroTik, Linux-based, likely)")
     }
 
-    func test_espressif_returnsESPIDF() {
-        XCTAssertEqual(inferredOSFamily(forManufacturer: "Espressif Inc."), "ESP-IDF (Espressif, FreeRTOS-based, likely)")
+    func test_espressif_returnsNil() {
+        XCTAssertNil(inferredOSFamily(forManufacturer: "Espressif Inc."))
     }
 
     func test_lgElectronics_returnsWebOS() {

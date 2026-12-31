@@ -36,7 +36,7 @@ struct OSInferenceTests {
         #expect(OSInference.os(for: lg) == "webOS (LG, Linux-based, likely)")
         let sony = OSEvidence(manufacturer: "Sony", services: [service("_androidtvremote2._tcp")], serverHeaders: ["Android/1.6 UPnP/1.0"])
         #expect(OSInference.os(for: sony) == "Android TV or Google TV (likely)")
-        #expect(OSInference.os(for: OSEvidence(services: [service("_amzn-wplay._tcp")])) == "Fire OS (Amazon, likely)")
+        #expect(OSInference.os(for: OSEvidence(services: [service("_amzn-wplay._tcp")])) == "Fire OS or Vega OS (likely)")
     }
 
     @Test(arguments: [

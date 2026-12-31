@@ -23,6 +23,10 @@ UA = {"User-Agent": "update-ble-data/1.0"}
 KINDS = {"phone", "computer", "wearable", "earbuds", "audio", "tv", "tracker", "findMy", "health",
          "inputDevice", "beacon", "smartHome", "camera", "printer"}
 BASE_UUID_SUFFIX = "-0000-1000-8000-00805F9B34FB"
+# Chip makers whose company id sits on thousands of unrelated products. Same list as BLEFrameHint.chipVendorCompanyIDs.
+CHIP_COMPANY_IDS = {0x0059, 0x02E5, 0x0211, 0x05D6, 0x02B0, 0x0094, 0x000A, 0x001D, 0x000F}
+# Serial port services of common Bluetooth modules, used by many unrelated products.
+SHARED_SERVICES = {"49535343-FE7D-4AE5-8FA9-9FAFD205E455", "FFE0"}
 
 def get(url, headers=None):
     h = dict(UA)
@@ -107,6 +111,30 @@ def short_uuid(u):
     u = u.upper()
     return u[4:8] if len(u) == 36 and u.startswith("0000") and u.endswith(BASE_UUID_SUFFIX) else u
 
+def matcher_rows(matchers, domain_map):
+    """Conditions to "label TAB kind", and the count of matchers per unmapped domain. A condition many products share is no row on its own."""
+    unmapped, lines = collections.Counter(), {}
+    shared = {f"mfr={i}" for i in CHIP_COMPANY_IDS} | {f"{key}={u}" for key in ("svc", "svcdata") for u in SHARED_SERVICES}
+    for m in matchers:
+        if "domain" not in m or ("manufacturer_id" not in m and "service_uuid" not in m and "service_data_uuid" not in m): continue
+        if m["domain"] not in domain_map: unmapped[m["domain"]] += 1; continue
+        label, kind = domain_map[m["domain"]]
+        if kind == "-": continue
+        cond = []
+        if "manufacturer_id" in m: cond.append(f"mfr={m['manufacturer_id']}")
+        if "manufacturer_data_start" in m: cond.append("start=" + bytes(m["manufacturer_data_start"]).hex().upper())
+        if "service_uuid" in m: cond.append("svc=" + short_uuid(m["service_uuid"]))
+        if "service_data_uuid" in m: cond.append("svcdata=" + short_uuid(m["service_data_uuid"]))
+        if len(cond) == 1 and cond[0] in shared: continue
+        lines.setdefault(" ".join(cond), set()).add((label, kind))
+    # The same conditions for two different products say nothing, so drop them. Most specific conditions first.
+    rows = {}
+    for cond, owners in sorted(lines.items(), key=lambda i: (-len(i[0].split()), i[0])):
+        if len(owners) == 1:
+            label, kind = next(iter(owners))
+            rows[cond] = f"{label}\t{kind}"
+    return rows, unmapped
+
 def home_assistant(report, sources):
     path = "homeassistant/generated/bluetooth.py"
     sha, date = github_commit("home-assistant/core", path)
@@ -119,24 +147,7 @@ def home_assistant(report, sources):
         domain, label, kind = line.split("\t")
         if kind != "-" and kind not in KINDS: sys.exit(f"ble_domain_map.tsv: unknown kind {kind!r} for {domain}")
         domain_map[domain] = (label, kind)
-    unmapped, lines = collections.Counter(), {}
-    for m in matchers:
-        if "domain" not in m or ("manufacturer_id" not in m and "service_uuid" not in m and "service_data_uuid" not in m): continue
-        if m["domain"] not in domain_map: unmapped[m["domain"]] += 1; continue
-        label, kind = domain_map[m["domain"]]
-        if kind == "-": continue
-        cond = []
-        if "manufacturer_id" in m: cond.append(f"mfr={m['manufacturer_id']}")
-        if "manufacturer_data_start" in m: cond.append("start=" + bytes(m["manufacturer_data_start"]).hex().upper())
-        if "service_uuid" in m: cond.append("svc=" + short_uuid(m["service_uuid"]))
-        if "service_data_uuid" in m: cond.append("svcdata=" + short_uuid(m["service_data_uuid"]))
-        lines.setdefault(" ".join(cond), set()).add((label, kind))
-    # The same conditions for two different products say nothing, so drop them. Most specific conditions first.
-    rows = {}
-    for cond, owners in sorted(lines.items(), key=lambda i: (-len(i[0].split()), i[0])):
-        if len(owners) == 1:
-            label, kind = next(iter(owners))
-            rows[cond] = f"{label}\t{kind}"
+    rows, unmapped = matcher_rows(matchers, domain_map)
     # Layout is label, kind, conditions, so this file is written directly instead of through write_table.
     text = "".join(f"{v.split(chr(9))[0]}\t{v.split(chr(9))[1]}\t{k}\n" for k, v in rows.items())
     if len(rows) < 100: sys.exit(f"ble-matchers.txt: only {len(rows)} rows")

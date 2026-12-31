@@ -229,7 +229,7 @@ struct OwnDeviceMergeTests {
         tv.txtRecords = ["n": "Den Fire TV"]
         let devices = viewModel(own: phone).merge(raw: [mac, tv])
         #expect(devices[0].inferredOS == "Apple" && devices[0].displayInferredOS == "macOS (likely)")
-        #expect(devices[1].deviceType == .tv && devices[1].displayInferredOS == "Fire OS (Amazon, likely)")
+        #expect(devices[1].deviceType == .tv && devices[1].displayInferredOS == "Fire OS or Vega OS (likely)")
     }
 
     @Test("the system's own model sets the type whatever the phone is called")
