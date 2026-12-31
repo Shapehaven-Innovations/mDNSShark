@@ -187,3 +187,42 @@ struct SiteInsightsTests {
         #expect(found.map(\.site.key) == ["timer"] && found.first?.period == 60)
     }
 }
+
+@MainActor
+@Suite("Analysis page texts")
+struct AnalysisTextTests {
+    @Test func durationsAndAnswerTimes() {
+        #expect([0.4, 59, 1500, 3725].map(AnalysisText.duration) == ["0 s", "59 s", "25 min 0 s", "1 h 2 min"])
+        #expect([0.0004, 0.018, 0.9996, 1.24].map(AnalysisText.answerTime) == ["under 1 ms", "18 ms", "1.00 s", "1.24 s"])
+    }
+
+    @Test func aPortCountsSitesOrElseAddresses() {
+        let port = AnalysisViewModel.PortTotal(port: 123, bytes: 456, addresses: ["203.0.113.1"])
+        #expect(AnalysisText.port(123) == "123 NTP" && AnalysisText.port(5228) == "5228")
+        #expect(AnalysisText.portDetail(port, sites: 0).hasPrefix("1 address · "))
+        let two = AnalysisViewModel.PortTotal(port: 123, bytes: 456, addresses: ["203.0.113.1", "203.0.113.2"])
+        #expect(AnalysisText.portDetail(two, sites: 0).hasPrefix("2 addresses · "))
+        #expect(AnalysisText.spoken("123 NTP", "2 sites · 9 kB") == "123 NTP, 2 sites, 9 kB")
+        #expect(AnalysisText.portDetail(port, sites: 2).hasPrefix("2 sites · "))
+    }
+
+    @Test("the held step shows its own bytes; outside the capture the peak shows")
+    func heldStep() {
+        var line = CaptureTimeline()
+        for item in [packet(0, 10), packet(1.5, 7, .outbound)] { line.add(item) }
+        #expect(line.index(at: start + 1.2) == 1 && line.index(at: start - 0.1) == nil && line.index(at: start + 2) == nil && line.index(at: nil) == nil)
+        #expect(line.text(at: start + 1.2).hasSuffix(", 1 s: 0 bytes received, 7 sent"))
+        #expect(line.text(at: nil).hasPrefix("Peak "))
+    }
+
+    @Test func siteListsAreLatestFirst() {
+        func site(_ key: String, _ seconds: TimeInterval, port: UInt16 = 443) -> SiteEntry {
+            SiteEntry(key: key, nameSource: .sni, addresses: ["203.0.113.1"], ports: [port], firstSeen: start, lastSeen: start + seconds)
+        }
+        let snapshot = SiteSnapshot(captureStart: start, writtenAt: start, sites: [site("a", 1, port: 80), site("b", 9), site("c", 5, port: 80)],
+                                    droppedFlows: 0, sitesTruncated: false)
+        #expect(SiteList.all.sites(in: snapshot).map(\.key) == ["b", "c", "a"])
+        #expect(SiteList.port80.sites(in: snapshot).map(\.key) == ["c", "a"])
+        #expect(SiteList.repeating.sites(in: snapshot).isEmpty && SiteList.all.sites(in: nil).isEmpty)
+    }
+}

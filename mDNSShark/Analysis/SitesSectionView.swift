@@ -3,24 +3,60 @@ import SwiftUI
 
 struct SiteLink: Hashable { let key: String }
 
-/// The sites the current capture contacted, latest first.
+/// A full list of sites, one tap from the Analysis page.
+enum SiteList: Hashable {
+    case all, repeating, port80
+
+    var title: String {
+        switch self {
+        case .all: "Sites contacted"
+        case .repeating: "Sites on a timer"
+        case .port80: "Internet sites on port 80"
+        }
+    }
+
+    var emptyText: String {
+        switch self {
+        case .all: "No sites in this capture."
+        case .repeating: "No site connects on a timer."
+        case .port80: "No internet site on port 80."
+        }
+    }
+
+    /// Latest contact first.
+    func sites(in snapshot: SiteSnapshot?) -> [SiteEntry] {
+        let all = snapshot?.sites ?? []
+        let chosen = switch self {
+        case .all: all
+        case .repeating: SiteInsights.repeating(all).map(\.site)
+        case .port80: SiteInsights.onPort80(all)
+        }
+        return chosen.sorted { ($0.lastSeen, $1.key) > ($1.lastSeen, $0.key) }
+    }
+}
+
+/// The latest sites of the current capture, and a link to all of them.
 struct SitesSectionView: View {
+    private static let shown = 5
     @ObservedObject var store: SiteStore
     let isCapturing: Bool
 
     var body: some View {
-        let sites = (store.snapshot?.sites ?? []).sorted { ($0.lastSeen, $1.key) > ($1.lastSeen, $0.key) }
+        let sites = SiteList.all.sites(in: store.snapshot)
         Section {
             if sites.isEmpty {
                 Text(emptyText).font(.body).foregroundStyle(.secondary)
             }
-            ForEach(sites) { site in
+            ForEach(sites.prefix(Self.shown)) { site in
                 NavigationLink(value: SiteLink(key: site.key)) { SiteRowView(model: SiteRowModel(entry: site)) }
+            }
+            if sites.count > Self.shown {
+                NavigationLink(value: SiteList.all) { Text(verbatim: "All \(sites.count) sites").font(.body) }
             }
         } header: {
             Text(sites.isEmpty ? "Sites contacted" : "Sites contacted · \(sites.count)")
         } footer: {
-            if !sites.isEmpty { Text(footer) }
+            if let snapshot = store.snapshot, !sites.isEmpty { Text(snapshot.note) }
         }
     }
 
@@ -28,11 +64,34 @@ struct SitesSectionView: View {
         if isCapturing { return "Waiting for connections…" }
         return store.snapshot == nil ? "Start a capture on Packets. Sites appear here while it runs." : "No sites in this capture."
     }
+}
 
-    private var footer: String {
+struct SiteListView: View {
+    @ObservedObject var store: SiteStore
+    let list: SiteList
+
+    var body: some View {
+        let sites = list.sites(in: store.snapshot)
+        List {
+            Section {
+                if sites.isEmpty { Text(list.emptyText).font(.body).foregroundStyle(.secondary) }
+                ForEach(sites) { site in
+                    NavigationLink(value: SiteLink(key: site.key)) { SiteRowView(model: SiteRowModel(entry: site)) }
+                }
+            } footer: {
+                if let snapshot = store.snapshot, !sites.isEmpty { Text(snapshot.note) }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle(list.title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private extension SiteSnapshot {
+    var note: String {
         let note = "From this capture only. Some sites can be missed, and iOS does not say which app made a connection."
-        guard let snapshot = store.snapshot, snapshot.sitesTruncated else { return note }
-        return "Showing the first \(snapshot.sites.count) sites; later ones were not recorded. " + note
+        return sitesTruncated ? "Only the first \(sites.count) sites were recorded. " + note : note
     }
 }
 
