@@ -12,12 +12,49 @@ struct ReceivedDetailsTests {
                               sha256: "aa", isSelfSigned: true, verifiedBySystem: verified)
     }
 
-    @Test func portValuesComeFirstInPortOrder() {
-        let facts = [DeviceFact(label: "Model", value: "R7000", source: .ssdpDescription),
-                     DeviceFact(label: "Status", value: "401", source: .portBanner, port: 443),
-                     DeviceFact(label: "Server", value: "nginx", source: .portBanner, port: 80),
-                     DeviceFact(label: "Title", value: "Login", source: .portBanner, port: 80)].compactMap { $0 }
-        #expect(ReceivedDetails.ordered(facts).map(ReceivedDetails.label) == ["Port 80 Server", "Port 80 Title", "Port 443 Status", "UPnP Model"])
+    private func fact(_ label: String, _ value: String = "v", port: Int? = 80, source: EnrichmentSource = .portBanner, origin: String? = nil, device: Bool = false) -> DeviceFact? {
+        DeviceFact(label: label, value: value, source: source, port: port, origin: origin, isDeviceLabel: device)
+    }
+    private func groups(_ facts: [DeviceFact?]) -> [ReceivedDetails.Group] { ReceivedDetails.groups(facts.compactMap { $0 }) }
+    private func extras(_ count: Int) -> [DeviceFact?] { (0..<count).map { fact("X-\($0)", device: true) } }
+
+    @Test func portsComeFirstInOrderAndEachSourceHasItsGroup() {
+        let upnp = fact("Model", "R7000", port: nil, source: .ssdpDescription)
+        #expect(groups([upnp, fact("Status", port: 443), fact("Server"), fact("Title")]).map(\.title) == ["Port 80", "Port 443", "UPnP"])
+        let two = groups([fact("Name", "Office TV", port: nil, source: .ssdpDescription, origin: "port 49152"),
+                          fact("Name", "Media", port: nil, source: .ssdpDescription, origin: "port 8200")])
+        #expect(two.map(\.title) == ["UPnP, port 49152", "UPnP, port 8200"] && Set(two.map(\.id)).count == 2)
+    }
+
+    @Test func theRestIsCountedInTheFold() throws {
+        let main = [fact("Status"), fact("Server"), fact("Title")]
+        let group = try #require(groups(main + extras(14)).first)
+        #expect(group.main.map(\.label) == ["Status", "Server", "Title"] && group.moreTitle == "Port 80: 14 more")
+        let cut = try #require(groups(main + extras(13) + [fact("Page text", String(repeating: "a", count: 5_000))]).first)
+        #expect(cut.moreTitle == "Port 80: 14 more, 1 cut")
+        // One extra value takes no more room than its fold.
+        let one = try #require(groups(main + extras(1)).first)
+        #expect(one.more.isEmpty && one.main.count == 4)
+    }
+
+    @Test func everyValueIsInExactlyOnePlace() {
+        let facts = ([fact("Title"), fact("Server", String(repeating: "a", count: 600)), fact("Name", port: nil, source: .ssdpDescription)] + extras(20)
+            + (0..<5).map { fact("Field \($0)", port: nil, source: .ubiquitiDiscovery) }).compactMap { $0 }
+        let shown = ReceivedDetails.groups(facts).flatMap { $0.main + $0.more }
+        #expect(shown.count == facts.count && Set(shown) == Set(facts))
+    }
+
+    @Test func aLongMainValueLeadsTheFold() throws {
+        let short = String(repeating: "a", count: 512), long = short + "a"
+        #expect(try #require(groups(extras(3) + [fact("Title", short)]).first).main.map(\.label) == ["Title"])
+        let folded = try #require(groups([fact("Status")] + extras(3) + [fact("Title", long)]).first)
+        #expect(folded.main.map(\.label) == ["Status"] && folded.more.first?.label == "Title")
+        #expect(try #require(groups([fact("Status"), fact("Title", device: true)] + extras(3)).first).more.first?.isDeviceLabel == true)
+    }
+
+    @Test func aGroupWithoutAMainValueShowsItsFirstThree() throws {
+        let group = try #require(groups([fact("X-long", String(repeating: "a", count: 600), device: true)] + extras(9)).first)
+        #expect(group.main.map(\.label) == ["X-0", "X-1", "X-2"] && group.more.map(\.label).first == "X-long" && group.more.count == 7)
     }
 
     @Test func verificationSaysWhy() {
