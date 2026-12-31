@@ -167,6 +167,7 @@ final class AppCoordinator: ObservableObject {
     }
 
     func showPackets(with ip: String) { navigation.showPackets(search: "host:\(ip)") }
+    func showPackets(port: Int) { navigation.showPackets(search: "port:\(port)") }
 
     /// Opens a device in Devices; the tab must be selected first, because leaving Devices drops the link.
     func showDevice(_ id: UUID) {

@@ -32,6 +32,18 @@ enum AnalysisText {
         return "\(who) · \(SiteRowModel.size(port.bytes))"
     }
 
+    static func serverDetail(_ server: DNSTimings.Server) -> String {
+        let answer = server.median.map { "\(answerTime($0)) median" } ?? "no answer"
+        return "\(count(server.queries, "query", plural: "queries")) · \(answer)"
+    }
+
+    static func failureDetail(_ failure: DNSTimings.Failure) -> String { "\(failure.code) · \(count(failure.count, "time"))" }
+
+    /// The time of day is when the query was sent.
+    static func lookupDetail(_ lookup: DNSTimings.Lookup) -> String {
+        [lookup.type, answerTime(lookup.seconds), SiteRowModel.time(lookup.at)].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     /// Usual services of the ports a phone contacts; the port number alone does not prove the service.
     private static let portNames = [
         21: "FTP", 22: "SSH", 23: "Telnet", 25: "SMTP", 53: "DNS", 80: "HTTP", 110: "POP3", 123: "NTP", 137: "NetBIOS", 143: "IMAP", 443: "HTTPS",

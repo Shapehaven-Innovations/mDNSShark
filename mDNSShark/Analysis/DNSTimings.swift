@@ -52,7 +52,7 @@ struct DNSTimings: Equatable {
         let median: TimeInterval?
     }
 
-    struct Failure: Equatable {
+    struct Failure: Hashable {
         /// For example NXDOMAIN.
         let name: String, code: String
         let count: Int
