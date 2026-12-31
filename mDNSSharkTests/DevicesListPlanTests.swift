@@ -170,8 +170,10 @@ import DeviceFingerprint
         #expect(ChangeLogLine(time: Date(), event: certificate).detail == "443 · aa → bb")
         certificate.previousSHA256 = "913724bf483e"
         #expect(ChangeLogLine(time: Date(), event: certificate).detail == "443 · 913724 → bb")
+        #expect(ChangeLogLine(time: Date(), event: certificate).warning == nil)
         certificate.identityChanged = true
         #expect(LANChangeRowModel(event: certificate).detail == "Port 443 · new name or issuer")
+        #expect(ChangeLogLine(time: Date(), event: certificate).warning == "New name or issuer")
         #expect(LANChangeRowModel(event: event()).detail == "192.168.1.30")
         #expect(LANChangeRowModel(event: event(), maker: "Hewlett Packard").name == "Hewlett Packard · \(event().name)")
         var missing = event(.notSeen)

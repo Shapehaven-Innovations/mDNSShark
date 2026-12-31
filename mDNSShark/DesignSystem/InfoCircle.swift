@@ -2,7 +2,7 @@
 import SwiftUI
 
 /// The title of a box with a quiet circle at its end that opens notes about it.
-struct InfoTitle: View {
+struct InfoTitle: MarksOwnHeading {
     let title: String
     /// Short sentences, one line each. Without any there is no circle.
     let points: [String]
@@ -14,7 +14,7 @@ struct InfoTitle: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(title).frame(maxWidth: .infinity, alignment: .leading)
+            Text(title).frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
             if !points.isEmpty { InfoCircle(title: title, points: points) }
         }
     }

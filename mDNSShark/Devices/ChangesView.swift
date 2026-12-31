@@ -10,12 +10,10 @@ enum ChangeHistoryText {
     static let noAnchor = "This network has no router ID or Wi-Fi name, so devices that did not answer are not listed, "
         + "and networks with the same address range cannot be told apart."
 
-    static func notes(for entry: LANScanEntry?) -> [String] {
-        guard let entry, !entry.hasAnchor else { return [addressOnly] }
-        return [addressOnly, noAnchor]
+    static func footer(for entry: LANScanEntry?) -> String {
+        guard let entry, !entry.hasAnchor else { return addressOnly }
+        return addressOnly + " " + noAnchor
     }
-
-    static func footer(for entry: LANScanEntry?) -> String { notes(for: entry).joined(separator: " ") }
 
     /// "192.168.1.0/24 · Example Wi-Fi", each value as recorded.
     static func network(_ entry: LANScanEntry) -> String {
@@ -74,17 +72,9 @@ struct ChangesView: View {
                         Button { selected = line } label: { ChangeLogRow(line: line) }.buttonStyle(.plain)
                     }
                 } header: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        InfoTitle(day.title, points: day.id == entries.first?.startedAt ? ChangeHistoryText.notes(for: entries.first) : [])
-                        Text(verbatim: day.network).fontWeight(.regular).foregroundStyle(.secondary)
-                        if let mac = day.routerMAC {
-                            AdaptiveRow(spacing: 4) {
-                                Text("Router")
-                                Text(verbatim: mac).wholeValue()
-                            }
-                            .fontWeight(.regular).foregroundStyle(.secondary)
-                        }
-                    }
+                    ChangeLogHeader(day: day, points: day.id == entries.first?.startedAt ? [ChangeHistoryText.addressOnly] : [])
+                } footer: {
+                    if day.id == entries.first?.startedAt, entries.first?.hasAnchor == false { Text(ChangeHistoryText.noAnchor) }
                 }
             }
             if access.lockedCount > 0 { lockedRow(access.lockedCount) }

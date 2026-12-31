@@ -19,6 +19,9 @@ struct ChangeLogLine: Identifiable, Equatable {
         }
     }
 
+    /// Tells a certificate with another name or issuer apart from a plain renewal.
+    var warning: String? { event.identityChanged == true ? "New name or issuer" : nil }
+
     /// The row's second line. Hashes are cut to six digits so it fits; the sheet has them in full.
     var detail: String {
         guard event.kind == .certificateChanged else { return LANChangeRowModel(event: event, now: time).detail }
@@ -55,6 +58,27 @@ struct ChangeLogDay: Identifiable, Equatable {
     }
 }
 
+struct ChangeLogHeader: MarksOwnHeading {
+    let day: ChangeLogDay
+    let points: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            InfoTitle(day.title, points: points)
+            Group {
+                Text(verbatim: day.network)
+                if let mac = day.routerMAC {
+                    AdaptiveRow(spacing: 4) {
+                        Text("Router")
+                        Text(verbatim: mac).wholeValue()
+                    }
+                }
+            }
+            .fontWeight(.regular).foregroundStyle(.secondary)
+        }
+    }
+}
+
 struct ChangeLogRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let line: ChangeLogLine
@@ -71,13 +95,14 @@ struct ChangeLogRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: line.event.name.wrappingAsAddress(longerThan: isLarge ? 8 : 16))
                 if !line.detail.isEmpty { Text(verbatim: line.detail).foregroundStyle(.secondary) }
+                if let warning = line.warning { Text(verbatim: warning).foregroundStyle(AppColors.warningText) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(.body.monospaced())
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: [line.clock, LANChangeRowModel.title(line.event.kind), line.event.name, line.detail].filter { !$0.isEmpty }.joined(separator: ", ")))
+        .accessibilityLabel(Text(verbatim: [line.clock, LANChangeRowModel.title(line.event.kind), line.event.name, line.detail, line.warning ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")))
         .accessibilityAddTraits(.isButton)
     }
 }
@@ -100,7 +125,10 @@ struct ChangeSheet: View {
             if let port = event.port { row("Port", String(port)) }
             if let opened = event.opened, !opened.isEmpty { row("Opened", opened.map(String.init).joined(separator: ", ")) }
             if let closed = event.closed, !closed.isEmpty { row("Closed", closed.map(String.init).joined(separator: ", ")) }
-            if event.identityChanged == true { row("Also changed", "Name or issuer") }
+            if let warning = line.warning {
+                Divider()
+                Text(verbatim: warning).foregroundStyle(AppColors.warningText)
+            }
             if let hash = event.previousSHA256 { hashRow("Was", hash) }
             if let hash = event.currentSHA256 { hashRow("Now", hash) }
             if live != nil || lanInventory.records.contains(where: { $0.id == event.recordID }) {
