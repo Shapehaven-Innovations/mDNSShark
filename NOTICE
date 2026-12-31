@@ -31,6 +31,13 @@ Apache License 2.0. Full text in
 Packages/DeviceFingerprint/Sources/DeviceFingerprint/Resources/xiaomi-ble-LICENSE.txt
 and in the app under Settings > About > Acknowledgements.
 
+Recog, https://github.com/rapid7/recog
+Patterns for SSH banners, server headers and certificates, used in recognition.json.
+Copyright (c) 2014-2015, Rapid7
+BSD 2-Clause License. Full text in
+Packages/DeviceFingerprint/Sources/DeviceFingerprint/Resources/recog-LICENSE.txt
+and in the app under Settings > About > Acknowledgements.
+
 Bluetooth SIG assigned numbers (company identifiers, member service UUIDs),
 https://bitbucket.org/bluetooth-SIG/public. Bluetooth is a trademark of
 Bluetooth SIG, Inc.

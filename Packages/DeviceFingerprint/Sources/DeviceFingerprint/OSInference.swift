@@ -34,13 +34,17 @@ public enum OSInference {
         guard e.manufacturer?.contains("Apple") == true else { return nil }
         let receivers = e.services.filter { ["_airplay._tcp", "_raop._tcp"].contains(type($0)) }
         for model in receivers.compactMap({ $0.txt["model"] ?? $0.txt["am"] }) {
-            // Other makers' receivers and open source ones pose as these old Apple TVs.
-            if ["AppleTV1,", "AppleTV2,", "AppleTV3,"].contains(where: { model.hasPrefix($0) }) { continue }
-            guard let name = appleSystems.first(where: { model.hasPrefix($0.prefix) })?.os else { continue }
+            guard let name = appleSystem(model: model) else { continue }
             if let version = receivers.lazy.compactMap({ $0.txt["osvers"] }).first(where: isVersion) { return "\(name) \(version)" }
             return "\(name) (likely)"
         }
         return nil
+    }
+
+    /// The system an Apple model runs. Other makers' receivers and open source ones pose as the first three Apple TVs, so those give nil.
+    static func appleSystem(model: String) -> String? {
+        if ["AppleTV1,", "AppleTV2,", "AppleTV3,"].contains(where: { model.hasPrefix($0) }) { return nil }
+        return appleSystems.first { model.hasPrefix($0.prefix) }?.os
     }
 
     private static let appleSystems: [(prefix: String, os: String)] = [
@@ -97,7 +101,7 @@ public enum OSInference {
     }
 
     /// Short and starting with a digit, so odd text from a device is never shown as a version.
-    private static func isVersion(_ text: String) -> Bool {
+    static func isVersion(_ text: String) -> Bool {
         text.count <= 40 && text.first?.isASCII == true && text.first?.isNumber == true
             && text.unicodeScalars.allSatisfy { $0.isASCII && $0.value > 0x20 && $0.value < 0x7F }
     }

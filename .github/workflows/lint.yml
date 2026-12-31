@@ -24,3 +24,18 @@ jobs:
       # Release builds have crashed the compiler where debug builds passed.
       - name: HTTPExchange package tests, optimized
         run: swift test -c release -Xswiftc -enable-testing --package-path Packages/HTTPExchange
+
+  device-fingerprint-tests:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: DeviceFingerprint package tests
+        run: swift test --package-path Packages/DeviceFingerprint
+
+  data-generator-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bluetooth data generator tests
+        working-directory: scripts
+        run: python3 -m unittest test_update_ble_data -v
