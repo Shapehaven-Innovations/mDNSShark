@@ -14,15 +14,30 @@ enum ReceivedDetails {
     /// "Port 80 Server" or "UPnP Model".
     static func label(_ fact: DeviceFact) -> String {
         if let port = fact.port { return "Port \(port) \(fact.label)" }
-        switch fact.source {
-        case .ssdpDescription: return "UPnP \(fact.label)"
-        case .ubiquitiDiscovery: return "UniFi \(fact.label)"
-        case .asusDiscovery: return "ASUS \(fact.label)"
-        case .jnapHnapDiscovery: return "Router \(fact.label)"
-        case .googleWifiDiscovery: return "Google Wifi \(fact.label)"
-        case .samsungTV: return "Samsung TV \(fact.label)"
-        case .arpTableLookup, .ouiLookup, .portBanner, .ttlGuess: return fact.label
+        return "\(sourceName(fact.source)) \(fact.label)"
+    }
+
+    static func sourceName(_ source: EnrichmentSource) -> String {
+        switch source {
+        case .ssdpDescription: return "UPnP"
+        case .ssdpReply: return "SSDP"
+        case .netBIOS: return "NetBIOS"
+        case .ubiquitiDiscovery: return "UniFi"
+        case .asusDiscovery: return "ASUS"
+        case .jnapHnapDiscovery: return "Router"
+        case .googleWifiDiscovery: return "Google Wifi"
+        case .samsungTV: return "Samsung TV"
+        case .arpTableLookup: return "ARP"
+        case .ouiLookup: return "Bonjour"
+        case .reverseDNS: return "DNS"
+        case .portBanner: return "Port answer"
+        case .ttlGuess: return "TTL"
         }
+    }
+
+    /// "Manufacturer (UPnP)" or "System (port 8080)", for a value that differs from the main one.
+    static func label(_ field: String, _ value: SourcedValue) -> String {
+        "\(field) (\(value.port.map { "port \($0)" } ?? sourceName(value.source)))"
     }
 
     /// True once this device's probes ran, so an empty card means nothing was sent rather than nothing was asked.

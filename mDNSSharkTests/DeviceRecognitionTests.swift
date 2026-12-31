@@ -111,4 +111,16 @@ struct DeviceRecognitionTests {
         ])
         #expect(d.recognitionEvidence.txt == ["_http._tcp": [["path": "/"]]])
     }
+
+    @Test("a label the device chose gives no evidence and no system, and stays in the facts")
+    func deviceChosenLabels() {
+        let chosen = ["Server", "Name", DeviceFact.loginPage, "Title"].compactMap {
+            DeviceFact(label: $0, value: "RouterOS/7.1 webOS TV", source: .portBanner, port: 80, part: .header, isDeviceLabel: true)
+        }
+        let plain = device(facts: [fact("Banner", debian)])
+        var labelled = plain
+        labelled.facts += chosen
+        #expect(labelled.recognitionEvidence == plain.recognitionEvidence && labelled.displayInferredOS == plain.displayInferredOS && labelled.deviceType == plain.deviceType)
+        #expect(labelled.facts.map(\.label) == ["Banner", "Server", "Name", "Login page", "Title"])
+    }
 }

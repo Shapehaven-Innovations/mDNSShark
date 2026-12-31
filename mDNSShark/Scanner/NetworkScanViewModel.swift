@@ -850,6 +850,7 @@ final class NetworkScanViewModel: ObservableObject {
                     newDevice.httpRedirectByPort = merged.httpRedirectByPort
                     newDevice.facts = merged.facts
                     newDevice.certificatesByPort = merged.certificatesByPort
+                    (newDevice.macs, newDevice.manufacturers, newDevice.systems) = (merged.macs, merged.manufacturers, merged.systems)
                 }
                 byIP[ip] = newDevice
                 if let onSubnetIP, newDevice.manufacturer?.lowercased().hasPrefix("samsung") == true { askSamsungTV(ip: onSubnetIP) }
@@ -887,11 +888,11 @@ final class NetworkScanViewModel: ObservableObject {
     var arpListedMACs: Bool { rawEnrichmentsByIP.values.contains { $0.contains { $0.source == .arpTableLookup && $0.mac != nil } } }
 
     /// Probe results for every address in a device's group: this scan's once its probe set answered, else the carried previous
-    /// scan's together with whatever partial result has arrived so far (merge is order-independent).
+    /// scan's together with whatever partial result has arrived so far (merge is order-independent), without the values that one replaced.
     private func enrichments(forAddresses addresses: Set<String>) -> [DeviceEnrichment] {
         addresses.sorted().flatMap { ip -> [DeviceEnrichment] in
             let raw = rawEnrichmentsByIP[ip] ?? []
-            return settledIPsThisScan.contains(ip) ? raw : (carriedEnrichmentsByIP[ip]?.value ?? []) + raw
+            return settledIPsThisScan.contains(ip) ? raw : (carriedEnrichmentsByIP[ip]?.value ?? []).map { $0.superseded(by: raw) } + raw
         }
     }
 

@@ -797,4 +797,24 @@ struct DeviceHostMergeTests {
         #expect(NetworkScanner.preferredAddress(from: ["2001:db8::9", "2001:db8::1"]) == "2001:db8::1")
         #expect(NetworkScanner.preferredAddress(from: ["2001:db8::1", "2001:db8::9"]) == "2001:db8::1")
     }
+
+    // MARK: - Values of an earlier scan
+
+    @Test("while a rescan runs, a new value replaces the earlier one of the same header, and an unanswered one stays")
+    func aNewValueReplacesTheCarriedOne() throws {
+        let vm = viewModel(), row = sweepRow("10.10.30.60")
+        func answer(_ facts: [DeviceFact?], _ notKept: Int) -> [DeviceEnrichment] {
+            [DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: [80], source: .portBanner, facts: facts.compactMap { $0 },
+                              notKept: [DeviceFact.GroupID(port: 80, source: nil): notKept])]
+        }
+        func date(_ value: String) -> DeviceFact? { DeviceFact(label: "Date", value: value, source: .portBanner, port: 80, part: .header, isDeviceLabel: true) }
+        vm.apply(raw: [row])
+        vm.ingestEnrichment(ip: "10.10.30.60", enrichments: answer([date("A"), DeviceFact(label: "Title", value: "Acme", source: .portBanner, port: 80)], 3))
+        vm.resetForNewScan()
+        vm.apply(raw: [row])
+        #expect(vm.devices.first?.facts.map(\.value) == ["A", "Acme", "3 more values"])
+        vm.ingestEnrichment(ip: "10.10.30.60", enrichments: answer([date("B")], 2), completesProbeSet: false)
+        let facts = try #require(vm.devices.first?.facts)
+        #expect(Set(facts.map(\.value)) == ["B", "Acme", "2 more values"] && facts.count == 3)
+    }
 }

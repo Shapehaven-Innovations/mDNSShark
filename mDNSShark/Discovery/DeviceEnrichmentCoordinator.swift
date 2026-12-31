@@ -165,25 +165,12 @@ final class DeviceEnrichmentCoordinator {
                 upnpName = r.friendlyName
                 enrichments.append(DeviceEnrichment(mac: nil, manufacturer: r.manufacturer, inferredOS: nil,
                                                      openPorts: Self.confirmedPorts(descriptionURL: locationURL), source: .ssdpDescription,
-                                                     facts: Self.facts(ssdp: r)))
+                                                     facts: Self.facts(ssdp: r, origin: Self.origin(locationURL))))
             }
             let scan = await ports
             let scannedPorts = scan.open
             if !scannedPorts.isEmpty {
-                var bannerManufacturer: String?
-                var bannerOS: String?
-                for p in scannedPorts {
-                    guard let banner = p.banner else { continue }
-                    let guess = guessFromBanner(banner)
-                    bannerManufacturer = bannerManufacturer ?? guess.manufacturer
-                    bannerOS = bannerOS ?? guess.os
-                }
-                let received = Self.facts(ports: scannedPorts)
-                enrichments.append(DeviceEnrichment(mac: nil, manufacturer: bannerManufacturer, inferredOS: bannerOS,
-                                                     openPorts: scannedPorts.map(\.port), source: .portBanner,
-                                                     httpRedirectByPort: Dictionary(scannedPorts.compactMap { p in p.redirectLocation.map { (p.port, $0) } },
-                                                                                    uniquingKeysWith: { first, _ in first }),
-                                                     facts: received.facts, certificatesByPort: received.certificates))
+                enrichments.append(Self.enrichment(ports: scannedPorts))
             }
 
             // Boards with this chip often serve a description without announcing it over SSDP.
@@ -192,7 +179,7 @@ final class DeviceEnrichmentCoordinator {
                let r = await limitedSSDPFetch(locationURL: url) {
                 upnpName = r.friendlyName
                 enrichments.append(DeviceEnrichment(mac: nil, manufacturer: r.manufacturer, inferredOS: nil, openPorts: [80],
-                                                     source: .ssdpDescription, facts: Self.facts(ssdp: r)))
+                                                     source: .ssdpDescription, facts: Self.facts(ssdp: r, origin: Self.origin(url))))
             }
 
             // A scan restart cancels this task; its late answer must not land in the new scan's state.
@@ -225,7 +212,7 @@ final class DeviceEnrichmentCoordinator {
             guard let info = await limitedSSDPFetch(locationURL: locationURL) else { return }
             let enrichment = DeviceEnrichment(mac: nil, manufacturer: info.manufacturer, inferredOS: nil,
                                                openPorts: Self.confirmedPorts(descriptionURL: locationURL), source: .ssdpDescription,
-                                               facts: Self.facts(ssdp: info))
+                                               facts: Self.facts(ssdp: info, origin: Self.origin(locationURL)))
             guard !Task.isCancelled else { return }
             results.send(Result(ip: ip, enrichments: [enrichment], completesProbeSet: false, upnpName: info.friendlyName))
         }
@@ -306,6 +293,18 @@ final class DeviceEnrichmentCoordinator {
 
     // MARK: received values
 
+    /// The open ports as one enrichment. The lowest port that names a maker or a system wins, and the others stay beside it.
+    static func enrichment(ports: [ScannedPort]) -> DeviceEnrichment {
+        let ports = ports.sorted { $0.port < $1.port }
+        let received = facts(ports: ports)
+        let guesses = ports.compactMap { p in p.banner.map { (port: p.port, guess: guessFromBanner($0)) } }
+        let makers = guesses.compactMap { g in g.guess.manufacturer.map { SourcedValue(value: $0, source: .portBanner, port: g.port) } }
+        let systems = guesses.compactMap { g in g.guess.os.map { SourcedValue(value: $0, source: .portBanner, port: g.port) } }
+        return DeviceEnrichment(mac: nil, manufacturer: makers.first?.value, inferredOS: systems.first?.value, openPorts: ports.map(\.port), source: .portBanner,
+                                httpRedirectByPort: Dictionary(ports.compactMap { p in p.redirectLocation.map { (p.port, $0) } }, uniquingKeysWith: { first, _ in first }),
+                                facts: received.facts, certificatesByPort: received.certificates, guesses: systems, makerGuesses: makers)
+    }
+
     /// What each open port said, and the certificates the TLS ports showed.
     static func facts(ports: [ScannedPort]) -> (facts: [DeviceFact], certificates: [Int: TLSCertificateSummary]) {
         var facts: [DeviceFact?] = []
@@ -355,13 +354,16 @@ final class DeviceEnrichmentCoordinator {
         facts(.googleWifiDiscovery, [("Hardware ID", r.hardwareId), ("Model ID", r.modelId), ("Software", r.softwareVersion)])
     }
 
-    static func facts(ssdp r: SSDPDescriptionInfo) -> [DeviceFact] {
+    /// Tells two descriptions of one device apart by the port each came from.
+    static func origin(_ url: URL?) -> String? { url.map { "port \($0.port ?? 80)" } }
+
+    static func facts(ssdp r: SSDPDescriptionInfo, origin: String? = nil) -> [DeviceFact] {
         facts(.ssdpDescription, [("Name", r.friendlyName), ("Manufacturer", r.manufacturer), ("Model", r.modelName), ("Device type", r.deviceType),
-                                  ("Serial", r.serialNumber)])
+                                  ("Serial", r.serialNumber)], origin: origin)
     }
 
-    private static func facts(_ source: EnrichmentSource, _ values: [(String, String?)]) -> [DeviceFact] {
-        values.compactMap { DeviceFact(label: $0.0, value: $0.1, source: source) }
+    private static func facts(_ source: EnrichmentSource, _ values: [(String, String?)], origin: String? = nil) -> [DeviceFact] {
+        values.compactMap { DeviceFact(label: $0.0, value: $0.1, source: source, origin: origin) }
     }
 
     /// Cancels every in-flight `enrich`/`enrichDescription`/`enrichGoogleWifi` task and clears

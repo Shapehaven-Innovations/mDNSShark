@@ -40,4 +40,28 @@ struct DeviceFactsTests {
         #expect(pairs(DeviceEnrichmentCoordinator.facts(jnap: jnap)) == ["- Vendor: Linksys", "- Model: EA7500", "- Firmware: 1.1.10.191"])
         #expect(DeviceEnrichmentCoordinator.facts(ports: [ScannedPort(port: 80, banner: nil)]).facts.isEmpty)
     }
+
+    @Test func twoPortsThatNameTwoSystemsAreBothKept() {
+        let answer = DeviceEnrichmentCoordinator.enrichment(ports: [ScannedPort(port: 8080, banner: "Server: MikroTik RouterOS"), ScannedPort(port: 80, banner: "luci - OpenWrt")])
+        #expect(answer.inferredOS == "Linux (OpenWrt, likely)" && answer.openPorts == [80, 8080])
+        let merged = DeviceFingerprint.merge(existing: EnrichedFields(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: []), incoming: [answer])
+        #expect(merged.systems.count == 2 && merged.systems.map(\.port) == [80, 8080] && merged.inferredOS == merged.systems.first?.value)
+        #expect(merged.manufacturers == [SourcedValue(value: "MikroTik", source: .portBanner, port: 8080)])
+    }
+
+    @Test func otherValuesNameTheirSource() {
+        var device = DiscoveredDevice(hostname: "a", ipAddress: "192.0.2.10", macAddress: "02:00:5e:00:53:01", manufacturer: "Acme", inferredOS: "Linux (likely)")
+        let plain = device
+        device.macs = [SourcedValue(value: "02:00:5e:00:53:01", source: .arpTableLookup), SourcedValue(value: "02:00:5E:00:53:02", source: .netBIOS)]
+        device.manufacturers = [SourcedValue(value: "ACME", source: .arpTableLookup), SourcedValue(value: "Other", source: .ssdpDescription)]
+        device.systems = [SourcedValue(value: "Linux (likely)", source: .portBanner, port: 80), SourcedValue(value: "RouterOS (likely)", source: .portBanner, port: 8080)]
+        #expect(device.otherMACs.map { ReceivedDetails.label("MAC Address", $0) } == ["MAC Address (NetBIOS)"])
+        #expect(device.otherManufacturers.map { ReceivedDetails.label("Manufacturer", $0) } == ["Manufacturer (UPnP)"])
+        #expect(device.otherSystems.map { ReceivedDetails.label("System", $0) } == ["System (port 8080)"])
+        for edit: (inout DiscoveredDevice) -> Void in [{ $0.macs = device.macs }, { $0.manufacturers = device.manufacturers }, { $0.systems = device.systems }] {
+            var changed = plain
+            edit(&changed)
+            #expect(changed != plain)
+        }
+    }
 }

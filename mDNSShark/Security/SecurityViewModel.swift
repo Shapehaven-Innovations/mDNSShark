@@ -453,7 +453,7 @@ final class SecurityViewModel: ObservableObject {
         return device.openPorts.flatMap { port -> [SecurityFinding] in
             guard let base = portRules[port] else { return [] }
             var (sev, title, rule, ruleRec) = base
-            func fact(_ label: String) -> String? { device.facts.first { $0.port == port && $0.label == label }?.value }
+            func fact(_ label: String) -> String? { device.facts.first { $0.port == port && $0.appLabel == label }?.value }
             let isLogin = fact(DeviceFact.loginPage) != nil
             if [80, 8080].contains(port), isLogin {
                 sev = .warning

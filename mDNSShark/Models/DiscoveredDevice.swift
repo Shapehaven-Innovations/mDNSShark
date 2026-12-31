@@ -93,6 +93,10 @@ struct DiscoveredDevice: Identifiable, Equatable {
     /// Values the probes received, shown in the details.
     var facts: [DeviceFact] = []
     var certificatesByPort: [Int: TLSCertificateSummary] = [:]
+    /// Every differing value the sources gave, strongest source first; the one shown as the main value is among them.
+    var macs: [SourcedValue] = []
+    var manufacturers: [SourcedValue] = []
+    var systems: [SourcedValue] = []
     /// True when probing was refused for this host's addresses (none of them is private), so its open ports are unknown.
     var probeRefused: Bool = false
     /// Ports the subnet sweep's connection check found open, and those it found refused with a TCP reset.
@@ -132,7 +136,21 @@ struct DiscoveredDevice: Identifiable, Equatable {
             && l.sweepOpenPorts == r.sweepOpenPorts && l.sweepRefusedPorts == r.sweepRefusedPorts
             && l.heardSSDP == r.heardSSDP && l.isAssumedGateway == r.isAssumedGateway && l.saved == r.saved
             && l.ownModel == r.ownModel && l.routerName == r.routerName && l.replyTime == r.replyTime
-            && l.chipMaker == r.chipMaker
+            && l.chipMaker == r.chipMaker && l.macs == r.macs && l.manufacturers == r.manufacturers && l.systems == r.systems
+    }
+
+    /// What another source gave for a value that Device Info already shows, ignoring case and MAC separators.
+    var otherMACs: [SourcedValue] {
+        func key(_ mac: String) -> String { mac.lowercased().filter(\.isHexDigit) }
+        return macs.filter { key($0.value) != macAddress.map(key) }
+    }
+    var otherManufacturers: [SourcedValue] { Self.differing(manufacturers, from: [manufacturer, chipMaker]) }
+    /// The shown system can refine the merged one, as "Debian 13" does "Linux (likely)", so neither is listed again.
+    var otherSystems: [SourcedValue] { Self.differing(systems, from: [inferredOS, displayInferredOS]) }
+
+    private static func differing(_ values: [SourcedValue], from shown: [String?]) -> [SourcedValue] {
+        let shown = Set(shown.compactMap { $0?.lowercased() })
+        return values.filter { !shown.contains($0.value.lowercased()) }
     }
 
     /// "4 ms", or "Under 1 ms".
@@ -271,7 +289,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
         for service in bonjourServices { evidence.addService(type: service.serviceType, name: service.serviceName, txt: service.txtRecords) }
         evidence.add(.serverHeader, ssdpServer)
         for fact in facts {
-            switch fact.label {
+            switch fact.appLabel {
             case "Server": evidence.add(.serverHeader, fact.value)
             case "Title": evidence.add(.title, fact.value)
             case "Realm": evidence.add(.realm, fact.value)
@@ -321,8 +339,8 @@ struct DiscoveredDevice: Identifiable, Equatable {
     private var osEvidence: OSEvidence {
         OSEvidence(manufacturer: manufacturer,
                    services: bonjourServices.map { .init(type: $0.serviceType, name: $0.serviceName, txt: $0.txtRecords) },
-                   serverHeaders: [ssdpServer].compactMap { $0 } + facts.filter { $0.label == "Server" }.map(\.value),
-                   productNames: facts.filter { $0.label == "Name" }.map(\.value), hostNames: [hostname, routerName].compactMap { $0 })
+                   serverHeaders: [ssdpServer].compactMap { $0 } + facts.filter { $0.appLabel == "Server" }.map(\.value),
+                   productNames: facts.filter { $0.appLabel == "Name" }.map(\.value), hostNames: [hostname, routerName].compactMap { $0 })
     }
 
     /// The port iPhones and iPads keep open for syncing with a computer; nothing else listens there.
@@ -335,7 +353,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
     }
 
     private var namesATV: Bool {
-        ([hostname] + facts.filter { ["Name", "Model"].contains($0.label) }.map(\.value)).contains(where: TVHint.isTV)
+        ([hostname] + facts.filter { ["Name", "Model"].contains($0.appLabel) }.map(\.value)).contains(where: TVHint.isTV)
     }
 
     /// Every model string the services advertise, so the type is a function of all the evidence and not of which service arrived first.
@@ -442,7 +460,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
     /// Only a light's own service, maker or description counts; most smart home devices are something else.
     private var isLight: Bool {
         bonjourServices.contains { service in Self.lightTypes.contains { service.serviceType.hasPrefix($0) } } || manufacturer.map(MakerTypeHint.isLightMaker) == true
-            || facts.contains { $0.source == .ssdpDescription && $0.label == "Device type" && $0.value.lowercased().contains("light") }
+            || facts.contains { $0.source == .ssdpDescription && $0.appLabel == "Device type" && $0.value.lowercased().contains("light") }
     }
 }
 

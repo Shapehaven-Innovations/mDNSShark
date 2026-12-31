@@ -296,6 +296,17 @@ struct SecurityViewModelTests {
         #expect(vm.findings.contains { $0.title == "Cleartext HTTP Login" && $0.weakness == nil }, "a redirect sends no password in cleartext")
     }
 
+    @Test("a label the device chose never makes or changes a finding")
+    func deviceChosenLabels() {
+        let vm = makeViewModel()
+        var device = DiscoveredDevice(hostname: "a", ipAddress: "192.168.1.51", openPorts: [22, 80], probesSettled: true)
+        func summary() -> [String] { vm.assess(devices: [device]); return vm.findings.map { "\($0.title) \($0.severity) \($0.description)" } }
+        let before = summary()
+        device.facts = [DeviceFact(label: DeviceFact.loginPage, value: "x", source: .portBanner, port: 80, part: .header, isDeviceLabel: true),
+                        DeviceFact(label: DeviceFact.legacySSH, value: "x", source: .portBanner, port: 22, isDeviceLabel: true)].compactMap { $0 }
+        #expect(device.facts.count == 2 && summary() == before)
+    }
+
     @Test("legacy SSH algorithms are their own informational finding and name what was offered")
     func legacySSH() {
         let vm = makeViewModel()
