@@ -66,7 +66,7 @@ struct TopologyView: View {
     /// An odd ring reaches less far down than up, so the hub moves down and the ring grows to fill the height.
     static func ring(count: Int, in size: CGSize) -> (radius: CGSize, labelWidth: CGFloat, hubY: CGFloat) {
         let scale = nodeScale(count: count), clear = 22 * scale
-        let lowest = count % 2 == 0 ? 1 : max(0, cos(.pi / CGFloat(max(1, count))))
+        let lowest = count <= 0 || count % 2 == 0 ? 1 : max(0, cos(.pi / CGFloat(max(1, count))))
         // A node is about 74 points high.
         let height = max(0, (size.height - 74 * scale) / (1 + lowest)), hubY = size.height / 2 + height * (1 - lowest) / 2
         // Up to two nodes stand above and below the hub, so nothing is beside a label.

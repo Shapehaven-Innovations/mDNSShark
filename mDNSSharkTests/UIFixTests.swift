@@ -49,6 +49,11 @@ struct UIFixTests {
         #expect(abs((ys.min() ?? 0) - half) < 0.01 && abs((ys.max() ?? 0) - (520 - half)) < 0.01)
     }
 
+    /// Zero for a hub alone, minus one for services without any device.
+    @Test(arguments: [-1, 0]) func aLoneNodeIsCentred(count: Int) {
+        #expect(TopologyView.ring(count: count, in: CGSize(width: 361, height: 520)).hubY == 260)
+    }
+
     /// The top node's label sits beside the boxes of its two neighbours.
     @Test(arguments: [5, 8, 10, 11, 22, 40], [256.0, 311, 361]) func mapLabelsStayClearOfTheNextBox(count: Int, width: Double) {
         let ring = TopologyView.ring(count: count, in: CGSize(width: width, height: 470))
