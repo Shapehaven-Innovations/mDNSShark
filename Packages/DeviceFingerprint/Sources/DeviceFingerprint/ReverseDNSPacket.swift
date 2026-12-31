@@ -21,6 +21,7 @@ public enum ReverseDNSPacket {
     }
 
     /// Nil for anything that is not a well-formed answer to `id`. With several names the smallest is used, so the result is stable.
+    /// A wildcard such as "*.lan" is the router's catch-all entry, not the name of a device.
     public static func answer(from data: Data, id: UInt16) -> Answer? {
         let bytes = [UInt8](data)
         guard bytes.count >= 12, word(bytes, 0) == id, bytes[2] & 0x80 != 0 else { return nil }
@@ -36,7 +37,7 @@ public enum ReverseDNSPacket {
             guard let next = name(bytes, at: offset)?.next, next + 10 <= bytes.count else { return nil }
             let length = Int(word(bytes, next + 8)), start = next + 10
             guard start + length <= bytes.count else { return nil }
-            if word(bytes, next) == 12, let found = name(bytes, at: start)?.text, !found.isEmpty { names.append(found) }
+            if word(bytes, next) == 12, let found = name(bytes, at: start)?.text, !found.isEmpty, !found.hasPrefix("*") { names.append(found) }
             offset = start + length
         }
         return names.min().map(Answer.name) ?? Answer.none

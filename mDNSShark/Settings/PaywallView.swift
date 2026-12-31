@@ -152,13 +152,14 @@ struct PaywallView: View {
     private var features: some View {
         VStack(alignment: .leading, spacing: 14) {
             if shown == .toolkit {
-                feature("doc.richtext", "Security report as PDF", "To send to a client, landlord or IT")
-                feature("clock.arrow.circlepath", "Full change history", "Earlier scans, not only the latest one")
-                feature("tablecells", "Device list as CSV or JSON", "For spreadsheets and other tools")
-                feature("paperplane", "Unlimited saved requests", "And cURL commands, pasted or copied")
+                feature("doc.richtext", "Security report as PDF")
+                feature("clock.arrow.circlepath", "Change history for every scan", "Free: the latest scan only")
+                feature("tablecells", "Device list as CSV or JSON")
+                feature("paperplane", "Unlimited saved requests", "Free: \(RequestStore.freeSavedCap)")
+                feature("terminal", "cURL commands", "Copy, paste, or fill in a request")
             } else {
                 feature("lock.open.fill", "Decrypted requests and responses, paired", "From this iPhone, during a capture")
-                feature("magnifyingglass", "Search, HAR export, edit and resend", "For everything you decrypted")
+                feature("square.and.arrow.up", "HAR export, edit and resend", "For everything you decrypted")
                 feature("checkmark.seal.fill", "Everything in \(PlanName.toolkit)", "PDF report, CSV, JSON, change history, cURL, saved requests")
                 feature("info.circle", "Needs a CA certificate you install and trust")
             }

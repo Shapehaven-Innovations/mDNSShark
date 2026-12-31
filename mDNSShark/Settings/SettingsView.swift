@@ -168,25 +168,24 @@ struct SettingsView: View {
     private var upgradeSection: some View {
         let tlsStatus = UpgradeRowModel.tlsStatus(hasAccess: purchase.hasAccess, ownsLifetime: purchase.ownsLifetime, state: purchase.subscriptionState,
                                                   plan: purchase.subscriptionPlan)
-        return BoxSection("Upgrade") {
+        return BoxSection {
             ForEach(UpgradeRowModel.rows(toolkit: purchase.toolkitOffer, tlsStatus: tlsStatus,
                                           tlsFrom: purchase.lowestBilledText(in: PurchaseManager.Plan.pro))) { row in
                 Button { activeSheet = .paywall(row.context) } label: { upgradeRow(row) }
                     .buttonStyle(.plain)
             }
             subscriptionStatusRows
+        } header: {
+            Text("Upgrade")
+        } footer: {
+            Text("\(PlanName.pro) includes everything in \(PlanName.toolkit).")
         }
     }
 
     private func upgradeRow(_ row: UpgradeRowModel) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: row.symbol).foregroundStyle(AppColors.info).frame(minWidth: 28).accessibilityHidden(true)
             AdaptiveRow(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.title)
-                    Text(row.subtitle).font(.body).foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(row.title).frame(maxWidth: .infinity, alignment: .leading)
                 if let trailing = row.trailing { Text(trailing).font(.body).foregroundStyle(.secondary) }
             }
             Image(systemName: "chevron.right")
@@ -194,7 +193,6 @@ struct SettingsView: View {
                 .foregroundStyle(Color(.tertiaryLabel))
                 .accessibilityHidden(true)
         }
-        .frame(minHeight: 44)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
@@ -273,7 +271,7 @@ struct SettingsView: View {
                 "Response bodies use more memory during a capture."
             ] : [])
         } footer: {
-            if !purchase.hasAccess { Text("TLS Inspection is part of \(PlanName.pro), which also includes everything in \(PlanName.toolkit).") }
+            if !purchase.hasAccess { Text("TLS Inspection is part of \(PlanName.pro).") }
         }
     }
 
@@ -717,33 +715,48 @@ struct SettingsView: View {
     private var aboutSection: some View {
         BoxSection("About") {
             Link(destination: URL(string: "https://github.com/Shapehaven-Innovations/mDNSShark#setting-up-tls-inspection")!) {
-                IconRowLabel("Setup guide", systemImage: "arrow.up.right.square")
+                OutsideLinkLabel("Setup guide")
             }
             Link(destination: Self.writeReviewURL) {
-                IconRowLabel("Rate mDNSShark", systemImage: "star")
+                OutsideLinkLabel("Rate mDNSShark")
             }
             Link(destination: ReviewPrompt.feedbackURL) {
-                IconRowLabel("Send feedback", systemImage: "bubble.left.and.text.bubble.right")
+                OutsideLinkLabel("Send feedback")
             }
             NavigationLink {
                 CryptoPaymentView()
             } label: {
-                IconRowLabel("Pay with crypto", systemImage: "giftcard")
+                Text("Pay with crypto")
             }
             NavigationLink {
                 LegalAdvisoriesView(viewModel: securityVM)
             } label: {
-                IconRowLabel("Legal and Advisories", systemImage: "info.circle")
+                Text("Legal and Advisories")
             }
             NavigationLink {
                 AcknowledgementsView()
             } label: {
-                IconRowLabel("Acknowledgements", systemImage: "doc.text")
+                Text("Acknowledgements")
             }
             Link(destination: Self.supportURL) {
-                IconRowLabel("Support", systemImage: "questionmark.circle")
+                OutsideLinkLabel("Support")
             }
         }
+    }
+}
+
+/// A row that leaves the app, marked with a small arrow where other rows have their chevron.
+private struct OutsideLinkLabel: View {
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(title).foregroundStyle(Color.primary).frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "arrow.up.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(.tertiaryLabel)).accessibilityHidden(true)
+        }
+        .contentShape(Rectangle())
     }
 }
 
