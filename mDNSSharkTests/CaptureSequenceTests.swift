@@ -131,6 +131,6 @@ struct CaptureSequenceTests {
         #expect(vm.totalPackets == 5)
         #expect(vm.outboundBytes == 300)
         #expect(vm.inboundBytes == 200)
-        #expect(vm.protocolDistribution["HTTPS"] == 100.0)
+        #expect(vm.protocols.map(\.name) == ["HTTPS"] && vm.protocols.map(vm.share) == [1])
     }
 }

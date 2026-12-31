@@ -41,7 +41,7 @@ struct AnalysisViewModelTests {
         let once = AnalysisViewModel()
         once.ingest(packets: all)
         #expect(step.totalPackets == 4 && step.totalPackets == once.totalPackets)
-        #expect(step.protocolDistribution == once.protocolDistribution)
+        #expect(step.protocols == once.protocols && step.protocols.map(\.packets) == [3, 1])
         step.ingest(packets: all)
         #expect(step.totalPackets == 4)
     }
@@ -57,17 +57,17 @@ struct AnalysisViewModelTests {
         let vm = AnalysisViewModel()
         vm.ingest(packets: [http("192.168.1.5"), http("93.184.216.34"), pkt("TCP", 40), http("1.1.1.1", PacketModel.tlsDecryptedInfo)], ownScan: scan)
         #expect(vm.totalPackets == 3 && vm.ownScanPackets == 1 && vm.decryptedRequests == 1)
-        #expect(vm.protocolDistribution == ["HTTP": 50, "TCP": 50] && vm.outboundBytes == 100)
+        #expect(vm.protocols.map(\.name) == ["HTTP", "TCP"] && vm.protocols.map(vm.share) == [0.5, 0.5] && vm.outboundBytes == 100)
         vm.ingest(packets: [], ownScan: scan)
         #expect(vm.ownScanPackets == 0 && vm.decryptedRequests == 0)
     }
 
-    @Test("an emptied capture clears the totals and the protocol percentages")
-    func resetClearsDistribution() {
+    @Test("an emptied capture clears the totals and the protocols")
+    func resetClearsProtocols() {
         let vm = AnalysisViewModel()
         vm.ingest(packets: [pkt("TCP", 10)])
         vm.ingest(packets: [])
-        #expect(vm.totalPackets == 0 && vm.protocolDistribution.isEmpty)
+        #expect(vm.totalPackets == 0 && vm.protocols.isEmpty)
     }
 
     @Test("a new capture of the same length is counted afresh, not added to the old one")
@@ -75,6 +75,6 @@ struct AnalysisViewModelTests {
         let vm = AnalysisViewModel()
         vm.ingest(packets: [pkt("TCP", 10), pkt("TCP", 10)])
         vm.ingest(packets: [pkt("UDP", 10), pkt("UDP", 10)])
-        #expect(vm.totalPackets == 2 && vm.protocolDistribution == ["UDP": 100])
+        #expect(vm.totalPackets == 2 && vm.protocols.map(\.name) == ["UDP"] && vm.protocols.map(vm.share) == [1])
     }
 }

@@ -9,7 +9,6 @@ final class AnalysisViewModel: ObservableObject {
     /// Packets of this app's own scan, left out of the bytes and the protocol shares.
     @Published var ownScanPackets: Int = 0
     @Published var decryptedRequests: Int = 0
-    @Published var protocolDistribution: [String: Double] = [:]
 
     /// Largest packet count first.
     @Published private(set) var protocols: [ProtocolTotal] = []
@@ -35,6 +34,12 @@ final class AnalysisViewModel: ObservableObject {
     /// Bytes per second over the whole capture; nil under one second.
     var averageBytesPerSecond: Double? {
         timeline.duration >= 1 ? Double(inboundBytes + outboundBytes) / timeline.duration : nil
+    }
+
+    /// The part of the counted packets that used this protocol, 0 to 1.
+    func share(of item: ProtocolTotal) -> Double {
+        let counted = totalPackets - ownScanPackets
+        return counted > 0 ? Double(item.packets) / Double(counted) : 0
     }
 
     init() {}
@@ -74,8 +79,6 @@ final class AnalysisViewModel: ObservableObject {
         inboundBytes += inbound
         outboundBytes += outbound
         self.timeline = timeline
-        let total = Double(totalPackets - ownScanPackets)
-        protocolDistribution = total > 0 ? protocolTotals.mapValues { Double($0.packets) / total * 100.0 } : [:]
         protocols = protocolTotals.values.sorted { ($0.packets, $1.name) > ($1.packets, $0.name) }
         ports = portTotals.values.sorted { ($0.bytes, $1.port) > ($1.bytes, $0.port) }
     }
