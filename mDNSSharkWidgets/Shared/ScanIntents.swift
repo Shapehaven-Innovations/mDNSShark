@@ -19,7 +19,7 @@ public struct ScanNowIntent: AppIntent {
     // Scanning stays in the app process; the intent only leaves a flag.
     public func perform() async throws -> some IntentResult {
         ScanRequestFlag.stamp(in: UserDefaults(suiteName: AppGroup.identifier) ?? .standard, at: Date())
-        for kind in [WidgetKind.devices, WidgetKind.scan, WidgetKind.security] {
+        for kind in WidgetKind.all {
             WidgetCenter.shared.reloadTimelines(ofKind: kind)
         }
         return .result()

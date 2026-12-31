@@ -2,7 +2,6 @@ import Foundation
 
 public struct SnapshotStore: Sendable {
     public static let snapshotFile = "widget-snapshot.json"
-    public static let captureFile = "widget-capture.json"
     public static let seenFile = "widget-seen.json"
 
     public let directory: URL
@@ -22,14 +21,6 @@ public struct SnapshotStore: Sendable {
 
     public func save(_ snapshot: WidgetSnapshot) throws {
         try write(SnapshotCoding.encode(snapshot.trimmedToFit()), file: Self.snapshotFile)
-    }
-
-    public func loadCapture() -> SnapshotDecodeResult<CaptureSummary> {
-        load(CaptureSummary.self, file: Self.captureFile, supported: CaptureSummary.schemaVersion)
-    }
-
-    public func save(_ capture: CaptureSummary) throws {
-        try write(SnapshotCoding.encode(capture), file: Self.captureFile)
     }
 
     public func loadSeen() -> [String: Date] {

@@ -33,7 +33,6 @@ final class WidgetSnapshotWriter {
     struct Input {
         var devices: [DiscoveredDevice]
         var status: (DiscoveredDevice) -> SecurityStatus
-        var ownAddressKeys: Set<String>
         var subnet: String?
         var localNetwork: LocalNetworkPermissionGate.Decision? = nil
         var localNetworkDeniedBanner = false
@@ -70,7 +69,7 @@ final class WidgetSnapshotWriter {
         guard Self.verdict(input, store: store) == .write else {
             logger.notice("Widget snapshot kept: scan ended without confirmed Local Network access or with no devices")
             ScanRequestFlag.clearRunning(in: flagDefaults)
-            for kind in WidgetKind.scanKinds { reload(kind) }
+            for kind in WidgetKind.all { reload(kind) }
             return
         }
         write(input, newScan: true)
@@ -120,7 +119,7 @@ final class WidgetSnapshotWriter {
             logger.error("Widget snapshot write failed: \(error.localizedDescription, privacy: .public)")
             return
         }
-        for kind in WidgetKind.scanKinds { reload(kind) }
+        for kind in WidgetKind.all { reload(kind) }
     }
 
     static func makeSnapshot(input: Input, previous: WidgetSnapshot?, seen: [String: Date], now: Date,
@@ -153,20 +152,6 @@ final class WidgetSnapshotWriter {
             .sorted { ($1.firstSeen, $0.key) < ($0.firstSeen, $1.key) }
             .prefix(WidgetSnapshot.newDevicesLimit)
 
-        let hubIndex = devices.firstIndex { $0.isGateway } ?? devices.firstIndex { $0.isOnLocalSubnet != false }
-        var ordered: [DeviceBrief] = []
-        if let hubIndex { ordered.append(briefs[hubIndex]) }
-        let rest = briefs.indices.filter { $0 != hubIndex }
-        ordered += rest.filter { !briefs[$0].offNetwork }.map { briefs[$0] }
-        ordered += rest.filter { briefs[$0].offNetwork }.map { briefs[$0] }
-        let topology = Array(ordered.prefix(WidgetSnapshot.topologyLimit))
-
-        var ownKey: String?
-        for (device, key) in zip(devices, keys) {
-            let match = ([device.ipAddress] + device.addresses).map(LocalInterfaces.addressMatchKey)
-            if !input.ownAddressKeys.isDisjoint(with: match) { ownKey = key; break }
-        }
-
         var history = previous?.history ?? []
         if newScan || history.isEmpty {
             history = WidgetSnapshot.appending(ScanSample(at: now, counts: counts), to: history)
@@ -184,9 +169,7 @@ final class WidgetSnapshotWriter {
         let snapshot = WidgetSnapshot(version: WidgetSnapshot.schemaVersion,
                                       scannedAt: newScan ? now : (previous?.scannedAt ?? now),
                                       subnet: input.subnet, counts: counts, typeCounts: typeCounts, history: history,
-                                      newDevices: Array(newDevices), topology: topology,
-                                      topologyOverflow: max(0, ordered.count - WidgetSnapshot.topologyLimit),
-                                      ownDeviceKey: ownKey, bluetooth: bluetooth)
+                                      newDevices: Array(newDevices), bluetooth: bluetooth)
         return (snapshot, updatedSeen)
     }
 }

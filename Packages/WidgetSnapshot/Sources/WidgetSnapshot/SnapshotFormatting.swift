@@ -53,14 +53,6 @@ public enum SnapshotFormatting {
         return body + (isScanRunning ? WidgetCopy.scanRunningSuffix : "")
     }
 
-    /// Compact age for the freshness ring center: minutes (0 while age reads "just now"), then hours, then days.
-    public static func ringAge(since: Date, now: Date) -> (value: Int, unit: String) {
-        let seconds = max(0, Int(now.timeIntervalSince(since)))
-        if seconds < 3600 { return (seconds / 60, "min") }
-        if seconds < 86_400 { return (seconds / 3600, "hr") }
-        return (seconds / 86_400, "d")
-    }
-
     /// 1000-based units; a value that rounds up to 1000 is shown in the next unit.
     public static func bytes(_ count: Int64) -> String {
         if count < 1000 { return "\(max(0, count)) B" }

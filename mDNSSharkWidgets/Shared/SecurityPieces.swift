@@ -126,13 +126,11 @@ struct SecurityCaption: View {
 
 /// A tile with the inner 12pt corners, the shared fill and a hairline stroke.
 struct SecurityTile: ViewModifier {
-    @Environment(\.colorScheme) private var colorScheme
-
     func body(content: Content) -> some View {
         content
             .padding(.vertical, 12)
             .padding(.horizontal, 14)
-            .background(RoundedRectangle(cornerRadius: 12).fill(WidgetPalette.tileFill(dark: colorScheme == .dark)))
+            .background(RoundedRectangle(cornerRadius: 12).fill(WidgetPalette.tileFill))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.white.opacity(0.22), lineWidth: 0.5))
     }
 }

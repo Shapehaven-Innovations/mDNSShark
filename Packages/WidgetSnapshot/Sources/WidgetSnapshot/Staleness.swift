@@ -10,12 +10,6 @@ public enum Staleness {
         now.timeIntervalSince(scannedAt) < freshWindow
     }
 
-    /// 1 when just scanned, falling linearly to 0 at the fresh window; a future scan date counts as 1.
-    public static func ringFraction(scannedAt: Date, now: Date) -> Double {
-        let elapsed = max(0, now.timeIntervalSince(scannedAt))
-        return max(0, min(1, 1 - elapsed / freshWindow))
-    }
-
     public static func isNew(firstSeen: Date, now: Date) -> Bool {
         now.timeIntervalSince(firstSeen) < newWindow
     }

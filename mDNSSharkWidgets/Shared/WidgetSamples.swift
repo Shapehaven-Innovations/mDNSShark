@@ -24,8 +24,7 @@ enum WidgetSamples {
         counts.total = total
         counts.secure = total - 5
         return WidgetSnapshot(version: WidgetSnapshot.schemaVersion, scannedAt: scannedAt, subnet: "192.168.1.0/24",
-                              counts: counts, typeCounts: typeCounts, history: [], newDevices: [], topology: [],
-                              topologyOverflow: 0, ownDeviceKey: nil, bluetooth: bluetooth)
+                              counts: counts, typeCounts: typeCounts, history: [], newDevices: [], bluetooth: bluetooth)
     }
 
     private static func entry(ago: TimeInterval, types: [String: Int] = sixTypes, running: Bool = false,
@@ -77,8 +76,7 @@ enum WidgetSamples {
         let scannedAt = now.addingTimeInterval(-ago)
         let snapshot = WidgetSnapshot(version: WidgetSnapshot.schemaVersion, scannedAt: scannedAt, subnet: "192.168.1.0/24",
                                       counts: c, typeCounts: sixTypes, history: history(pairs, endingAt: scannedAt),
-                                      newDevices: [], topology: [], topologyOverflow: 0, ownDeviceKey: nil,
-                                      bluetooth: bluetooth)
+                                      newDevices: [], bluetooth: bluetooth)
         return SnapshotEntry(date: now, result: .loaded(snapshot), isScanRunning: running)
     }
 

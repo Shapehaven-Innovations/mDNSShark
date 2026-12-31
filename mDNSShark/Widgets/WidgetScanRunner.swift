@@ -265,7 +265,7 @@ extension AppCoordinator: WidgetScanPerforming {
             restartScan: { vm.restartScan(duration: $0) },
             scanFinished: vm.scanFinished.eraseToAnyPublisher(),
             defaults: SharedSettings.suite,
-            reloadWidgets: { for kind in WidgetKind.scanKinds { WidgetCenter.shared.reloadTimelines(ofKind: kind) } },
+            reloadWidgets: { for kind in WidgetKind.all { WidgetCenter.shared.reloadTimelines(ofKind: kind) } },
             now: Date.init,
             processStart: ProcessStartTime.read(),
             backgroundTasks: UIApplicationBackgroundTasks()))

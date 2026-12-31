@@ -5,12 +5,8 @@ public enum WidgetCopy {
     public static let noScan = "No scan yet"
     public static let updateApp = "Update mDNSShark"
     public static let outOfDate = "Out of date"
-    public static let lastScan = "Last scan"
     public static let byDeviceType = "By device type"
     public static let noTypeData = "No type data"
-    public static let mayDiffer = "may differ"
-    public static let networkMayHaveChanged = "Network may have changed"
-    public static let subnetUnknown = "Subnet unknown"
     public static let devices = "devices"
     public static let scan = "Scan"
     public static let scanAccessibilityLabel = "Scan now, opens mDNSShark"
@@ -207,48 +203,6 @@ public struct DevicesWidgetModel: Equatable, Sendable {
                 ageText: "Scanned " + SnapshotFormatting.age(since: s.scannedAt, now: now),
                 isStale: stale, isScanRunning: isScanRunning, bluetooth: bluetooth,
                 accessibilityLabel: label, mediumAccessibilityLabel: medium)
-        }
-    }
-}
-
-public struct ScanNowWidgetModel: Equatable, Sendable {
-    public static let staleRingFraction = 0.08
-
-    public var total: Int
-    public var subnet: String?
-    public var segments: [CapsuleSegment]
-    public var ringFraction: Double
-    public var ringValue: Int
-    public var ringUnit: String
-    public var isStale: Bool
-    public var title: String
-    public var smallCaption: String
-    public var mediumCaption: String
-    public var isScanRunning: Bool
-    public var bluetooth: BluetoothIndicatorModel?
-    public var accessibilityLabel: String
-
-    public static func make(_ result: SnapshotDecodeResult<WidgetSnapshot>, now: Date,
-                            isScanRunning: Bool) -> WidgetContentState<ScanNowWidgetModel> {
-        .from(result) { s in
-            let stale = !Staleness.isFresh(scannedAt: s.scannedAt, now: now)
-            let age = SnapshotFormatting.age(since: s.scannedAt, now: now)
-            let ring = SnapshotFormatting.ringAge(since: s.scannedAt, now: now)
-            let devices = "\(s.counts.total) \(WidgetCopy.deviceUnit(s.counts.total))"
-            let status = SnapshotFormatting.statusPhrases(s.counts)
-            let parts = stale ? ["\(WidgetCopy.outOfDate), scanned \(age)", devices] + status + [WidgetCopy.mayDiffer]
-                              : ["\(WidgetCopy.lastScan) \(age)", devices] + status + (s.subnet.map { [$0] } ?? [])
-            let bluetooth = BluetoothIndicatorModel.make(s.bluetooth, now: now)
-            let label = parts.joined(separator: ", ") + (bluetooth.map { ". " + $0.accessibilityClause } ?? "")
-                + (isScanRunning ? WidgetCopy.scanRunningSuffix : "")
-            return ScanNowWidgetModel(
-                total: s.counts.total, subnet: s.subnet, segments: s.counts.capsuleSegments,
-                ringFraction: stale ? staleRingFraction : Staleness.ringFraction(scannedAt: s.scannedAt, now: now),
-                ringValue: ring.value, ringUnit: ring.unit, isStale: stale,
-                title: stale ? WidgetCopy.outOfDate : WidgetCopy.lastScan,
-                smallCaption: stale ? WidgetCopy.mayDiffer : WidgetCopy.deviceUnit(s.counts.total),
-                mediumCaption: stale ? WidgetCopy.networkMayHaveChanged : (s.subnet ?? WidgetCopy.subnetUnknown),
-                isScanRunning: isScanRunning, bluetooth: bluetooth, accessibilityLabel: label)
         }
     }
 }

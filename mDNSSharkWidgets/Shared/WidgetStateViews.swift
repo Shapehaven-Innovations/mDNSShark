@@ -49,15 +49,7 @@ struct WidgetMark: View {
     }
 }
 
-private struct WidgetBackground: ViewModifier {
-    @Environment(\.colorScheme) private var colorScheme
-
-    func body(content: Content) -> some View {
-        content.containerBackground(for: .widget) { WidgetPalette.gradient(dark: colorScheme == .dark) }
-    }
-}
-
 extension View {
-    /// The teal gradient; the system drops it in tinted modes.
-    func mdnsWidgetBackground() -> some View { modifier(WidgetBackground()) }
+    /// The plain card; the system drops it in tinted modes.
+    func mdnsWidgetBackground() -> some View { containerBackground(for: .widget) { WidgetPalette.background } }
 }
