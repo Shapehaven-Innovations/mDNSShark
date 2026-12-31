@@ -1,0 +1,18 @@
+{
+  "rows": [
+    {
+      "id": "routeros",
+      "rules": [
+        {
+          "all": [{ "field": "serverHeader", "regex": "^RouterOS/(\\S*?)(?:UPnP/|\\s|$)" }],
+          "system": "RouterOS $1",
+          "certainty": "stated",
+          "strength": "ownProtocol",
+          "reason": "From the server header it sent",
+          "source": "https://github.com/rapid7/recog/blob/main/xml/http_servers.xml",
+          "testedOnHardware": false
+        }
+      ]
+    }
+  ]
+}

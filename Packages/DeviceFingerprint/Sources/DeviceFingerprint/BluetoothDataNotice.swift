@@ -51,5 +51,8 @@ public struct DataNotice: Identifiable, Sendable {
         DataNotice(title: "xiaomi-ble", summary: "Xiaomi MiBeacon product IDs and names, from src/xiaomi_ble/devices.py.",
                    sourceURL: URL(string: "https://github.com/Bluetooth-Devices/xiaomi-ble")!, licenseName: "Apache License 2.0",
                    licenseResource: "xiaomi-ble-LICENSE"),
+        DataNotice(title: "Recog", summary: "Patterns that name a system from its SSH, server header and certificate text.",
+                   sourceURL: URL(string: "https://github.com/rapid7/recog")!, licenseName: "BSD 2-Clause License",
+                   licenseResource: "recog-LICENSE")
     ]
 }

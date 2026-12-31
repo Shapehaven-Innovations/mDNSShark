@@ -3,7 +3,7 @@ import XCTest
 
 final class DataNoticeTests: XCTestCase {
     func test_everyBundledDataSourceIsCredited() {
-        XCTAssertEqual(DataNotice.all.map(\.title), ["Bluetooth Numbers Database", "AppleDB", "Home Assistant", "xiaomi-ble"])
+        XCTAssertEqual(DataNotice.all.map(\.title), ["Bluetooth Numbers Database", "AppleDB", "Home Assistant", "xiaomi-ble", "Recog"])
     }
 
     func test_licenseTextsShipInFull() {
@@ -16,6 +16,7 @@ final class DataNoticeTests: XCTestCase {
         XCTAssertTrue(byTitle["AppleDB"]!.licenseText.contains("Copyright (c) 2022 emiyl"))
         XCTAssertTrue(byTitle["Home Assistant"]!.licenseText.contains("Apache License"))
         XCTAssertTrue(byTitle["xiaomi-ble"]!.licenseText.contains("Copyright 2022 J. Nick Koston"))
+        XCTAssertTrue(byTitle["Recog"]!.licenseText.contains("Copyright (c) 2014-2015, Rapid7"))
         XCTAssertTrue(byTitle["Bluetooth Numbers Database"]!.licenseText.contains("Nordic Semiconductor ASA"))
     }
 }
