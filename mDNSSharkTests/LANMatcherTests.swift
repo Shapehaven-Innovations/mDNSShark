@@ -58,7 +58,6 @@ struct LANMatcherTests {
     @Test func hostNormalization() {
         #expect(LANMatcher.normalizeHost("Lamp.LOCAL.") == "lamp.local")
         #expect(LANMatcher.normalizeHost("localhost") == nil)
-        #expect(LANMatcher.normalizeHost("*.lan") == nil)
         #expect(LANMatcher.normalizeHost("192.168.1.5") == nil)
         #expect(LANMatcher.normalizeHost("fe80::1") == nil)
         #expect(LANMatcher.normalizeHost("  ") == nil)

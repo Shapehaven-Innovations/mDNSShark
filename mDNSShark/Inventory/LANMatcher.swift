@@ -183,8 +183,7 @@ enum LANMatcher {
     static func normalizeHost(_ raw: String) -> String? {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if s.hasSuffix(".") { s.removeLast() }
-        // "*.lan" was saved as a name by earlier builds; it names no device.
-        guard !s.isEmpty, s != "localhost", !s.hasPrefix("*"), !isIPLiteral(s) else { return nil }
+        guard !s.isEmpty, s != "localhost", !isIPLiteral(s) else { return nil }
         return s
     }
 

@@ -112,6 +112,8 @@ struct LANRecord: Codable, Identifiable, Equatable {
         known = try c.decodeIfPresent(Bool.self, forKey: .known)
         identifiers = try c.decodeIfPresent([LANIdentifier].self, forKey: .identifiers) ?? []
         lastObserved = try c.decodeIfPresent(LANLastObserved.self, forKey: .lastObserved) ?? LANLastObserved()
+        // Earlier builds saved a router's catch-all DNS entry ("*.lan") as the name.
+        if lastObserved.name?.hasPrefix("*") == true { lastObserved.name = nil }
         linkID = try c.decodeIfPresent(UUID.self, forKey: .linkID)
         keptSeparate = try c.decodeIfPresent([UUID].self, forKey: .keptSeparate) ?? []
         ownPhone = try c.decodeIfPresent(Bool.self, forKey: .ownPhone)
