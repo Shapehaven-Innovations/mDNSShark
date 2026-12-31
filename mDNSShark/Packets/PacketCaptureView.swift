@@ -347,7 +347,7 @@ struct PacketCaptureScreen: View {
                         Divider().padding(.leading, 16)
                     }
                 }
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+                .boxSurface()
                 .padding(.horizontal, 16)
             }
         }
@@ -404,7 +404,7 @@ struct PacketCaptureScreen: View {
                 Divider().padding(.leading, 16)
             }
         }
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+        .boxSurface()
         .padding(.horizontal, 16)
     }
 

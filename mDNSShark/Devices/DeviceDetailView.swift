@@ -268,7 +268,7 @@ struct DeviceDetailView: View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(findings) { finding in
                 Button { openFinding = OpenFindings(findings: [finding]) } label: {
-                    FindingRowView(finding: finding, showDeviceName: false).tapTarget()
+                    FindingRowView(finding: finding, showDeviceName: false).padding(.vertical, 4).tapTarget()
                 }
                 .buttonStyle(.plain)
                 if finding.id != findings.last?.id { Divider() }

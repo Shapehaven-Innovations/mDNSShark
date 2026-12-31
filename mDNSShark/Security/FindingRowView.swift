@@ -28,7 +28,6 @@ struct FindingRowView: View {
         }
         .font(.body)
         .multilineTextAlignment(.leading)
-        .padding(.vertical, 4)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(verbatim: spoken.filter { !$0.isEmpty }.joined(separator: ", ")))

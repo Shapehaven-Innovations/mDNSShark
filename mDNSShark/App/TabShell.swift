@@ -158,7 +158,7 @@ struct TabBannerCards: View {
         // No container: with no banners this adds nothing to the parent stack, not even its spacing.
         TabBanners(tab: tab)
             .padding(16)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+            .boxSurface()
             .padding(.horizontal)
     }
 }
