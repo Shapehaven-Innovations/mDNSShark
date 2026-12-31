@@ -44,6 +44,17 @@ struct FindingDetailView: View {
                     .accessibilityElement(children: .combine)
                 }
             }
+            if let weakness = finding.weakness, let url = weakness.url {
+                Section("Weakness") {
+                    Link(destination: url) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: weakness.label).monospaced().wholeValue()
+                            Text(verbatim: weakness.name).foregroundStyle(.secondary)
+                        }
+                        .multilineTextAlignment(.leading)
+                    }
+                }
+            }
             if finding.source != .vendorAdvisory { evidence }
             if !finding.notVerified.isEmpty {
                 Section("Not verified") {

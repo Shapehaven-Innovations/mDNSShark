@@ -30,6 +30,9 @@ struct LegalAdvisoriesView: View {
                 Link(destination: URL(string: "https://nvd.nist.gov")!) {
                     IconRowLabel("NIST National Vulnerability Database (NVD)", systemImage: "arrow.up.right.square")
                 }
+                Link(destination: URL(string: "https://cwe.mitre.org/about/termsofuse.html")!) {
+                    IconRowLabel("MITRE Common Weakness Enumeration (CWE)", systemImage: "arrow.up.right.square")
+                }
                 Text("This product uses the NVD API but is not endorsed or certified by the NVD.")
                     .font(.body)
             }

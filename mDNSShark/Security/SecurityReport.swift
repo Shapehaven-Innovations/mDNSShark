@@ -91,6 +91,7 @@ struct SecurityReport: Equatable {
     static func details(_ f: SecurityFinding) -> [String] {
         var lines = [f.description]
         lines += f.cveTiers.map { "\($0.label): \($0.cveIDs.joined(separator: ", "))" }
+        if let weakness = f.weakness { lines.append("Weakness: \(weakness.label) \(weakness.name)" + (weakness.url.map { " - \($0.absoluteString)" } ?? "")) }
         if let port = f.port { lines.append("Port: \(port)") }
         if let first = f.firstSeen { lines.append("On record since: \(date(first))") }
         if let methods = f.loginMethods { lines.append("Login methods: \(methods)") }
