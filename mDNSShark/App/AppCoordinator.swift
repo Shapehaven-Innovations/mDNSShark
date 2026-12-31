@@ -220,6 +220,15 @@ final class AppCoordinator: ObservableObject {
         return result
     }
 
+    /// Read when a capture starts, because a changed "Include LAN traffic" applies only to the next one.
+    private var captureIncludesLAN = false
+
+    /// Called when a capture starts or ends, and when the switch in the Packets menu changes.
+    func updateScanRoute(isCapturing: Bool) {
+        ScanRoute.shared.set(wifiIndex: ScanRoute.wifiIndex(isCapturing: isCapturing, includesLAN: captureIncludesLAN,
+                                                            leavesOutScan: ScanRoute.leavesOutScan()))
+    }
+
     private func wire() {
         // The only writer of saved LAN devices: a finished scan, and late evidence while idle. A widget run needs a confirmed grant.
         lanInventory.connect(to: networkScanViewModel, requiresGrant: { UIApplication.shared.applicationState != .active })
@@ -283,27 +292,17 @@ final class AppCoordinator: ObservableObject {
             }
             .store(in: &cancellables)
 
-        // With "Include LAN traffic in capture" on, the only LAN traffic
-        // worth capturing is the app's own scan, and nothing in the UI
-        // used to say the separate header Scan button had to be tapped
-        // after Start Capture (todo.md item 1: every early verification
-        // capture was empty for exactly that reason). So the moment the
-        // tunnel actually reaches .connected (not the Start tap, since
-        // connecting takes a beat), kick off a scan automatically.
-        // `removeDuplicates` + `dropFirst` turns this into a strict
-        // false -> true edge: the initial `false` seed on subscription is
-        // dropped, and repeated `true`s can't re-fire. A scan already in
-        // flight sent its sweep over Wi-Fi before the route existed, so
-        // restart it rather than skip it. Left off when the
-        // LAN toggle is off: a plain internet-traffic capture shouldn't
-        // start a device sweep the user never asked for.
+        // With "Include LAN traffic" on, a capture starts with a fresh scan, so its packets carry device names. A scan already
+        // running is restarted onto the new route, which is set first; a capture without LAN traffic never starts a sweep.
         packetCaptureManager.$isCapturing
             .removeDuplicates()
             .dropFirst()
-            .filter { $0 }
-            .sink { [weak self] _ in
-                guard let self, SharedSettings.includeAllNetworksInCapture else { return }
-                self.networkScanViewModel.restartScan()
+            .sink { [weak self] isCapturing in
+                guard let self else { return }
+                if isCapturing { self.captureIncludesLAN = SharedSettings.includeAllNetworksInCapture }
+                // The property itself changes only after this, so the new value is passed on.
+                self.updateScanRoute(isCapturing: isCapturing)
+                if isCapturing, self.captureIncludesLAN { self.networkScanViewModel.restartScan() }
             }
             .store(in: &cancellables)
 

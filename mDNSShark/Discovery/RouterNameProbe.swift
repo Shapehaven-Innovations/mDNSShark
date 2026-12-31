@@ -16,13 +16,14 @@ enum RouterNameProbe {
         let sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
         guard sock >= 0 else { return nil }
         defer { close(sock) }
+        let isDirect = ScanRoute.shared.bind(sock)
         // Connected, so the system drops replies from any other address.
         let connected = withUnsafePointer(to: &address) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(sock, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
         }
         guard connected == 0 else { return nil }
         // With the local port, so "hide own scan" never hides the user's own lookups at this router.
-        let probe = ScanTrafficLedger.shared.record(ip: router, port: 53)
+        let probe = ScanTrafficLedger.shared.record(ip: router, port: 53, isDirect: isDirect)
         var local = sockaddr_in(), length = socklen_t(MemoryLayout<sockaddr_in>.size)
         let named = withUnsafeMutablePointer(to: &local) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(sock, $0, &length) }

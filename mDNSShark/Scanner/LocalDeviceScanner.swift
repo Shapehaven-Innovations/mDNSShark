@@ -133,6 +133,9 @@ class LocalDeviceScanner {
                               timeout: TimeInterval,
                               completion: @escaping (SweepAnswer?) -> Void) {
         let host = NWEndpoint.Host(ip)
+        // A copy, because the route can change during a sweep.
+        let parameters = parameters.copy()
+        let isDirect = ScanRoute.shared.apply(to: parameters)
         let connection = NWConnection(host: host, port: port, using: parameters)
         
         let lock = NSLock()
@@ -146,7 +149,7 @@ class LocalDeviceScanner {
             }
         }
         
-        let probe = ScanTrafficLedger.shared.record(ip: ip, port: Int(port.rawValue))
+        let probe = ScanTrafficLedger.shared.record(ip: ip, port: Int(port.rawValue), isDirect: isDirect)
         connection.stateUpdateHandler = { [weak self] state in
             ScanTrafficLedger.shared.setLocalPort(connection.localPort, of: probe)
             guard let self = self else { return }
