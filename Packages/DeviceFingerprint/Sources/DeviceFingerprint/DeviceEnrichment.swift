@@ -166,7 +166,13 @@ public func merge(existing: EnrichedFields, incoming: [DeviceEnrichment]) -> Enr
         ($0.source.rawValue, $0.fact.origin ?? "", $0.index, $0.fact.value) < ($1.source.rawValue, $1.fact.origin ?? "", $1.index, $1.fact.value)
     }
     var known = Set(result.facts.map(\.key))
-    for item in arrived where known.insert(item.fact.key).inserted { result.facts.append(item.fact) }
+    // A fetch, which carries its path as origin, often gets the same headers as the port's own answer. Only what differs is added.
+    func portValue(_ fact: DeviceFact) -> String? { fact.port.map { "\($0) \(fact.label.lowercased()): \(fact.value)" } }
+    var portValues = Set(result.facts.compactMap(portValue))
+    for item in arrived where known.insert(item.fact.key).inserted {
+        if let value = portValue(item.fact), !portValues.insert(value).inserted, item.fact.origin != nil { continue }
+        result.facts.append(item.fact)
+    }
     for e in incoming { result.notKept.merge(e.notKept, uniquingKeysWith: +) }
     (result.facts, result.notKept) = FactLimits.apply(result.facts, notKept: result.notKept)
 

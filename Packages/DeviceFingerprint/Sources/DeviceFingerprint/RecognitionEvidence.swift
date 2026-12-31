@@ -4,7 +4,7 @@ import Foundation
 public struct RecognitionEvidence: Equatable, Sendable {
     public enum Field: String, CaseIterable, Codable, Sendable {
         case service, instance, serverHeader, title, realm, certificateSubject, sshBanner, upnpType, productName, hostName, manufacturer, openPort,
-             cookieName, generator, poweredBy, heading
+             cookieName, generator, poweredBy, heading, searchTarget
     }
 
     /// Values per field, as received. TXT values are separate because a rule names the service and the key.

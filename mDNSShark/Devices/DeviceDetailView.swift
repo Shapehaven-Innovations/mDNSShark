@@ -231,7 +231,7 @@ struct DeviceDetailView: View {
                         otherValues("System", device.otherSystems)
                         if let time = device.replyTimeText, !isOwnPhone { DetailRow(label: "Reply time", value: time) }
                         if let name = device.routerName { DetailRow(label: "Router DNS name", value: name, selectable: true) }
-                        if let server = device.ssdpServer { DetailRow(label: "Server header", value: server, selectable: true) }
+                        ForEach(device.ssdpServers, id: \.self) { DetailRow(label: "Server header", value: $0, selectable: true) }
                     }
                 }
 
@@ -262,6 +262,7 @@ struct DeviceDetailView: View {
                             ForEach(addresses, id: \.self) { address in
                                 DetailRow(label: address.contains(":") ? "IPv6" : "IPv4", value: address, selectable: true)
                             }
+                            ForEach(device.ssdpLocations, id: \.self) { DetailRow(label: "SSDP location", value: $0, literal: true) }
                         }
                     }
                 }

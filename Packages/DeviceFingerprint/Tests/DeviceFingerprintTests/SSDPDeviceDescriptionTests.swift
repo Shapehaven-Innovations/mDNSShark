@@ -103,6 +103,10 @@ final class SSDPDeviceDescriptionTests: XCTestCase {
         XCTAssertEqual(SSDPDeviceDescription.parse(Data("<root><device><modelName>AC-1</modelName><friendlyName>Caf".utf8) + Data([0xE9]) + Data("</friendlyName></device></root>".utf8))?.friendlyName, "Café")
     }
 
+    func test_aWebPageIsNoDescription() {
+        XCTAssertNil(SSDPDeviceDescription.parse(Data("<html><head><title>Login</title></head></html>".utf8)))
+    }
+
     func test_oneFieldIsEnough() {
         XCTAssertEqual(parse("<deviceType>reef-ato</deviceType>")?.deviceType, "reef-ato")
     }

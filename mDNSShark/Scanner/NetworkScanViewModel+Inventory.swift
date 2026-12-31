@@ -47,7 +47,7 @@ extension NetworkScanViewModel {
         let ownAddresses = Set(ownRows.flatMap { $0.resolvedAddresses.union([$0.resolvedIPAddress].compactMap { $0 }) })
         let enrichments = ownAddresses.sorted().flatMap { address in (rawEnrichmentsByIP[address] ?? []).map { (address, $0) } }
 
-        let answeredTCPOrSSDP = rows.contains { $0.sweepAnswer != nil || $0.serviceDomain == "ssdp" }
+        let answeredTCPOrSSDP = rows.contains { $0.sweepAnswer != nil || $0.isHeardSSDP }
             || enrichments.contains { !$0.1.openPorts.isEmpty }
         func fresh(_ entry: ARPTableEntry) -> Bool {
             entry.isFresh(since: seenAt, maxAge: arpMaxAgeSeconds) || answeredTCPOrSSDP
@@ -69,7 +69,7 @@ extension NetworkScanViewModel {
         if heard.isEmpty {
             answered = !macs.isEmpty || enrichments.contains { !$0.1.openPorts.isEmpty }
         } else {
-            answered = heard.contains { ($0.serviceType.hasPrefix("_") && $0.resolvedIPAddress != nil) || $0.serviceDomain == "ssdp" || $0.sweepAnswer != nil }
+            answered = heard.contains { ($0.serviceType.hasPrefix("_") && $0.resolvedIPAddress != nil) || $0.isHeardSSDP || $0.sweepAnswer != nil }
                 || enrichments.contains { $0.1.source != .arpTableLookup && $0.1.source != .ttlGuess || !$0.1.openPorts.isEmpty }
                 || group.contains { address in entries.first { $0.ipAddress == address }?.isFresh(since: seenAt, maxAge: arpMaxAgeSeconds) == true }
         }

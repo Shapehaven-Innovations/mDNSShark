@@ -136,7 +136,7 @@ struct ScanTrafficFilterTests {
         #expect(try #require(probe.localPort) != port)
     }
 
-    @Test("a device reply is read whole when it is small and refused when it never ends", arguments: [false, true])
+    @Test("a device reply is read whole when it is small and cut when it never ends", arguments: [false, true])
     func deviceRepliesAreCapped(endless: Bool) async throws {
         let listener = try NWListener(using: .tcp, on: .any)
         listener.newConnectionHandler = { connection in
@@ -155,9 +155,10 @@ struct ScanTrafficFilterTests {
         let port = try #require(listener.port).rawValue
         let url = try #require(URL(string: "http://127.0.0.1:\(port)/"))
         if endless {
-            await #expect(throws: URLError.self) { try await LANFetch.data(for: URLRequest(url: url, timeoutInterval: 5)) }
+            let reply = try await LANFetch.data(for: URLRequest(url: url, timeoutInterval: 5))
+            #expect(reply.data.count == LANFetch.maxBytes && reply.incomplete == "Cut at 256 KB")
         } else {
-            #expect(try await LANFetch.data(for: URLRequest(url: url, timeoutInterval: 5)).0 == Data("hello".utf8))
+            #expect(try await LANFetch.data(for: URLRequest(url: url, timeoutInterval: 5)).data == Data("hello".utf8))
         }
     }
 

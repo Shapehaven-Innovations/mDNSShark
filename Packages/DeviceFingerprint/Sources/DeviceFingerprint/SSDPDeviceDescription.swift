@@ -18,10 +18,10 @@ public struct SSDPDescriptionInfo {
 
 /// Parses the UPnP device-description XML document an SSDP `LOCATION` header points to.
 public enum SSDPDeviceDescription {
-    /// Nil when the reply holds no value at all.
+    /// Nil when the reply holds no value at all or is a web page.
     public static func parse(_ xml: Data) -> SSDPDescriptionInfo? {
         let leaves = XMLLeaves.read(xml)
-        guard !leaves.kept.isEmpty else { return nil }
+        guard let top = leaves.kept.first?.path.first, top.lowercased() != "html" else { return nil }
         var order: [[String]] = [], members: [[String]: [Leaf]] = [:], others: [Leaf] = []
         for leaf in leaves.kept {
             // An embedded device can end before the root device has a value, so every device on the way counts.

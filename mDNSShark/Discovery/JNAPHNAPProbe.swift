@@ -16,10 +16,11 @@ import os
 final class JNAPHNAPProbe {
     private let logger = Logger(subsystem: "com.mDNSShark", category: "JNAPHNAPProbe")
 
-    func probe(ip: String, timeout: TimeInterval) async -> JNAPHNAPInfo? {
+    /// `replies` holds what each request got, also when it was no device information.
+    func probe(ip: String, timeout: TimeInterval) async -> (info: JNAPHNAPInfo?, replies: [LANReply]) {
         guard SSDPDescriptionFetcher.isLANLocalAddress(ip) else {
             logger.debug("JNAPHNAPProbe: refusing non-LAN-local ip \(ip, privacy: .public)")
-            return nil
+            return (nil, [])
         }
         // IPv4 only for now: URL(string:) needs an IPv6 host bracketed
         // ("http://[fe80::1]/...") and a zone id stripped first, which
@@ -30,17 +31,16 @@ final class JNAPHNAPProbe {
         // call via inet_pton(AF_INET).
         guard !ip.contains(":") else {
             logger.debug("JNAPHNAPProbe: IPv6 not yet supported, skipping \(ip, privacy: .public)")
-            return nil
+            return (nil, [])
         }
-        if let info = await fetchJNAP(ip: ip, timeout: timeout) {
-            return info
-        }
-        guard !Task.isCancelled else { return nil }
-        return await fetchHNAP(ip: ip, timeout: timeout)
+        let jnap = await fetchJNAP(ip: ip, timeout: timeout)
+        guard jnap.info == nil, !Task.isCancelled else { return (jnap.info, [jnap.reply].compactMap { $0 }) }
+        let hnap = await fetchHNAP(ip: ip, timeout: timeout)
+        return (hnap.info, [jnap.reply, hnap.reply].compactMap { $0 })
     }
 
-    private func fetchJNAP(ip: String, timeout: TimeInterval) async -> JNAPHNAPInfo? {
-        guard let url = URL(string: "http://\(ip)/JNAP/") else { return nil }
+    private func fetchJNAP(ip: String, timeout: TimeInterval) async -> (info: JNAPHNAPInfo?, reply: LANReply?) {
+        guard let url = URL(string: "http://\(ip)/JNAP/") else { return (nil, nil) }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.timeoutInterval = timeout
@@ -48,19 +48,16 @@ final class JNAPHNAPProbe {
         request.setValue("application/json; charset=UTF-8", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data("{}".utf8)
         do {
-            let (data, response) = try await LANFetch.data(for: request)
-            guard let httpResponse = response as? HTTPURLResponse, (200...299).contains(httpResponse.statusCode) else {
-                return nil
-            }
-            return JNAPHNAPParser.parseJNAP(data)
+            let reply = try await LANFetch.data(for: request)
+            return (reply.isOK ? JNAPHNAPParser.parseJNAP(reply.data) : nil, reply)
         } catch {
             logger.debug("JNAPHNAPProbe: JNAP fetch failed for \(ip, privacy: .public): \(error.localizedDescription)")
-            return nil
+            return (nil, nil)
         }
     }
 
-    private func fetchHNAP(ip: String, timeout: TimeInterval) async -> JNAPHNAPInfo? {
-        guard let url = URL(string: "http://\(ip)/HNAP1/") else { return nil }
+    private func fetchHNAP(ip: String, timeout: TimeInterval) async -> (info: JNAPHNAPInfo?, reply: LANReply?) {
+        guard let url = URL(string: "http://\(ip)/HNAP1/") else { return (nil, nil) }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.timeoutInterval = timeout
@@ -75,14 +72,11 @@ final class JNAPHNAPProbe {
         </soap:Envelope>
         """.utf8)
         do {
-            let (data, response) = try await LANFetch.data(for: request)
-            guard let httpResponse = response as? HTTPURLResponse, (200...299).contains(httpResponse.statusCode) else {
-                return nil
-            }
-            return JNAPHNAPParser.parseHNAP(data)
+            let reply = try await LANFetch.data(for: request)
+            return (reply.isOK ? JNAPHNAPParser.parseHNAP(reply.data) : nil, reply)
         } catch {
             logger.debug("JNAPHNAPProbe: HNAP fetch failed for \(ip, privacy: .public): \(error.localizedDescription)")
-            return nil
+            return (nil, nil)
         }
     }
 }

@@ -58,8 +58,12 @@ struct NetworkScanViewModelTests {
 
     @Test("a successful SSDP description fetch confirms exactly the LOCATION port")
     func ssdpDescriptionConfirmsLocationPort() {
-        #expect(DeviceEnrichmentCoordinator.confirmedPorts(descriptionURL: URL(string: "http://192.168.1.1:49152/desc.xml")) == [49152])
-        #expect(DeviceEnrichmentCoordinator.confirmedPorts(descriptionURL: URL(string: "http://192.168.1.1/desc.xml")) == [80])
-        #expect(DeviceEnrichmentCoordinator.confirmedPorts(descriptionURL: nil).isEmpty)
+        func ports(_ text: String) -> Set<Int> {
+            guard let url = URL(string: text) else { return [] }
+            let reply = LANReply(url: url, data: Data(), status: 200, headers: [], incomplete: nil)
+            return Set(DeviceEnrichmentCoordinator.enrichments(description: (nil, reply)).flatMap(\.openPorts))
+        }
+        #expect(ports("http://192.168.1.1:49152/desc.xml") == [49152] && ports("http://192.168.1.1/desc.xml") == [80])
+        #expect(DeviceEnrichmentCoordinator.enrichments(description: (nil, nil)).isEmpty)
     }
 }

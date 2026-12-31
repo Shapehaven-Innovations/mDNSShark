@@ -6,8 +6,8 @@ public struct HTTPBannerInfo: Equatable {
     public let authRealm: String?
     /// The numeric status of the response's first line ("HTTP/1.1 301 ..." gives 301), nil when there is no status line.
     public let statusCode: Int?
-    /// The code and the words after it as received, "401 Unauthorized". Also set when the code is none a standard knows.
-    public var statusText: String?
+    /// The first line as received, "HTTP/1.1 401 Unauthorized". Also set when the code is none a standard knows.
+    public var statusLine: String?
     /// The `Location:` header value exactly as received.
     public let location: String?
     /// True when the part of the page that was read has a password input.
@@ -22,7 +22,7 @@ public struct HTTPBannerInfo: Equatable {
     public var page: [(label: String, value: String)] = []
 
     public static func == (a: Self, b: Self) -> Bool {
-        a.server == b.server && a.title == b.title && a.authRealm == b.authRealm && a.statusCode == b.statusCode && a.statusText == b.statusText && a.location == b.location
+        a.server == b.server && a.title == b.title && a.authRealm == b.authRealm && a.statusCode == b.statusCode && a.statusLine == b.statusLine && a.location == b.location
             && a.hasPasswordField == b.hasPasswordField && a.realms == b.realms && a.cookieNames == b.cookieNames && a.generator == b.generator
             && a.headers.elementsEqual(b.headers, by: ==) && a.page.elementsEqual(b.page, by: ==)
     }
@@ -75,7 +75,7 @@ public enum HTTPBannerParser {
         var info = HTTPBannerInfo(server: head.first("server"), title: extractTitle(body), authRealm: head.realms.first,
                                   statusCode: head.statusCode, location: head.first("location"),
                                   hasPasswordField: body.range(of: "type\\s*=\\s*[\"']?password", options: [.regularExpression, .caseInsensitive]) != nil)
-        info.statusText = head.statusText
+        info.statusLine = head.statusLine
         info.headers = head.lines
         info.realms = head.realms
         for name in head.all("set-cookie").compactMap(cookieName) where !info.cookieNames.contains(name) { info.cookieNames.append(name) }
@@ -103,7 +103,7 @@ public enum HTTPBannerParser {
     public static func hex(_ data: Data) -> String { data.map { String(format: "%02x", $0) }.joined(separator: " ") }
 
     /// UTF-8, also when the read ended inside a character, else Latin-1, which never fails.
-    static func text(_ data: Data) -> String {
+    public static func text(_ data: Data) -> String {
         String(data: data, encoding: .utf8) ?? trimmedUTF8(data) ?? String(data: data, encoding: .isoLatin1) ?? ""
     }
 
@@ -115,19 +115,23 @@ public enum HTTPBannerParser {
         body.range(of: "<(!doctype html|html|head|title|body|meta|script|h[1-6]|p|div|form|frameset)[\\s>]", options: [.regularExpression, .caseInsensitive]) != nil
     }
 
-    /// The status line and headers of a reply.
-    struct Head {
-        let statusCode: Int?
-        let statusText: String?
-        private(set) var lines: [(name: String, value: String)] = []
+    /// The first line and headers of a reply, also of an SSDP one.
+    public struct Head {
+        /// "HTTP/1.1 200 OK" or "NOTIFY * HTTP/1.1", nil when the reply starts with anything else.
+        public let statusLine: String?
+        public let statusCode: Int?
+        public private(set) var lines: [(name: String, value: String)] = []
 
-        init(_ data: Data) {
+        public init(_ data: Data) {
             let block = HTTPBannerParser.text(data)
-            statusText = HTTPBannerParser.statusText(ofHeaderBlock: block)
-            statusCode = statusText?.split(separator: " ").first.flatMap { Int($0) }.flatMap { (100...599).contains($0) ? $0 : nil }
+            let first = block.split(whereSeparator: { $0 == "\r\n" || $0 == "\n" }).first?.trimmingCharacters(in: .whitespaces) ?? ""
+            let isHTTP = first.uppercased().hasPrefix("HTTP/")
+            statusLine = isHTTP || first.uppercased().hasPrefix("NOTIFY") ? first : nil
+            // A code no standard knows is shown and never read as a login or a redirect.
+            statusCode = isHTTP ? first.split(separator: " ").dropFirst().first.flatMap { Int($0) }.flatMap { (100...599).contains($0) ? $0 : nil } : nil
             for (index, raw) in block.split(whereSeparator: { $0 == "\r\n" || $0 == "\n" }).enumerated() {
                 let line = raw.trimmingCharacters(in: .whitespaces)
-                guard !line.isEmpty, !(index == 0 && line.uppercased().hasPrefix("HTTP/")) else { continue }
+                guard !line.isEmpty, !(index == 0 && statusLine != nil) else { continue }
                 // An indented line continues the one before it.
                 if raw.first == " " || raw.first == "\t", !lines.isEmpty {
                     lines[lines.count - 1].value += " " + line
@@ -139,20 +143,31 @@ public enum HTTPBannerParser {
             }
         }
 
-        func all(_ name: String) -> [String] { lines.filter { $0.name.lowercased() == name && !$0.value.isEmpty }.map(\.value) }
-        func first(_ name: String) -> String? { all(name).first }
+        /// Adds what a repeat of the reply has beside this one, with the latest `Date`, up to `limit` lines. Returns how many were left out.
+        @discardableResult public mutating func add(_ other: Head, limit: Int = .max) -> Int {
+            var known = Set(lines.map { "\($0.name.lowercased()):\($0.value)" }), dropped = 0
+            for line in other.lines where known.insert("\(line.name.lowercased()):\(line.value)").inserted {
+                if line.name.lowercased() == "date", let at = lines.firstIndex(where: { $0.name.lowercased() == "date" }) {
+                    lines[at].value = line.value
+                } else if lines.count < limit { lines.append(line) } else { dropped += 1 }
+            }
+            return dropped
+        }
+
+        /// Keeps the first `limit` lines. Returns how many were left out.
+        public mutating func cut(to limit: Int) -> Int {
+            let dropped = max(0, lines.count - limit)
+            lines.removeLast(dropped)
+            return dropped
+        }
+
+        public func all(_ name: String) -> [String] { lines.filter { $0.name.lowercased() == name && !$0.value.isEmpty }.map(\.value) }
+        public func first(_ name: String) -> String? { all(name).first }
 
         var realms: [String] { all("www-authenticate").flatMap(HTTPBannerParser.realms) }
         var isChunked: Bool { all("transfer-encoding").contains { $0.lowercased().contains("chunked") } }
         var contentLength: Int? { first("content-length").flatMap(Int.init).flatMap { $0 >= 0 ? $0 : nil } }
         var isHTML: Bool { first("content-type")?.lowercased().contains("html") == true }
-    }
-
-    /// What follows the version in a leading "HTTP/x.y NNN ..." line, nil for anything else.
-    private static func statusText(ofHeaderBlock block: String) -> String? {
-        guard let line = block.split(whereSeparator: { $0 == "\r\n" || $0 == "\n" }).first?.trimmingCharacters(in: .whitespaces), line.uppercased().hasPrefix("HTTP/"),
-              let space = line.firstIndex(of: " ") else { return nil }
-        return line[space...].trimmingCharacters(in: .whitespaces)
     }
 
     /// Every `realm="..."` or `realm=...` in a login header, which can offer several schemes.
@@ -201,7 +216,7 @@ extension HTTPBannerInfo {
         func fact(_ label: String, _ value: String?, _ part: DeviceFact.Part = .other, isDeviceLabel: Bool = false) -> DeviceFact? {
             DeviceFact(label: label, value: value, source: .portBanner, port: port, part: part, isDeviceLabel: isDeviceLabel)
         }
-        var facts = [fact("Status", statusText ?? statusCode.map(String.init)), fact("Server", server), fact("Title", title), fact("Realm", authRealm), fact(DeviceFact.loginPage, loginSign)]
+        var facts = [fact("Status", statusLine ?? statusCode.map(String.init)), fact("Server", server), fact("Title", title), fact("Realm", authRealm), fact(DeviceFact.loginPage, loginSign)]
         var showsServer = false
         for (name, value) in headers {
             // The first one is the "Server" row above.
@@ -211,5 +226,16 @@ extension HTTPBannerInfo {
         }
         facts += page.map { fact($0.label, $0.value, .page, isDeviceLabel: $0.label.hasPrefix(HTTPBannerParser.metaPrefix)) }
         return facts.compactMap { $0 }
+    }
+}
+
+extension HTTPBannerParser.Head {
+    /// An SSDP reply as shown. The four headers that differ in every reply are the app's, so the header limit does not count them.
+    public var ssdpFacts: [DeviceFact] {
+        let known = ["ST", "USN", "SERVER", "LOCATION"]
+        return [DeviceFact(label: "Status", value: statusLine, source: .ssdpReply)].compactMap { $0 } + lines.compactMap { name, value in
+            let label = value.isEmpty ? nil : known.first { $0 == name.uppercased() }
+            return DeviceFact(label: label ?? name, value: value.isEmpty ? "(empty)" : value, source: .ssdpReply, part: label == nil ? .header : .other, isDeviceLabel: label == nil)
+        }
     }
 }

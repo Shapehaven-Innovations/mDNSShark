@@ -166,12 +166,28 @@ final class HTTPBannerParserTests: XCTestCase {
 
     func test_theStatusKeepsItsReason() {
         func status(_ line: String) -> String? { HTTPBannerParser.parse(Data((line + "\r\nServer: a\r\n\r\n").utf8))?.facts(port: 80).first { $0.appLabel == "Status" }?.value }
-        XCTAssertEqual(status("HTTP/1.1 401 Unauthorized"), "401 Unauthorized")
-        XCTAssertEqual(status("HTTP/1.1 500 Acme NVR v2  busy"), "500 Acme NVR v2  busy")
-        XCTAssertEqual(status("HTTP/1.1 200"), "200")
+        XCTAssertEqual(status("HTTP/1.1 401 Unauthorized"), "HTTP/1.1 401 Unauthorized")
+        XCTAssertEqual(status("HTTP/1.1 500 Acme NVR v2  busy"), "HTTP/1.1 500 Acme NVR v2  busy")
+        XCTAssertEqual(status("HTTP/1.1 200"), "HTTP/1.1 200")
         // A code no standard knows is shown and never read as a login or a redirect.
-        XCTAssertEqual(status("HTTP/1.1 999 Odd"), "999 Odd")
+        XCTAssertEqual(status("HTTP/1.1 999 Odd"), "HTTP/1.1 999 Odd")
         XCTAssertNil(HTTPBannerParser.parse(Data("HTTP/1.1 999 Odd\r\n\r\n".utf8))?.statusCode)
         XCTAssertNil(status("hello"))
+    }
+
+    func test_anSSDPReplyIsAHead() {
+        let long = "http://192.0.2.40/" + String(repeating: "a", count: 1_500)
+        let head = HTTPBannerParser.Head(Data("NOTIFY * HTTP/1.1\r\nLOCATION: \(long)\r\nEXT:\r\nUSN: uuid:1\r\nX-Name: Caf".utf8) + Data([0xE9]) + Data("\r\n\r\n".utf8))
+        XCTAssertEqual(head.statusLine, "NOTIFY * HTTP/1.1")
+        XCTAssertNil(head.statusCode)
+        XCTAssertEqual(head.lines.map(\.name), ["LOCATION", "EXT", "USN", "X-Name"])
+        XCTAssertTrue(head.first("location") == long && head.lines[1].value.isEmpty && head.first("usn") == "uuid:1" && head.first("x-name") == "Café")
+        XCTAssertNil(HTTPBannerParser.Head(Data([1, 2])).statusLine)
+    }
+
+    func test_aRepeatedReplyAddsWhatIsNew() {
+        var head = HTTPBannerParser.Head(Data("HTTP/1.1 200 OK\r\nST: a\r\nDATE: 1\r\n\r\n".utf8))
+        head.add(HTTPBannerParser.Head(Data("HTTP/1.1 200 OK\r\nst: a\r\nST: b\r\nDate: 2\r\nX: y\r\n\r\n".utf8)))
+        XCTAssertEqual(head.lines.map { "\($0.name)=\($0.value)" }, ["ST=a", "DATE=2", "ST=b", "X=y"])
     }
 }

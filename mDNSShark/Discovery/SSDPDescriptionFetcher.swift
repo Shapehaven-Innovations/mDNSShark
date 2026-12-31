@@ -16,29 +16,21 @@ import os
 final class SSDPDescriptionFetcher {
     private let logger = Logger(subsystem: "com.mDNSShark", category: "SSDPDescriptionFetcher")
 
-    func fetch(locationURL: URL, timeout: TimeInterval) async -> SSDPDescriptionInfo? {
+    /// `reply` is nil when nothing answered, and `info` when the answer is no description.
+    func fetch(locationURL: URL, timeout: TimeInterval) async -> (info: SSDPDescriptionInfo?, reply: LANReply?) {
         guard let host = locationURL.host, Self.isLANLocalAddress(host) else {
             logger.debug("SSDPDescriptionFetcher: refusing non-LAN-local LOCATION \(locationURL.absoluteString, privacy: .public)")
-            return nil
+            return (nil, nil)
         }
 
         var request = URLRequest(url: locationURL)
         request.timeoutInterval = timeout
         do {
-            let (data, response) = try await LANFetch.data(for: request)
-            if let httpResponse = response as? HTTPURLResponse, !(200...299).contains(httpResponse.statusCode) {
-                logger.debug("SSDPDescriptionFetcher: non-200 response (\(httpResponse.statusCode, privacy: .public)) for \(locationURL.absoluteString, privacy: .public)")
-                return nil
-            }
-            // A device description is a few KB; a larger body is not one, so it is not parsed.
-            guard data.count <= 64 * 1024 else {
-                logger.debug("SSDPDescriptionFetcher: body over 64 KB for \(locationURL.absoluteString, privacy: .public)")
-                return nil
-            }
-            return SSDPDeviceDescription.parse(data)
+            let reply = try await LANFetch.data(for: request)
+            return (reply.isOK ? SSDPDeviceDescription.parse(reply.data) : nil, reply)
         } catch {
             logger.debug("SSDPDescriptionFetcher: fetch failed for \(locationURL.absoluteString, privacy: .public): \(error.localizedDescription)")
-            return nil
+            return (nil, nil)
         }
     }
 
