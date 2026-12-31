@@ -36,6 +36,37 @@ struct SecurityViewModelTests {
                                  osVersion: osVersion, isPad: false, machine: "iPhone12,1")
     }
 
+    @Test("a finding carries its device's vendor, and the report names it once per device")
+    func vendorOnFindings() throws {
+        let vm = makeViewModel()
+        let nas = DiscoveredDevice(hostname: "nas", ipAddress: "192.168.1.50", manufacturer: "Example Co., Ltd.", openPorts: [22, 23], probesSettled: true)
+        let other = DiscoveredDevice(hostname: "other", ipAddress: "192.168.1.51", openPorts: [23], probesSettled: true)
+        vm.assess(devices: [nas, other])
+        #expect(vm.findings.filter { $0.deviceID == nas.id }.allSatisfy { $0.vendor == "Example Co., Ltd." })
+        #expect(vm.findings.filter { $0.deviceID == other.id }.allSatisfy { $0.vendor == nil })
+        #expect(vm.exportText.components(separatedBy: "Vendor: Example Co., Ltd.").count == 2)
+        let telnet = vm.findings.filter { $0.port == 23 }
+        let one = try #require(telnet.first { $0.deviceID == nas.id })
+        #expect(FindingDetailView.shareText(one).contains("Vendor: Example Co., Ltd."))
+        let row = FindingRowText(finding: one)
+        #expect(row.device == "nas · 192.168.1.50" && row.vendor == "Example Co., Ltd." && row.facts == "port 23 · CWE-319")
+        let group = FindingRowText(finding: one, group: telnet)
+        #expect(group.device == "2 devices" && group.vendor == "Example Co., Ltd." && group.facts == "port 23 · CWE-319")
+        #expect(FindingRowText(finding: one, showDeviceName: false) == FindingRowText(finding: one, group: [one], showDeviceName: false))
+        #expect(FindingRowText(finding: one, showDeviceName: false).vendor.isEmpty)
+    }
+
+    @Test("a vendor found after the finding reaches it without changing the row's identity")
+    func lateVendor() {
+        let vm = makeViewModel()
+        var nas = DiscoveredDevice(hostname: "nas", ipAddress: "192.168.1.50", openPorts: [23], probesSettled: true)
+        vm.assess(devices: [nas])
+        let before = vm.findings.map(\.id)
+        nas.manufacturer = "Example"
+        vm.assess(devices: [nas])
+        #expect(vm.findings.map(\.id) == before && vm.findings.allSatisfy { $0.vendor == "Example" })
+    }
+
     @Test("Wi-Fi without real encryption is a warning on the router only", arguments: [WiFiSecurity.open, .wep, .personal, .enterprise, nil])
     func wifiSecurity(_ security: WiFiSecurity?) {
         let vm = makeViewModel()

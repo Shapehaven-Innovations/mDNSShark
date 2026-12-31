@@ -282,12 +282,6 @@ final class AppCoordinator: ObservableObject {
             }
             .store(in: &cancellables)
 
-        securityViewModel.$findings
-            .sink { [weak self] findings in
-                self?.analysisViewModel.update(findings: findings)
-            }
-            .store(in: &cancellables)
-
         // With "Include LAN traffic in capture" on, the only LAN traffic
         // worth capturing is the app's own scan, and nothing in the UI
         // used to say the separate header Scan button had to be tapped
