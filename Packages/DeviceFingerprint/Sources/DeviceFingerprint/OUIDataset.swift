@@ -23,8 +23,10 @@ public struct OUIDataset {
         return result
     }
 
+    /// Nil for 00:00:00: the registry lists it as Xerox, but in practice it is an unset or made-up address.
     public func manufacturer(for oui: String) -> String? {
-        table[Self.normalize(oui)]
+        let prefix = Self.normalize(oui)
+        return prefix == "000000" ? nil : table[prefix]
     }
 
     private static func normalize(_ raw: String) -> String {
