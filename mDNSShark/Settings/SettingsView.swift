@@ -667,7 +667,7 @@ struct SettingsView: View {
                 }
             ))
         } footer: {
-            Text("Beta. Captures IPv4 traffic between this device and others on your network, router included. Also scans your network when capture starts. Applies next capture.")
+            Text("Beta. Captures IPv4 traffic between this device and others on your network, router included. Also scans your network when capture starts; the Packets menu decides whether that scan is captured. Applies next capture.")
         }
     }
 

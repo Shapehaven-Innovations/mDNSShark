@@ -1,7 +1,7 @@
 import Foundation
 import Network
 
-/// Remembers which addresses and ports this app's scanner asked, so the Packets tab can hide that traffic.
+/// Remembers which addresses and ports this app's scanner asked, so the Packets tab can hide what a capture holds of it.
 /// Kept in memory only: probes from before this launch are unknown.
 final class ScanTrafficLedger: @unchecked Sendable {
     static let shared = ScanTrafficLedger()
@@ -36,6 +36,12 @@ final class ScanTrafficLedger: @unchecked Sendable {
             cached = nil
             return id
         }
+    }
+
+    /// A probe that goes around the capture is not recorded, because it could only hide another app's packets.
+    @discardableResult
+    func record(ip: String, port: Int, isDirect: Bool) -> Int? {
+        isDirect ? nil : record(ip: ip, port: port)
     }
 
     /// Narrows a probe to one connection, so another app's packets to the same address and port stay visible.

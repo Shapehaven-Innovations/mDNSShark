@@ -315,6 +315,7 @@ class PortScanner {
             let nwPort = NWEndpoint.Port(integerLiteral: NWEndpoint.Port.IntegerLiteralType(port))
             let certificate = CertificateBox()
             let parameters = PortScanner.connectionParameters(tls: tlsPorts.contains(port), ip: ip) { certificate.value = $0 }
+            let isDirect = ScanRoute.shared.apply(to: parameters)
             let connection = NWConnection(host: NWEndpoint.Host(ip), port: nwPort, using: parameters)
             let flag = Flag()
             let readyTracker = ReadyTracker()
@@ -338,7 +339,7 @@ class PortScanner {
                 }
             }
 
-            let probe = ScanTrafficLedger.shared.record(ip: ip, port: port)
+            let probe = ScanTrafficLedger.shared.record(ip: ip, port: port, isDirect: isDirect)
             let isTLS = tlsPorts.contains(port)
             let started = DispatchTime.now().uptimeNanoseconds
             func noteReply() {

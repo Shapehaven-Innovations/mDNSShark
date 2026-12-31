@@ -59,7 +59,7 @@ final class TTLProbe {
 
         await pacer.waitTurn()
         guard !Task.isCancelled else { return nil }
-        ScanTrafficLedger.shared.record(ip: ip, port: Int(port))
+        ScanTrafficLedger.shared.record(ip: ip, port: Int(port), isDirect: ScanRoute.shared.bind(sock))
 
         let payload = NetBIOSPacket.nbstatQuery()
         let sent = payload.withUnsafeBytes { buf -> Int in

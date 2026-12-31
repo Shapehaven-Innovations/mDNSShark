@@ -9,9 +9,10 @@ enum SSHLoginCheck {
         guard SSDPDescriptionFetcher.isLANLocalAddress(ip), let number = UInt16(exactly: port), let endpoint = NWEndpoint.Port(rawValue: number) else {
             return .failed("Not an address on the local network")
         }
-        let probe = ScanTrafficLedger.shared.record(ip: ip, port: port)
+        let parameters = NWParameters.tcp
+        let probe = ScanTrafficLedger.shared.record(ip: ip, port: port, isDirect: ScanRoute.shared.apply(to: parameters))
         return await withCheckedContinuation { continuation in
-            Attempt(NWConnection(host: NWEndpoint.Host(ip), port: endpoint, using: .tcp), probe: probe) { continuation.resume(returning: $0) }.start(timeout: timeout)
+            Attempt(NWConnection(host: NWEndpoint.Host(ip), port: endpoint, using: parameters), probe: probe) { continuation.resume(returning: $0) }.start(timeout: timeout)
         }
     }
 
@@ -19,11 +20,11 @@ enum SSHLoginCheck {
     private final class Attempt: @unchecked Sendable {
         private let queue = DispatchQueue(label: "SSHLoginCheck")
         private let connection: NWConnection
-        private let probe: Int
+        private let probe: Int?
         private var session = SSHLoginMethods()
         private var report: ((SSHLoginMethods.Outcome) -> Void)?
 
-        init(_ connection: NWConnection, probe: Int, report: @escaping (SSHLoginMethods.Outcome) -> Void) {
+        init(_ connection: NWConnection, probe: Int?, report: @escaping (SSHLoginMethods.Outcome) -> Void) {
             self.connection = connection
             self.probe = probe
             self.report = report

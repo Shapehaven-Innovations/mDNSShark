@@ -39,7 +39,7 @@ struct PacketCaptureScreen: View {
     @State private var showToolkit = false
     @State private var searchText: String
     @StateObject private var search = TrafficSearch()
-    @AppStorage("hideOwnScanTraffic") private var hideOwnScan = false
+    @AppStorage(ScanRoute.settingKey) private var leavesOutScan = ScanRoute.settingDefault
 
     init(captureManager: PacketCaptureManager, coordinator: AppCoordinator, chip: String = "All", decryptedOnly: Bool = false,
          searchText: String = "", segment: PacketsSegment = .traffic,
@@ -72,8 +72,8 @@ struct PacketCaptureScreen: View {
     /// Going through a large capture takes a moment, so a search or the scan filter runs off the main thread.
     private var listsInBackground: Bool { isSearching || (hidesScan && !showsExchanges) }
 
-    /// Without known probes the switch cannot work, so nothing is hidden.
-    private var hidesScan: Bool { hideOwnScan && ScanTrafficLedger.shared.hasProbes }
+    /// What a capture still holds of the scan is hidden; without known probes there is nothing to hide.
+    private var hidesScan: Bool { leavesOutScan && ScanTrafficLedger.shared.hasProbes }
     private var scanFilter: ScanTrafficFilter? { hidesScan ? ScanTrafficLedger.shared.filter() : nil }
 
     private var isSearching: Bool { !SearchQuery(searchText).terms.isEmpty }
@@ -119,6 +119,7 @@ struct PacketCaptureScreen: View {
             .background(Color(.systemGroupedBackground))
             .titleRow(.packets)
             .onChange(of: searchKey, initial: true) { startSearch() }
+            .onChange(of: leavesOutScan) { coordinator.updateScanRoute(isCapturing: captureManager.isCapturing) }
             .onChange(of: requestedSearch, initial: true) {
                 guard let requestedSearch else { return }
                 segment = .traffic
@@ -243,22 +244,19 @@ struct PacketCaptureScreen: View {
         .padding(.horizontal, 16).padding(.top, 8)
     }
 
-    private var canFilterScan: Bool { !captureManager.packets.isEmpty && !showsExchanges }
+    /// Before the first capture too, because the switch decides where the next scan goes.
+    private var canFilterScan: Bool { !showsExchanges }
     private var canExport: Bool { captureManager.hasCapture && !captureManager.isCapturing }
 
     private var moreMenu: some View {
-        let canHide = ScanTrafficLedger.shared.hasProbes
-        return Menu {
+        Menu {
             if canFilterScan {
                 Section {
-                    Toggle("Hide my scan traffic", isOn: $hideOwnScan).disabled(!canHide)
+                    Toggle("Leave out my scan traffic", isOn: $leavesOutScan)
                     // Short sentences, because a menu cuts text after three lines.
-                    if canHide {
-                        Text("Hides what this app scanned, for \(Int(ScanTrafficFilter.secondsAfterProbe)) seconds after each probe.")
-                        Text("Exports stay complete.")
-                    }
-                    // Always shown, because a scan at launch turns the switch on for an older capture too.
-                    Text("Scans from before this launch still show.")
+                    Text("On Wi-Fi, sends this app's scan outside the capture.")
+                    Text("Scan packets still captured are hidden here, but stay in exports.")
+                    Text("Captured scans from before this launch still show.")
                 }
             }
             if canExport {
@@ -281,7 +279,7 @@ struct PacketCaptureScreen: View {
             Image(systemName: "ellipsis.circle").font(.title3).tapTarget()
         }
         .accessibilityLabel("More")
-        .accessibilityValue(hidesScan ? "Hiding my scan traffic" : "")
+        .accessibilityValue(canFilterScan && leavesOutScan ? "Leaving out my scan traffic" : "")
     }
 
     /// "3,279 packets" and the protocol menu.
@@ -380,9 +378,9 @@ struct PacketCaptureScreen: View {
         ContentUnavailableView {
             Label(isSearching ? "No entries match." : "Only scan traffic", systemImage: "waveform")
         } description: {
-            Text("\(count) \(count == 1 ? "packet" : "packets") from this app's own scan \(count == 1 ? "is" : "are") hidden.")
+            Text("\(count) \(count == 1 ? "packet" : "packets") from this app's own scan \(count == 1 ? "is" : "are") hidden. Showing it also puts later scans in the capture.")
         } actions: {
-            Button("Show scan traffic") { hideOwnScan = false }.buttonStyle(.bordered)
+            Button("Show scan traffic") { leavesOutScan = false }.buttonStyle(.bordered)
         }
     }
 
