@@ -28,10 +28,10 @@ struct DeviceRowModel: Equatable {
 
     static let badgeTexts = [FindingTerm.informational.count(10), FindingTerm.warning.count(10), FindingTerm.noFindings.label]
 
-    init(device: DiscoveredDevice, findings: [SecurityFinding], isOwnPhone: Bool, isNew: Bool = false) {
+    init(device: DiscoveredDevice, findings: [SecurityFinding], isOwnPhone: Bool, isNew: Bool = false, showsNameEnding: Bool = true) {
         self.isNew = isNew
         icon = device.shownIcon
-        title = device.listName
+        title = device.listName(showsEnding: showsNameEnding)
         // The title already names the maker.
         let maker = device.makerName != nil ? "" : [device.manufacturer, Self.typeName(device.shownType)].compactMap { $0 }.joined(separator: " ")
         self.maker = maker

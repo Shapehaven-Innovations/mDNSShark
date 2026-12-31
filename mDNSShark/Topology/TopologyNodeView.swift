@@ -43,6 +43,7 @@ struct ServicesGroupNodeView: View {
 }
 
 struct TopologyNodeView: View {
+    @AppStorage(NameEnding.settingKey) private var showsNameEndings = NameEnding.settingDefault
     let node: TopologyNode
     let labelWidth: CGFloat
 
@@ -79,12 +80,12 @@ struct TopologyNodeView: View {
                 }
             }
             VStack(spacing: 0) {
-                Text(verbatim: TopologyNode.mapLabel(node.displayName)).font(.caption2.weight(.medium))
+                Text(verbatim: TopologyNode.mapLabel(node.device.listName(showsEnding: showsNameEndings))).font(.caption2.weight(.medium))
                 Text(verbatim: node.device.ipAddress).font(.caption2).foregroundColor(.secondary).minimumScaleFactor(0.6)
             }
             .mapLabel(width: labelWidth)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(node.accessibilityLabel)
+        .accessibilityLabel(node.accessibilityLabel(showsNameEnding: showsNameEndings))
     }
 }

@@ -3,6 +3,7 @@ import SwiftUI
 
 /// A saved LAN device that is not in the current scan, laid out like the Bluetooth saved row.
 struct LANSavedRowView: View {
+    @AppStorage(NameEnding.settingKey) private var showsNameEndings = NameEnding.settingDefault
     let record: LANRecord
     /// True when a live row could be this record.
     var maybeLive = false
@@ -24,7 +25,7 @@ struct LANSavedRowView: View {
 
     var body: some View {
         // Only the icon dims, so the text keeps full contrast.
-        DeviceRowLayout(icon: record.offlineIcon, iconColor: AppColors.info, iconOpacity: Self.dimmedIconOpacity, title: record.offlineTitle) {
+        DeviceRowLayout(icon: record.offlineIcon, iconColor: AppColors.info, iconOpacity: Self.dimmedIconOpacity, title: record.offlineTitle(showsEnding: showsNameEndings)) {
             Text(verbatim: Self.place(record, otherNetwork: otherNetwork))
         } third: {
             Text(maybeLive ? Self.maybeLiveText : Self.lastSeenText(record.lastSeen))

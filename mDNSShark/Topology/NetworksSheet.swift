@@ -4,6 +4,7 @@ import SwiftUI
 /// This phone's own networks and gateways, then the devices that sit outside them, all as literal values.
 struct NetworksSheet: View {
     @EnvironmentObject var scanVM: NetworkScanViewModel
+    @AppStorage(NameEnding.settingKey) private var showsNameEndings = NameEnding.settingDefault
     @Environment(\.dismiss) private var dismiss
 
     private var offNetwork: [DiscoveredDevice] { scanVM.devices.filter { $0.isOnLocalSubnet == false } }
@@ -34,7 +35,7 @@ struct NetworksSheet: View {
                                 NavigationLink(destination: DeviceDetailView(device: device)) {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(verbatim: device.ipAddress).font(.subheadline.weight(.semibold))
-                                        Text(verbatim: device.listName).font(.caption).foregroundColor(.secondary)
+                                        Text(verbatim: device.listName(showsEnding: showsNameEndings)).font(.caption).foregroundColor(.secondary)
                                         if device.saved?.name != nil, device.hostname != device.ipAddress {
                                             Text(verbatim: device.hostname).font(.caption2).foregroundColor(.secondary)
                                         }

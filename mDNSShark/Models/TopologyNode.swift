@@ -61,8 +61,10 @@ struct TopologyNode: Identifiable {
     }
 
     /// VoiceOver text for the node: "<shown name>, <ip>, <status>[, vendor advisory][, on another network]".
-    var accessibilityLabel: String {
-        var text = "\(displayName), \(device.ipAddress), \(securityStatus.accessibilityName)"
+    var accessibilityLabel: String { accessibilityLabel(showsNameEnding: true) }
+
+    func accessibilityLabel(showsNameEnding: Bool) -> String {
+        var text = "\(device.listName(showsEnding: showsNameEnding)), \(device.ipAddress), \(securityStatus.accessibilityName)"
         if device.securityFindings.hasVendorAdvisory { text += ", vendor advisory" }
         if device.isOnLocalSubnet == false { text += ", on another network" }
         return text
