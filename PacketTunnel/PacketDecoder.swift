@@ -114,6 +114,8 @@ struct DNSMessage {
         let name: String, type: String, value: String, ttl: UInt32
     }
 
+    /// The transaction ID, which a reply repeats.
+    let id: Int
     let isResponse: Bool
     let responseCode: Int
     let question: (name: String, type: String)?
@@ -126,6 +128,7 @@ struct DNSMessage {
 
     init?(_ dns: [UInt8]) {
         guard dns.count >= 12 else { return nil }
+        id = dns.be16(0)
         isResponse = dns[2] & 0x80 != 0
         responseCode = Int(dns[3] & 0x0F)
         var at = 12, first: (String, String)?, found: [Answer] = [], isWhole = true

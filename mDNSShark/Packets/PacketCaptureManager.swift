@@ -8,6 +8,8 @@ final class PacketCaptureManager: ObservableObject {
     @Published var packets: [PacketModel] = []
     /// Which name each address had in this capture; always set before the packets it came from.
     private(set) var names = PacketNames()
+    /// The DNS queries and answers of this capture; set before the packets they came from.
+    private(set) var dns = DNSTimings()
     @Published var isCapturing: Bool = false
     @Published var hasCapture: Bool = false
     // True only once the tunnel reports .disconnected, so deletion can't race the extension's final meta write.
@@ -137,6 +139,7 @@ final class PacketCaptureManager: ObservableObject {
         generation += 1
         packets.removeAll()
         names = PacketNames()
+        dns = DNSTimings()
         logOffset = 0
         exchanges.clear()
         sites.clear()
@@ -211,6 +214,7 @@ final class PacketCaptureManager: ObservableObject {
                     self.logOffset = 0
                     self.packets.removeAll()
                     self.names = PacketNames()
+                    self.dns = DNSTimings()
                     self.exchanges.clear()
                     self.sites.clear()
                     self.startPolling()
@@ -342,11 +346,12 @@ final class PacketCaptureManager: ObservableObject {
         let started = generation, offset = logOffset, url = sharedFileURL
         await exchanges.readNew()
         await sites.readNew()
-        let (newPackets, newNames, end) = await Task.detached(priority: .userInitiated) { Self.readPackets(url, from: offset) }.value
+        let (newPackets, newNames, newDNS, end) = await Task.detached(priority: .userInitiated) { Self.readPackets(url, from: offset) }.value
         guard started == generation else { return }
         logOffset = end
         if !newPackets.isEmpty {
             names.merge(newNames)
+            dns.add(newDNS)
             packets.append(contentsOf: newPackets)
             hasCapture = true
         }
@@ -354,7 +359,7 @@ final class PacketCaptureManager: ObservableObject {
         if sites.snapshot?.sites.isEmpty == false { hasCapture = true }
     }
 
-    private nonisolated static func readPackets(_ url: URL, from offset: UInt64) -> ([PacketModel], PacketNames, UInt64) {
+    private nonisolated static func readPackets(_ url: URL, from offset: UInt64) -> ([PacketModel], PacketNames, [DNSEvent], UInt64) {
         let decoder = JSONDecoder()
         // The tunnel writes fractional-second ISO8601; whole-second strings are still accepted.
         decoder.dateDecodingStrategy = .custom { decoder in
@@ -363,13 +368,14 @@ final class PacketCaptureManager: ObservableObject {
             if let date = fractionalISO8601.date(from: text) ?? wholeSecondISO8601.date(from: text) { return date }
             throw DecodingError.dataCorruptedError(in: container, debugDescription: "Invalid ISO8601 date: \(text)")
         }
-        var packets: [PacketModel] = [], names = PacketNames()
+        var packets: [PacketModel] = [], names = PacketNames(), dns: [DNSEvent] = []
         let end = LineFile.read(url, from: offset) { line, _ in
             if let packet = try? decoder.decode(PacketModel.self, from: line) {
                 packets.append(packet)
                 names.add(packet)
+                if let event = DNSEvent(packet) { dns.append(event) }
             }
         }
-        return (packets, names, end)
+        return (packets, names, dns, end)
     }
 }
