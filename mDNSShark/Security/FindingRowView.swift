@@ -35,7 +35,9 @@ struct FindingRowView: View {
     private var secondLine: some View {
         let parts = (place ?? "").components(separatedBy: " · ")
         let hasName = group.count <= 1 && showDeviceName && parts.count > 1
-        let rest = (hasName ? Array(parts.dropFirst()) : parts).joined(separator: " · ")
+        // With a CWE number the line has no room for the address too; it is on the finding's page.
+        let leavesOutAddress = !weakness.isEmpty && finding.deviceName.contains(" · ")
+        let rest = (hasName ? Array(parts.dropFirst(leavesOutAddress ? 2 : 1)) : parts).joined(separator: " · ")
         let new = isNew ? Text("New").fontWeight(.medium).foregroundStyle(AppColors.infoText) + Text(verbatim: place == nil ? "" : " · ") : Text(verbatim: "")
         return Group {
             if hasName, !dynamicTypeSize.isAccessibilitySize {

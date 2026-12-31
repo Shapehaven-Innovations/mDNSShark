@@ -262,7 +262,7 @@ struct SecurityViewModelTests {
 
         device.httpRedirectByPort = [80: "https://192.168.1.1/"]
         vm.assess(devices: [device])
-        #expect(vm.findings.contains { $0.port == 80 } && weakness("Cleartext HTTP Login") == nil, "a redirect sends no password in cleartext")
+        #expect(vm.findings.contains { $0.title == "Cleartext HTTP Login" && $0.weakness == nil }, "a redirect sends no password in cleartext")
     }
 
     @Test("legacy SSH algorithms are their own informational finding and name what was offered")
