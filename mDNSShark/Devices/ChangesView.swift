@@ -10,10 +10,12 @@ enum ChangeHistoryText {
     static let noAnchor = "This network has no router ID or Wi-Fi name, so devices that did not answer are not listed, "
         + "and networks with the same address range cannot be told apart."
 
-    static func footer(for entry: LANScanEntry?) -> String {
-        guard let entry, !entry.hasAnchor else { return addressOnly }
-        return addressOnly + " " + noAnchor
+    static func notes(for entry: LANScanEntry?) -> [String] {
+        guard let entry, !entry.hasAnchor else { return [addressOnly] }
+        return [addressOnly, noAnchor]
     }
+
+    static func footer(for entry: LANScanEntry?) -> String { notes(for: entry).joined(separator: " ") }
 
     /// "192.168.1.0/24 · Example Wi-Fi", each value as recorded.
     static func network(_ entry: LANScanEntry) -> String {
@@ -40,6 +42,10 @@ struct ChangesView: View {
     @EnvironmentObject private var lanInventory: LANInventory
     @ObservedObject private var purchase = PurchaseManager.shared
     @State private var showPaywall = false
+    @State private var selected: ChangeLogLine?
+    /// Opens once the sheet is closed, because a page cannot be pushed under it.
+    @State private var opening: ChangedDeviceLink?
+    @State private var opened: ChangedDeviceLink?
 
     var body: some View {
         let access = ChangeHistoryAccess(entries: lanInventory.historyEntries, hasToolkit: purchase.hasToolkit)
@@ -62,32 +68,43 @@ struct ChangesView: View {
                 .bareRow()
                 if let newest, !newest.hasAnchor { Text(ChangeHistoryText.noAnchor).boxFooter() }
             }
-            ForEach(entries, id: \.startedAt) { entry in
+            ForEach(ChangeLogDay.days(entries)) { day in
                 BoxSection {
-                    ForEach(entry.events) { LANChangeLink(event: $0, showsHashes: true) }
+                    ForEach(day.lines) { line in
+                        Button { selected = line } label: { ChangeLogRow(line: line) }.buttonStyle(.plain)
+                    }
                 } header: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(entry.startedAt.formatted(date: .abbreviated, time: .shortened)).font(.body.weight(.semibold))
-                        Text(verbatim: ChangeHistoryText.network(entry)).font(.body)
-                        if entry.network.knownGatewayMAC != nil, let mac = entry.network.gatewayMAC {
+                        InfoTitle(day.title, points: day.id == entries.first?.startedAt ? ChangeHistoryText.notes(for: entries.first) : [])
+                        Text(verbatim: day.network).fontWeight(.regular).foregroundStyle(.secondary)
+                        if let mac = day.routerMAC {
                             AdaptiveRow(spacing: 4) {
                                 Text("Router")
                                 Text(verbatim: mac).wholeValue()
                             }
-                            .font(.body)
+                            .fontWeight(.regular).foregroundStyle(.secondary)
                         }
                     }
-                    // Section headers are capitalised by default, which would change the network's own values.
-                    .textCase(nil)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isHeader)
-                } footer: {
-                    if entry.startedAt == entries.first?.startedAt { Text(ChangeHistoryText.footer(for: entry)) }
                 }
             }
             if access.lockedCount > 0 { lockedRow(access.lockedCount) }
         }
-        .onLinkArrival { showPaywall = false }
+        .onLinkArrival {
+            showPaywall = false
+            selected = nil
+            opening = nil
+            opened = nil
+        }
+        .sheet(item: $selected, onDismiss: {
+            opened = opening
+            opening = nil
+        }, content: { line in
+            ChangeSheet(line: line) { link in
+                opening = link
+                selected = nil
+            }
+        })
+        .navigationDestination(item: $opened) { ChangedDeviceView(link: $0).environment(\.closedByPath, true) }
         .sheet(isPresented: $showPaywall) { PaywallView(purchase: purchase, context: .toolkit) }
         .boxList()
         .detailScreen("Change history")

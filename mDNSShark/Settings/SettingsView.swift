@@ -64,7 +64,6 @@ struct SettingsView: View {
                     bypassListSection
                     dnsSection
                     captureFiltersSection
-                    captureRoutingSection
                     lanDevicesSection
                     aboutSection
                     purchasesSection
@@ -265,9 +264,16 @@ struct SettingsView: View {
                 seePlansRow
             }
         } header: {
-            Text("TLS Inspection")
+            InfoTitle("TLS Inspection", points: purchase.hasAccess ? [
+                "Needs a trusted CA certificate.",
+                "HTTPS is decrypted only while this is on.",
+                "Recording changes apply from the next capture.",
+                "With recording off, only request text is logged.",
+                "Headers and sizes are always recorded.",
+                "Response bodies use more memory during a capture."
+            ] : [])
         } footer: {
-            Text(purchase.hasAccess ? "Needs a trusted CA certificate. HTTPS is decrypted only while this is on. Recording changes apply from the next capture. With recording off, only request text is logged. Headers and sizes are always recorded; response bodies use more memory during a capture." : "TLS Inspection is part of \(PlanName.pro), which also includes everything in \(PlanName.toolkit).")
+            if !purchase.hasAccess { Text("TLS Inspection is part of \(PlanName.pro), which also includes everything in \(PlanName.toolkit).") }
         }
     }
 
@@ -373,9 +379,7 @@ struct SettingsView: View {
             Link(destination: Self.termsURL) { Text("Terms of Use").foregroundStyle(Color.primary) }
             Link(destination: Self.privacyURL) { Text("Privacy Policy").foregroundStyle(Color.primary) }
         } header: {
-            Text("Purchases")
-        } footer: {
-            Text("Restore re-checks your Apple Account for \(PlanName.toolkit) and \(PlanName.pro).")
+            InfoTitle("Purchases", points: ["Restore re-checks your Apple Account for \(PlanName.toolkit) and \(PlanName.pro)."])
         }
     }
 
@@ -558,9 +562,13 @@ struct SettingsView: View {
                     }
             }
         } header: {
-            Text("TLS Bypass List")
+            InfoTitle("TLS Bypass List", points: [
+                "Domains excluded from inspection.",
+                "A listed domain also covers its subdomains.",
+                "Add certificate-pinned apps (banking, health) or they will fail."
+            ])
         } footer: {
-            Text("Domains excluded from inspection. Add certificate-pinned apps (banking, health) or they will fail.")
+            Text("Certificate-pinned apps fail unless listed.")
         }
     }
 
@@ -601,9 +609,12 @@ struct SettingsView: View {
             dnsProblem(dnsSecondary)
             dnsChips(for: $dnsSecondary) { SharedSettings.dnsSecondary = $0 }
         } header: {
-            Text("DNS Server")
-        } footer: {
-            Text("Defaults to Google. This provider sees your DNS lookups. Standard reverse lookups of private addresses are not sent to a public server. Applies on next capture.")
+            InfoTitle("DNS Server", points: [
+                "Defaults to Google.",
+                "This provider sees your DNS lookups.",
+                "Standard reverse lookups of private addresses are not sent to a public server.",
+                "Applies on next capture."
+            ])
         }
     }
 
@@ -633,7 +644,7 @@ struct SettingsView: View {
     // MARK: - Capture Filters
 
     private var captureFiltersSection: some View {
-        BoxSection("Capture") {
+        BoxSection {
             FlowLayout(spacing: 4) {
                 ForEach(SharedSettings.allProtocols.sorted(), id: \.self) { proto in
                     let on = activeFilters.contains(proto)
@@ -650,6 +661,14 @@ struct SettingsView: View {
                     .foregroundColor(.secondary)
                     .textSelection(.enabled)
             }
+            lanTrafficToggle
+        } header: {
+            InfoTitle("Capture", points: [
+                "Only the selected protocols are recorded.",
+                "Include LAN traffic is in beta. It captures IPv4 traffic between this device and others on your network, router included.",
+                "It also scans your network when capture starts; the Packets menu decides whether that scan is captured.",
+                "Include LAN traffic applies next capture."
+            ])
         }
     }
 
@@ -659,18 +678,14 @@ struct SettingsView: View {
     // something changeable while a capture is already running. When on,
     // AppCoordinator auto-starts a network scan once the tunnel connects,
     // so the user never has to know about the separate header Scan button.
-    private var captureRoutingSection: some View {
-        BoxSection {
-            Toggle("Include LAN traffic", isOn: Binding(
-                get: { includeAllNetworks },
-                set: { val in
-                    includeAllNetworks = val
-                    SharedSettings.includeAllNetworksInCapture = val
-                }
-            ))
-        } footer: {
-            Text("Beta. Captures IPv4 traffic between this device and others on your network, router included. Also scans your network when capture starts; the Packets menu decides whether that scan is captured. Applies next capture.")
-        }
+    private var lanTrafficToggle: some View {
+        Toggle("Include LAN traffic", isOn: Binding(
+            get: { includeAllNetworks },
+            set: { val in
+                includeAllNetworks = val
+                SharedSettings.includeAllNetworksInCapture = val
+            }
+        ))
     }
 
     // MARK: - LAN Devices
@@ -684,13 +699,14 @@ struct SettingsView: View {
             NavigationLink("Change history") { ChangesView() }
             Button("Delete all saved devices", role: .destructive) { showDeleteAllDevices = true }
         } header: {
-            Text("LAN Devices")
+            InfoTitle("LAN Devices", points: [
+                "Name endings are .lan and .local. When off, printer.lan is listed as printer in Devices and Topology.",
+                "Saved names, icons and notes stay on this device and in your device backups.",
+                "Change history (ports, certificates, when a device was not seen) is stored with them.",
+                "Bluetooth saved devices are not affected."
+            ])
         } footer: {
-            Group {
-                if let notice = lanInventory.historyNotice { Text(notice).foregroundStyle(AppColors.warningText) }
-                Text("Name endings are .lan and .local. When off, printer.lan is listed as printer in Devices and Topology.")
-                Text("Saved names, icons and notes stay on this device and in your device backups. Change history (ports, certificates, when a device was not seen) is stored with them. Bluetooth saved devices are not affected.")
-            }
+            if let notice = lanInventory.historyNotice { Text(notice).foregroundStyle(AppColors.warningText) }
         }
     }
 

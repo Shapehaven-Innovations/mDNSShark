@@ -20,9 +20,7 @@ struct MostDataSection: View {
                     }
                 }
             } header: {
-                Text("Most data")
-            } footer: {
-                Text("Received and sent. Tap a site for its details.")
+                InfoTitle("Most data", points: ["Bars show data received and sent.", "Tap a site for its details."])
             }
         }
     }

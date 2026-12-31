@@ -54,9 +54,9 @@ struct SitesSectionView: View {
                 NavigationLink(value: SiteList.all) { Text(verbatim: "All \(sites.count) sites").font(.body) }
             }
         } header: {
-            Text(sites.isEmpty ? "Sites contacted" : "Sites contacted · \(sites.count)")
+            InfoTitle(sites.isEmpty ? "Sites contacted" : "Sites contacted · \(sites.count)", points: sites.isEmpty ? [] : SiteSnapshot.notes)
         } footer: {
-            if let snapshot = store.snapshot, !sites.isEmpty { Text(snapshot.note) }
+            if let snapshot = store.snapshot, snapshot.sitesTruncated { Text("Only the first \(snapshot.sites.count) sites were recorded.") }
         }
     }
 
@@ -89,8 +89,10 @@ struct SiteListView: View {
 }
 
 private extension SiteSnapshot {
+    static let notes = ["From this capture only.", "Some sites can be missed, and iOS does not say which app made a connection."]
+
     var note: String {
-        let note = "From this capture only. Some sites can be missed, and iOS does not say which app made a connection."
+        let note = Self.notes.joined(separator: " ")
         return sitesTruncated ? "Only the first \(sites.count) sites were recorded. " + note : note
     }
 }

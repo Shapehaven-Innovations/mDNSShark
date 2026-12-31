@@ -8,8 +8,6 @@ struct LANChangeRowModel: Equatable {
     let title: String
     let name: String
     let detail: String
-    /// The full hashes of a changed certificate, for the history screen.
-    let hashes: [String]
 
     /// `now` decides whether a last-seen time also needs its day.
     init(event: LANChangeEvent, maker: String? = nil, now: Date = Date()) {
@@ -17,7 +15,6 @@ struct LANChangeRowModel: Equatable {
         // A new device is often only an address, so its maker goes first unless the name already says it.
         let maker = event.kind == .firstSeen ? maker.flatMap(BLEDisplayName.shortCompany) : nil
         name = maker.map { event.name.localizedCaseInsensitiveContains($0) ? event.name : "\($0) · \(event.name)" } ?? event.name
-        var hashes: [String] = []
         switch event.kind {
         case .firstSeen:
             symbol = "plus.circle.fill"
@@ -36,9 +33,7 @@ struct LANChangeRowModel: Equatable {
         case .certificateChanged:
             symbol = "lock.rotation"
             detail = [event.port.map { "Port \($0)" }, event.identityChanged == true ? "new name or issuer" : nil].compactMap { $0 }.joined(separator: " · ")
-            hashes = [event.previousSHA256.map { "Was \($0)" }, event.currentSHA256.map { "Now \($0)" }].compactMap { $0 }
         }
-        self.hashes = hashes
     }
 
     static func title(_ kind: LANChangeKind) -> String {
@@ -61,7 +56,6 @@ struct LANChangeRowView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let event: LANChangeEvent
     var maker: String?
-    var showsHashes = false
 
     private var tint: Color {
         switch event.kind {
@@ -97,12 +91,6 @@ struct LANChangeRowView: View {
                         }
                     }
                 }
-                if showsHashes {
-                    ForEach(model.hashes, id: \.self) {
-                        Text(verbatim: $0.wrappingWithoutHyphens(longerThan: 8)).font(.body.monospaced()).foregroundStyle(.secondary)
-                            .accessibilityLabel(Text(verbatim: $0))
-                    }
-                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -132,13 +120,12 @@ struct LANChangeLink: View {
     @EnvironmentObject private var scanVM: NetworkScanViewModel
     @EnvironmentObject private var lanInventory: LANInventory
     let event: LANChangeEvent
-    var showsHashes = false
 
     var body: some View {
         let device = scanVM.devices.first { lanInventory.bindings[$0.id] == .record(event.recordID) }
         let live = device?.id, record = lanInventory.records.first { $0.id == event.recordID }
         ZStack {
-            LANChangeRowView(event: event, maker: device?.manufacturer ?? record?.lastObserved.manufacturer, showsHashes: showsHashes)
+            LANChangeRowView(event: event, maker: device?.manufacturer ?? record?.lastObserved.manufacturer)
             if live != nil || record != nil {
                 NavigationLink(value: ChangedDeviceLink(recordID: event.recordID, liveRowID: live)) { EmptyView() }.opacity(0)
             }
@@ -146,7 +133,7 @@ struct LANChangeLink: View {
     }
 }
 
-private struct ChangedDeviceView: View {
+struct ChangedDeviceView: View {
     @EnvironmentObject private var scanVM: NetworkScanViewModel
     let link: ChangedDeviceLink
 
