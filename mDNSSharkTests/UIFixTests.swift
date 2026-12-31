@@ -27,9 +27,17 @@ struct UIFixTests {
         #expect(TopologyNode.mapLabel("front-camera-08.local.") == "front-camera-08")
         #expect(TopologyNode.mapLabel("Espressif device") == "Espressif device")
         #expect(TopologyNode.mapLabel("Kitchen lamp 2 (by address)") == "Kitchen lamp 2")
-        #expect(TopologyView.nodeScale(count: 0) == 1)
+        #expect(TopologyView.nodeScale(count: 0) == 1.4 && TopologyView.nodeScale(count: 3) == 1.4)
+        #expect(TopologyView.nodeScale(count: 4) == 1)
         #expect(TopologyView.nodeScale(count: 11) == 1)
         #expect(TopologyView.nodeScale(count: 40) == 0.5)
+    }
+
+    /// At the least height a node (about 74 points, enlarged) still ends above the hub.
+    @Test(arguments: [1, 2, 3]) func aSmallMapKeepsItsNodesApart(count: Int) {
+        let ring = TopologyView.ring(count: count, in: CGSize(width: 311, height: TopologyView.minCanvasHeight(nodes: count + 1)))
+        #expect(ring.radius.height >= 74 * TopologyView.nodeScale(count: count))
+        #expect(ring.labelWidth >= 110 && ring.radius.width + ring.labelWidth / 2 <= 311 / 2 + 0.01)
     }
 
     /// The top node's label sits beside the boxes of its two neighbours.

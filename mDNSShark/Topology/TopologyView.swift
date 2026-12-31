@@ -56,15 +56,17 @@ struct TopologyView: View {
         return (hub, rest.filter { $0.isOnLocalSubnet != false } + rest.filter { $0.isOnLocalSubnet == false })
     }
 
-    /// Eleven nodes fit the ring at full size; pins can add more, which are drawn smaller.
-    static func nodeScale(count: Int) -> CGFloat { min(1, max(0.5, 11 / CGFloat(max(1, count)))) }
+    /// Eleven nodes fit the ring at full size; pins can add more, which are drawn smaller. Up to three have room to be larger.
+    static func nodeScale(count: Int) -> CGFloat { count <= 3 ? 1.4 : min(1, max(0.5, 11 / CGFloat(count))) }
 
-    /// A map of up to four nodes needs less room than a full ring.
-    static func canvasHeight(nodes: Int) -> CGFloat { nodes <= 1 ? 160 : nodes <= 4 ? 300 : 470 }
+    /// The least height the nodes need; the map grows from there to fill the screen.
+    static func minCanvasHeight(nodes: Int) -> CGFloat { nodes <= 1 ? 160 : nodes <= 4 ? 400 : 470 }
 
     /// The widest ring and labels where no label reaches the box of the next node or leaves the canvas.
     static func ring(count: Int, in size: CGSize) -> (radius: CGSize, labelWidth: CGFloat) {
         let scale = nodeScale(count: count), clear = 22 * scale
+        // Up to two nodes stand above and below the hub, so nothing is beside a label.
+        if count <= 2 { return (CGSize(width: 0, height: max(0, size.height / 2 - 37 * scale)), min(size.width, 160 * scale)) }
         // How far apart the top two nodes are across, as a share of the radius.
         let step = count > 4 ? sin(2 * .pi / CGFloat(count)) : 1
         let widest = (size.width / 2 + clear) / (1 + step)
@@ -186,7 +188,7 @@ struct TopologyView: View {
                                     // Nodes glide to their new slots when devices join or leave, instead of jumping.
                                     .animation(.snappy(duration: 0.3), value: nodes.map(\.id))
                                 }
-                                .frame(height: Self.canvasHeight(nodes: nodes.count + (services.isEmpty ? 0 : 1)))
+                                .frame(minHeight: Self.minCanvasHeight(nodes: nodes.count + (services.isEmpty ? 0 : 1)))
                                 // The map is a fixed drawing; larger text would cover other nodes. Devices has the same facts at full size.
                                 .dynamicTypeSize(...DynamicTypeSize.xLarge)
 
@@ -208,7 +210,9 @@ struct TopologyView: View {
                         .padding(.horizontal)
                     }
                 }
-                .padding(.top, 8)
+                .padding(.vertical, 8)
+                // The map takes the height the rest of the screen leaves.
+                .frame(minHeight: listHeight, alignment: .top)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
             .background(Color(.systemGroupedBackground))

@@ -1,6 +1,7 @@
 // mDNSShark/Devices/DeviceDetailView.swift
 import SwiftUI
 import DeviceFingerprint
+import WidgetSnapshot
 
 struct DeviceDetailView: View {
     @EnvironmentObject var scanVM: NetworkScanViewModel
@@ -14,6 +15,7 @@ struct DeviceDetailView: View {
     @State private var confirmingForget = false
     @State private var openRequest: RequestOpening?
     @State private var openFinding: OpenFindings?
+    @State private var showsAdvisories = false
 
     /// Set for a saved device that is not in the scan: the screen then shows only its saved record.
     private let savedRecordID: UUID?
@@ -195,19 +197,10 @@ struct DeviceDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
-                if !device.securityFindings.isEmpty {
-                    TitledCard(title: "Findings") {
-                        VStack(alignment: .leading, spacing: 10) {
-                            ForEach(device.securityFindings) { finding in
-                                Button { openFinding = OpenFindings(findings: [finding]) } label: {
-                                    FindingRowView(finding: finding, showDeviceName: false).tapTarget()
-                                }
-                                .buttonStyle(.plain)
-                                if finding.id != device.securityFindings.last?.id { Divider() }
-                            }
-                        }
-                    }
-                }
+                let own = device.securityFindings.filter { $0.source != .vendorAdvisory }
+                let advisories = device.securityFindings.filter { $0.source == .vendorAdvisory }
+                if !own.isEmpty { TitledCard(title: "Findings") { findingRows(own) } }
+                if !advisories.isEmpty { advisoriesCard(advisories) }
 
                 TitledCard(title: "Device Info") {
                     VStack(alignment: .leading, spacing: 10) {
@@ -269,6 +262,30 @@ struct DeviceDetailView: View {
         }
         .detailScreen("Device details")
         .opensFindings($openFinding, linksToDevice: false)
+    }
+
+    private func findingRows(_ findings: [SecurityFinding]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(findings) { finding in
+                Button { openFinding = OpenFindings(findings: [finding]) } label: {
+                    FindingRowView(finding: finding, showDeviceName: false).tapTarget()
+                }
+                .buttonStyle(.plain)
+                if finding.id != findings.last?.id { Divider() }
+            }
+        }
+    }
+
+    /// About the maker, not this device, so it is apart from the findings and starts folded.
+    private func advisoriesCard(_ advisories: [SecurityFinding]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            FoldHeader(title: FindingTerm.advisory.plural, count: advisories.count, isFolded: !showsAdvisories) { showsAdvisories.toggle() }
+                .padding(.horizontal, 16)
+            if showsAdvisories {
+                CardView { findingRows(advisories).frame(maxWidth: .infinity, alignment: .leading) }
+                Text(SecurityFinding.advisoryNote).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.top, 8)
+            }
+        }
     }
 
     /// The Saved badge with Edit and Reset, laid out like the Bluetooth saved controls. Edit opens the sheet,
