@@ -27,9 +27,31 @@ struct UIFixTests {
         #expect(TopologyNode.mapLabel("front-camera-08.local.") == "front-camera-08")
         #expect(TopologyNode.mapLabel("Espressif device") == "Espressif device")
         #expect(TopologyNode.mapLabel("Kitchen lamp 2 (by address)") == "Kitchen lamp 2")
-        #expect(TopologyView.nodeScale(count: 0) == 1)
+        #expect(TopologyView.nodeScale(count: 0) == 1.4 && TopologyView.nodeScale(count: 2) == 1.4)
+        #expect(TopologyView.nodeScale(count: 3) == 1)
         #expect(TopologyView.nodeScale(count: 11) == 1)
         #expect(TopologyView.nodeScale(count: 40) == 0.5)
+    }
+
+    /// At the least height a node (about 74 points, enlarged) still ends above the hub.
+    @Test(arguments: [1, 2, 3]) func aSmallMapKeepsItsNodesApart(count: Int) {
+        let ring = TopologyView.ring(count: count, in: CGSize(width: 311, height: TopologyView.minCanvasHeight(nodes: count + 1)))
+        #expect(ring.radius.height >= 74 * TopologyView.nodeScale(count: count))
+        // Of three, the lower two stand half a radius below the hub and must start under its label.
+        if count == 3 { #expect(ring.radius.height / 2 >= 74) }
+        #expect(ring.labelWidth >= 110 && ring.radius.width + ring.labelWidth / 2 <= 311 / 2 + 0.01)
+    }
+
+    /// The outermost nodes, or the hub when it is lowest, touch the top and bottom of the map.
+    @Test(arguments: [1, 2, 3, 4, 5, 10, 11]) func theMapFillsItsHeight(count: Int) {
+        let ring = TopologyView.ring(count: count, in: CGSize(width: 361, height: 520)), half = 37 * TopologyView.nodeScale(count: count)
+        let ys = [ring.hubY] + (0..<count).map { ring.hubY - ring.radius.height * cos(2 * .pi / CGFloat(count) * CGFloat($0)) }
+        #expect(abs((ys.min() ?? 0) - half) < 0.01 && abs((ys.max() ?? 0) - (520 - half)) < 0.01)
+    }
+
+    /// Zero for a hub alone, minus one for services without any device.
+    @Test(arguments: [-1, 0]) func aLoneNodeIsCentred(count: Int) {
+        #expect(TopologyView.ring(count: count, in: CGSize(width: 361, height: 520)).hubY == 260)
     }
 
     /// The top node's label sits beside the boxes of its two neighbours.

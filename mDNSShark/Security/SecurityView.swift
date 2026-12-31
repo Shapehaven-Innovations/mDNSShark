@@ -98,11 +98,7 @@ struct SecurityView: View {
     @ViewBuilder private var scopeSection: some View {
         let advisories = SecurityViewModel.groupedByTitle(vm.advisoryFindings)
         if !advisories.isEmpty {
-            Section {
-                rows(advisories)
-            } footer: {
-                Text(SecurityFinding.advisoryNote)
-            }
+            FoldableSection(title: FindingTerm.advisory.plural, count: advisories.count, footer: SecurityFinding.advisoryNote, folded: $folded) { rows(advisories) }
         }
         Section {
             NavigationLink { CheckedPortsView() } label: {

@@ -34,6 +34,6 @@ struct SecurityListSection: Identifiable {
 }
 
 extension FoldedSections {
-    static let securityKey = "foldedSecuritySections"
-    static let securityDefault = FoldedSections(titles: [FindingTerm.informational.plural, FindingTerm.accepted.plural])
+    static let securityKey = "foldedSecuritySections2"
+    static let securityDefault = FoldedSections(titles: [FindingTerm.informational.plural, FindingTerm.accepted.plural, FindingTerm.advisory.plural])
 }

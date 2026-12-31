@@ -417,7 +417,7 @@ struct SecurityViewModelTests {
         #expect(sections[1].groups[0].findings.count == 2, "one row stands for both devices")
         let accepted = SecurityListSection.all(open: [], accepted: vm.openFindings)
         #expect(accepted.map(\.title) == ["Accepted"] && accepted[0].groups.count == 2)
-        #expect(FoldedSections.securityDefault == FoldedSections(titles: ["Informational", "Accepted"]))
+        #expect(FoldedSections.securityDefault == FoldedSections(titles: ["Informational", "Accepted", "Vendor advisories"]))
     }
 
     @Test("every checked port has a name") func portNames() {

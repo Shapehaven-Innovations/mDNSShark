@@ -14,24 +14,36 @@ struct FoldableSection<Content: View>: View {
         Section {
             if !isFolded { content }
         } header: {
-            Button { folded.toggle(title) } label: {
-                HStack(spacing: 8) {
-                    Text(title).fontWeight(.semibold).foregroundStyle(Color.primary)
-                    Text(verbatim: "\(count)").monospacedDigit().foregroundStyle(Color.secondary)
-                    Spacer(minLength: 0)
-                    Image(systemName: isFolded ? "chevron.right" : "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(AppColors.infoText)
-                }
-                .font(.body).textCase(nil)
-                .frame(minHeight: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(title), \(count)")
-            .accessibilityValue(isFolded ? "Collapsed" : "Expanded")
-            .accessibilityAddTraits([.isHeader, .isButton])
+            FoldHeader(title: title, count: count, isFolded: isFolded) { folded.toggle(title) }
         } footer: {
             if !isFolded, let footer { Text(footer) }
         }
+    }
+}
+
+/// The title, count and chevron that fold what is below them.
+struct FoldHeader: View {
+    let title: String
+    let count: Int
+    let isFolded: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: 8) {
+                Text(title).fontWeight(.semibold).foregroundStyle(Color.primary)
+                Text(verbatim: "\(count)").monospacedDigit().foregroundStyle(Color.secondary)
+                Spacer(minLength: 0)
+                Image(systemName: isFolded ? "chevron.right" : "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(AppColors.infoText)
+            }
+            .font(.body).textCase(nil)
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title), \(count)")
+        .accessibilityValue(isFolded ? "Collapsed" : "Expanded")
+        .accessibilityAddTraits([.isHeader, .isButton])
     }
 }
 
