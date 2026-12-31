@@ -224,6 +224,7 @@ struct DeviceDetailView: View {
                         if let type = device.typeText { DetailRow(label: "Type", value: type) }
                         if device.isApplianceMaker { Text("Appliance maker (vendor name is on the appliance list)").font(.body).foregroundColor(.secondary) }
                         DetailRow(label: "Inferred OS", value: device.displayInferredOS ?? "Unknown")
+                        if let reason = device.systemReason { Text(reason).font(.body).foregroundColor(.secondary) }
                         if let time = device.replyTimeText, !isOwnPhone { DetailRow(label: "Reply time", value: time) }
                         if let name = device.routerName { DetailRow(label: "Router DNS name", value: name, selectable: true) }
                         if let server = device.ssdpServer { DetailRow(label: "Server header", value: server, selectable: true) }

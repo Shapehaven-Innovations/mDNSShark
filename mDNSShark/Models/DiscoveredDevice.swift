@@ -240,6 +240,55 @@ struct DiscoveredDevice: Identifiable, Equatable {
         return note
     }
 
+    /// The system the views show: this phone's own, then what the recognition table reads as stated, then the older rules,
+    /// where a likely answer of the table improves on a mere family.
+    var displayInferredOS: String? { shownSystem.name }
+
+    /// Where the shown system came from, nil when an older rule answered.
+    var systemReason: String? { shownSystem.reason }
+
+    private var shownSystem: (name: String?, reason: String?) {
+        let older = ruleFileOS
+        guard ownModel == nil, let answer = recognition.system, !keeps(older, over: answer) else { return (older, nil) }
+        return (answer.value, answer.reason)
+    }
+
+    /// Whether the older rules' answer says more than the table's.
+    private func keeps(_ older: String?, over answer: Recognition.Answer) -> Bool {
+        // A product that named itself in its own protocol, such as "UniFi (UDM)", is more than the distribution under it.
+        if let inferredOS, !hasOnlyFamilyOS { return answer.certainty == .likely || !inferredOS.hasSuffix("likely)") }
+        guard answer.certainty == .likely, let older else { return false }
+        return older.hasPrefix(answer.value.replacingOccurrences(of: " (likely)", with: "")) || !(older.hasSuffix("likely)") || Self.isFamily(older))
+    }
+
+    /// Everything this device sent, in the form the recognition rules read.
+    var recognitionEvidence: RecognitionEvidence {
+        var evidence = RecognitionEvidence()
+        for service in bonjourServices { evidence.addService(type: service.serviceType, name: service.serviceName, txt: service.txtRecords) }
+        evidence.add(.serverHeader, ssdpServer)
+        for fact in facts {
+            switch fact.label {
+            case "Server": evidence.add(.serverHeader, fact.value)
+            case "Title": evidence.add(.title, fact.value)
+            case "Realm": evidence.add(.realm, fact.value)
+            case "Banner" where fact.port == 22: evidence.add(.sshBanner, fact.value)
+            case "Device type": evidence.add(.upnpType, fact.value)
+            case "Name", "Model": evidence.add(.productName, fact.value)
+            default: break
+            }
+        }
+        for certificate in certificatesByPort.sorted(by: { $0.key < $1.key }) { evidence.add(.certificateSubject, certificate.value.subjectCN) }
+        // A device without a name carries its address there.
+        if hostname != ipAddress { evidence.add(.hostName, hostname) }
+        evidence.add(.hostName, routerName)
+        evidence.add(.manufacturer, manufacturer)
+        evidence.add(.manufacturer, chipMaker)
+        for port in Set(openPorts).union(sweepOpenPorts).sorted() { evidence.add(.openPort, String(port)) }
+        return evidence
+    }
+
+    var recognition: Recognition { RecognitionEngine.recognize(recognitionEvidence) }
+
     /// `inferredOS` if any real source (banner text, ground-truth
     /// discovery reply, etc) ever supplied one; otherwise a generic
     /// manufacturer-based guess computed fresh here, never persisted.
@@ -248,7 +297,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
     /// more specific non-ground-truth OS answer from a slower probe batch
     /// from ever landing, since the field would no longer look empty. See
     /// `DeviceEnrichment.merge()`'s doc comment for the full reasoning.
-    var displayInferredOS: String? {
+    private var ruleFileOS: String? {
         // This phone's own system version is a fact.
         if ownModel != nil { return inferredOS }
         if hasOnlyFamilyOS, let os = OSInference.os(for: osEvidence) { return os }
@@ -259,9 +308,10 @@ struct DiscoveredDevice: Identifiable, Equatable {
     }
 
     /// True when a probe or the maker gave only a family, which anything the device says about itself improves on.
-    private var hasOnlyFamilyOS: Bool {
-        guard let inferredOS else { return true }
-        return ["Apple", "Linux", "Windows", "Windows (likely)", "Cisco/Solaris (likely)"].contains(inferredOS) || inferredOS.hasPrefix("Linux")
+    private var hasOnlyFamilyOS: Bool { inferredOS.map(Self.isFamily) ?? true }
+
+    private static func isFamily(_ os: String) -> Bool {
+        ["Apple", "Linux", "Windows", "Windows (likely)", "Cisco/Solaris (likely)"].contains(os) || os.hasPrefix("Linux")
     }
 
     private var osEvidence: OSEvidence {
