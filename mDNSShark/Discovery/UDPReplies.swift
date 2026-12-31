@@ -10,6 +10,11 @@ enum UDPReplies {
         let ttl: UInt8?
     }
 
+    /// A reply as received, for one the app cannot read: "UDP 137 from 192.168.1.5: 82 28".
+    static func text(_ reply: Reply, port: UInt16) -> String {
+        "UDP \(port) from \(reply.sender): " + (reply.data.isEmpty ? "(empty)" : HTTPBannerParser.hex(reply.data))
+    }
+
     /// The largest payload a UDP datagram can carry fits, so no reply is cut.
     private static let bufferSize = 65_535
 
@@ -96,25 +101,34 @@ struct UDPAnswers<Answer: Sendable>: Sendable {
     var own: [Answer] = []
     /// From other private addresses, which each answer for themselves.
     var others: [(ip: String, answer: Answer)] = []
-    /// Replies past the limit, so not read.
-    var more = 0
+    /// Replies that could not be decoded, or that came from an address no device here can have, as text.
+    var unread: [(ip: String, text: String)] = []
+    /// Replies that were read, and those past the limit.
+    var kept = 0, more = 0
 
     init() {}
 
-    init(_ replies: (kept: [UDPReplies.Reply], more: Int), asked ip: String, decode: (Data) -> Answer?) {
+    init(_ replies: (kept: [UDPReplies.Reply], more: Int), asked ip: String, port: UInt16, decode: (Data) -> Answer?) {
         for reply in replies.kept {
-            guard let answer = decode(reply.data) else { continue }
-            if reply.sender == ip { own.append(answer) } else if SSDPDescriptionFetcher.isLANLocalAddress(reply.sender) { others.append((reply.sender, answer)) }
+            let isLocal = reply.sender == ip || SSDPDescriptionFetcher.isLANLocalAddress(reply.sender)
+            guard isLocal, let answer = decode(reply.data) else {
+                unread.append((isLocal ? reply.sender : ip, UDPReplies.text(reply, port: port)))
+                continue
+            }
+            if reply.sender == ip { own.append(answer) } else { others.append((reply.sender, answer)) }
         }
+        kept = replies.kept.count
         more = replies.more
     }
 
     mutating func add(_ other: UDPAnswers) {
         own += other.own
         others += other.others
+        unread += other.unread
+        kept += other.kept
         more += other.more
     }
 
     /// The text of the "Incomplete" fact.
-    var incomplete: String? { more > 0 ? "8 replies kept, \(more) more" : nil }
+    var incomplete: String? { more > 0 ? "\(kept) replies kept, \(more) more" : nil }
 }

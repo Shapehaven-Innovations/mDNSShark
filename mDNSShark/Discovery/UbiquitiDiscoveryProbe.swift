@@ -6,7 +6,7 @@ final class UbiquitiDiscoveryProbe: Sendable {
     func probe(ip: String, pacer: UDPSendPacer, timeout: TimeInterval) async -> UDPAnswers<UbiquitiDiscoveryReply> {
         var answers = UDPAnswers<UbiquitiDiscoveryReply>()
         for payload in [UbiquitiDiscoveryPacket.probeV1(), UbiquitiDiscoveryPacket.probeV2()] where answers.own.isEmpty {
-            answers.add(UDPAnswers(await UDPReplies.ask(ip: ip, port: 10_001, payload: payload, pacer: pacer, timeout: timeout), asked: ip, decode: UbiquitiDiscoveryPacket.decode))
+            answers.add(UDPAnswers(await UDPReplies.ask(ip: ip, port: 10_001, payload: payload, pacer: pacer, timeout: timeout), asked: ip, port: 10_001, decode: UbiquitiDiscoveryPacket.decode))
         }
         return answers
     }

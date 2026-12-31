@@ -62,12 +62,66 @@ struct UDPRepliesTests {
         #expect(Date().timeIntervalSince(started) < 1.5)
     }
 
+    private func reply(_ sender: String, _ bytes: [UInt8]) -> UDPReplies.Reply { UDPReplies.Reply(data: Data(bytes), sender: sender, ttl: 64) }
+
     @Test func repliesFromElsewhereGoToTheirOwnAddress() {
-        func reply(_ sender: String) -> UDPReplies.Reply { UDPReplies.Reply(data: Data(sender.utf8), sender: sender, ttl: 64) }
-        let answers = UDPAnswers((kept: [reply("192.168.1.5"), reply("192.168.1.6"), reply("203.0.113.9")], more: 3), asked: "192.168.1.5") { String(data: $0, encoding: .utf8) }
-        #expect(answers.own == ["192.168.1.5"] && answers.others.map(\.ip) == ["192.168.1.6"])
-        #expect(answers.incomplete == "8 replies kept, 3 more")
+        var answers = UDPAnswers((kept: [reply("192.168.1.5", [0x61]), reply("192.168.1.6", [0x62])], more: 3), asked: "192.168.1.5", port: 137) { String(data: $0, encoding: .utf8) }
+        #expect(answers.own == ["a"] && answers.others.map(\.ip) == ["192.168.1.6"] && answers.unread.isEmpty)
+        #expect(answers.incomplete == "2 replies kept, 3 more")
+        // Several questions are one answer, so the counts add up.
+        answers.add(UDPAnswers((kept: Array(repeating: reply("192.168.1.5", [0x61]), count: 8), more: 1), asked: "192.168.1.5", port: 137) { String(data: $0, encoding: .utf8) })
+        #expect(answers.incomplete == "10 replies kept, 4 more")
     }
+
+    @Test func aReplyThatCannotBeReadIsShownAsReceived() {
+        let kept = [reply("192.168.1.5", [0x82, 0x28]), reply("192.168.1.6", [0xFF]), reply("203.0.113.9", [0x61]), reply("192.168.1.5", [])]
+        let answers = UDPAnswers((kept: kept, more: 0), asked: "192.168.1.5", port: 9_999) { $0 == Data([0x61]) ? "a" : nil }
+        // An address outside the network has no device, so its reply stays with the one that was asked.
+        #expect(answers.unread.map(\.ip) == ["192.168.1.5", "192.168.1.6", "192.168.1.5", "192.168.1.5"] && answers.own.isEmpty && answers.others.isEmpty)
+        #expect(answers.unread.map(\.text) == ["UDP 9999 from 192.168.1.5: 82 28", "UDP 9999 from 192.168.1.6: ff", "UDP 9999 from 203.0.113.9: 61", "UDP 9999 from 192.168.1.5: (empty)"])
+    }
+
+    @MainActor @Test func anUnreadReplyIsFoldedAndCutLikeAnyValue() throws {
+        let long = UDPReplies.text(reply("192.168.1.5", [UInt8](repeating: 0xAB, count: 2_000)), port: 137)
+        let fact = try #require(DeviceEnrichmentCoordinator.enrichment(unread: [long], .netBIOS).facts.first)
+        #expect(fact.label == "Reply not decoded" && !fact.isMain && fact.isCut && fact.value.hasSuffix("characters)"))
+        var fields = EnrichedFields(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: [])
+        fields = merge(existing: fields, incoming: [DeviceEnrichmentCoordinator.enrichment(unread: ["ff"], .ubiquitiDiscovery)])
+        #expect(fields.manufacturer == nil && fields.inferredOS == nil && fields.facts.count == 1)
+    }
+
+    @Test func aDNSReplyThatIsNoAnswerIsHandedOn() async throws {
+        let server = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+        defer { close(server) }
+        var address = sockaddr_in(), length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        try withUnsafeMutablePointer(to: &address) { pointer in
+            try pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { try #require(bind(server, $0, length) == 0 && getsockname(server, $0, &length) == 0) }
+        }
+        let answering = Task.detached {
+            guard await SocketWait.readable(server, timeout: 2) else { return }
+            var buffer = [UInt8](repeating: 0, count: 512), client = sockaddr_in(), size = socklen_t(MemoryLayout<sockaddr_in>.size)
+            withUnsafeMutablePointer(to: &client) { pointer in
+                pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    _ = recvfrom(server, &buffer, buffer.count, 0, $0, &size)
+                    _ = sendto(server, [0xDE, 0xAD] as [UInt8], 2, 0, $0, size)
+                }
+            }
+        }
+        let port = UInt16(bigEndian: address.sin_port), texts = Texts()
+        let answer = await RouterNameProbe.lookup(ip: "192.168.1.5", router: "127.0.0.1", port: port, pacer: UDPSendPacer(minimumSpacing: .zero), timeout: 1) {
+            await texts.add(UDPReplies.text($0, port: port))
+        }
+        await answering.value
+        #expect(answer == nil)
+        #expect(await texts.all == ["UDP \(port) from 127.0.0.1: de ad"])
+    }
+}
+
+private actor Texts {
+    var all: [String] = []
+    func add(_ text: String) { all.append(text) }
 }
 
 @MainActor

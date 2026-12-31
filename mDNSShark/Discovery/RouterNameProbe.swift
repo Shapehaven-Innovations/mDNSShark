@@ -3,12 +3,13 @@ import DeviceFingerprint
 
 /// Asks the router, by plain DNS, which name it has for an address on this network. Many routers know the name a phone gave when it joined.
 enum RouterNameProbe {
-    static func lookup(ip: String, router: String, pacer: UDPSendPacer, timeout: TimeInterval = 1.5) async -> ReverseDNSPacket.Answer? {
+    /// `unread` gets each reply that is no answer to the question.
+    static func lookup(ip: String, router: String, port: UInt16 = 53, pacer: UDPSendPacer, timeout: TimeInterval = 1.5, unread: (UDPReplies.Reply) async -> Void) async -> ReverseDNSPacket.Answer? {
         let id = UInt16.random(in: 1...UInt16.max)
         guard let payload = ReverseDNSPacket.query(ipv4: ip, id: id) else { return nil }
         var address = sockaddr_in()
         address.sin_family = sa_family_t(AF_INET)
-        address.sin_port = UInt16(53).bigEndian
+        address.sin_port = port.bigEndian
         guard inet_pton(AF_INET, router, &address.sin_addr) == 1 else { return nil }
         await pacer.waitTurn()
         guard !Task.isCancelled else { return nil }
@@ -23,7 +24,7 @@ enum RouterNameProbe {
         }
         guard connected == 0 else { return nil }
         // With the local port, so "hide own scan" never hides the user's own lookups at this router.
-        let probe = ScanTrafficLedger.shared.record(ip: router, port: 53, isDirect: isDirect)
+        let probe = ScanTrafficLedger.shared.record(ip: router, port: Int(port), isDirect: isDirect)
         var local = sockaddr_in(), length = socklen_t(MemoryLayout<sockaddr_in>.size)
         let named = withUnsafeMutablePointer(to: &local) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(sock, $0, &length) }
@@ -35,6 +36,7 @@ enum RouterNameProbe {
         while case let left = end.timeIntervalSinceNow, left > 0, await SocketWait.readable(sock, timeout: left) {
             guard let reply = UDPReplies.receive(sock) else { return nil }
             if let answer = ReverseDNSPacket.answer(from: reply.data, id: id) { return answer }
+            await unread(reply)
         }
         return nil
     }

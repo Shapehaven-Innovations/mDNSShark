@@ -193,8 +193,10 @@ final class NetworkScanViewModel: ObservableObject {
         probeOverride = probe
         if probe == nil {
             let pacer = UDPSendPacer(minimumSpacing: .milliseconds(15))
-            routerNameLookup = { await RouterNameProbe.lookup(ip: $0, router: $1, pacer: pacer) }
             let coordinator = enrichmentCoordinator
+            routerNameLookup = { ip, router in
+                await RouterNameProbe.lookup(ip: ip, router: router, pacer: pacer) { await coordinator.noteUnreadDNS(router: router, UDPReplies.text($0, port: 53)) }
+            }
             samsungTVSend = { coordinator.enrichSamsungTV(ip: $0) }
         }
         // At most one merge per 250 ms while resolves stream in; the scan-ending sink below applies the final list, so nothing is lost.

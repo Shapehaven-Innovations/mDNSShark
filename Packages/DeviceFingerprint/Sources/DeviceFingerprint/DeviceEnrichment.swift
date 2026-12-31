@@ -119,7 +119,8 @@ public struct EnrichedFields {
 public func merge(existing: EnrichedFields, incoming: [DeviceEnrichment]) -> EnrichedFields {
     var result = existing
 
-    if let groundTruth = incoming.filter({ $0.source.isGroundTruth }).min(by: { $0.source < $1.source }) {
+    // One that only holds facts, such as a reply that could not be read, must not hide one that names the device.
+    if let groundTruth = incoming.filter({ $0.source.isGroundTruth && ($0.mac ?? $0.manufacturer ?? $0.inferredOS) != nil }).min(by: { $0.source < $1.source }) {
         result.mac = groundTruth.mac ?? result.mac
         result.manufacturer = groundTruth.manufacturer ?? result.manufacturer
         result.inferredOS = groundTruth.inferredOS ?? result.inferredOS

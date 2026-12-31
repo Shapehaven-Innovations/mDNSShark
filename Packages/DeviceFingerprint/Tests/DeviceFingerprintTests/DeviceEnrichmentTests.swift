@@ -163,6 +163,16 @@ final class DeviceEnrichmentTests: XCTestCase {
         XCTAssertEqual(result.inferredOS, "Google Wifi (15068.66.1)")
     }
 
+    func test_groundTruthWithOnlyFacts_doesNotHideOneThatNamesTheDevice() {
+        let existing = EnrichedFields(mac: nil, manufacturer: "Espressif", inferredOS: nil, openPorts: [])
+        let unread = DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: [], source: .ubiquitiDiscovery,
+                                      facts: [DeviceFact(label: "Reply not decoded", value: "ff", source: .ubiquitiDiscovery)].compactMap { $0 })
+        let named = DeviceEnrichment(mac: nil, manufacturer: "Linksys", inferredOS: nil, openPorts: [], source: .jnapHnapDiscovery)
+        let result = merge(existing: existing, incoming: [unread, named])
+        XCTAssertEqual(result.manufacturer, "Linksys")
+        XCTAssertEqual(result.facts.map(\.value), ["ff"])
+    }
+
     func test_jnapHnapBeatsGoogleWifi_whenBothGroundTruthSourcesAnswer() {
         // jnapHnapDiscovery (rawValue 2) is declared before
         // googleWifiDiscovery (rawValue 3), so it's the stronger of the two

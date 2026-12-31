@@ -6,6 +6,6 @@ import DeviceFingerprint
 final class TTLProbe: Sendable {
     func probe(ip: String, pacer: UDPSendPacer, timeout: TimeInterval) async -> (ttl: UInt8?, answers: UDPAnswers<NetBIOSReply>) {
         let replies = await UDPReplies.ask(ip: ip, port: 137, payload: NetBIOSPacket.nbstatQuery(), pacer: pacer, timeout: timeout)
-        return (replies.kept.first { $0.sender == ip }?.ttl, UDPAnswers(replies, asked: ip, decode: NetBIOSPacket.decode))
+        return (replies.kept.first { $0.sender == ip }?.ttl, UDPAnswers(replies, asked: ip, port: 137, decode: NetBIOSPacket.decode))
     }
 }

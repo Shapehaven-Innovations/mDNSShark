@@ -128,11 +128,11 @@ final class DeviceEnrichmentCoordinator {
             var enrichments: [DeviceEnrichment] = []
             let ubiquitiAnswers = await ubiquiti
             enrichments += ubiquitiAnswers.own.map(Self.enrichment(ubiquiti:))
-            enrichments += Self.incomplete(ubiquitiAnswers.incomplete, .ubiquitiDiscovery)
+            enrichments += Self.incomplete(ubiquitiAnswers.incomplete, .ubiquitiDiscovery) + ownUnread(ubiquitiAnswers.unread, ip: ip, .ubiquitiDiscovery)
             for other in ubiquitiAnswers.others { sendPartial(ip: other.ip, Self.enrichment(ubiquiti: other.answer)) }
             let asusAnswers = await asus ?? UDPAnswers()
             enrichments += asusAnswers.own.map(Self.enrichment(asus:))
-            enrichments += Self.incomplete(asusAnswers.incomplete, .asusDiscovery)
+            enrichments += Self.incomplete(asusAnswers.incomplete, .asusDiscovery) + ownUnread(asusAnswers.unread, ip: ip, .asusDiscovery)
             for other in asusAnswers.others { sendPartial(ip: other.ip, Self.enrichment(asus: other.answer)) }
             if let r = await jnapHnap {
                 // Unlike UbiquitiDiscoveryProbe/ASUSDiscoveryProbe, this
@@ -149,7 +149,7 @@ final class DeviceEnrichmentCoordinator {
             let ttlAnswer = await ttl
             netBIOSAnswers.add(ttlAnswer.answers)
             let netBIOS = Self.enrichment(netBIOS: netBIOSAnswers.own, ttl: ttlAnswer.ttl, incomplete: netBIOSAnswers.incomplete)
-            enrichments += [netBIOS].compactMap { $0 }
+            enrichments += [netBIOS].compactMap { $0 } + ownUnread(netBIOSAnswers.unread, ip: ip, .netBIOS)
             sendOthers(netBIOSAnswers)
             // Read by the ARP gate before this fan-out started. manufacturer comes from the same OUI table the NetBIOS-sourced mac
             // above resolves through; arpTableLookup is just another path to a real mac, not a different kind of signal.
@@ -287,6 +287,16 @@ final class DeviceEnrichmentCoordinator {
         results.send(Result(ip: ip, enrichments: [enrichment], completesProbeSet: false, netBIOSName: netBIOSName))
     }
 
+    /// The replies nothing could read, for the address that was asked. Those of another address are sent there.
+    private func ownUnread(_ replies: [(ip: String, text: String)], ip: String, _ source: EnrichmentSource) -> [DeviceEnrichment] {
+        let byAddress = Dictionary(grouping: replies, by: \.ip).mapValues { Self.enrichment(unread: $0.map(\.text), source) }
+        for (address, enrichment) in byAddress where address != ip { sendPartial(ip: address, enrichment) }
+        return [byAddress[ip]].compactMap { $0 }
+    }
+
+    /// A reply of the router to a name question that is no answer to it.
+    func noteUnreadDNS(router: String, _ text: String) { sendPartial(ip: router, Self.enrichment(unread: [text], .reverseDNS)) }
+
     private func sendOthers(_ answers: UDPAnswers<NetBIOSReply>) {
         for (ip, replies) in Dictionary(grouping: answers.others, by: \.ip) {
             let replies = replies.map(\.answer)
@@ -383,6 +393,11 @@ final class DeviceEnrichmentCoordinator {
         var names: [NetBIOSName] = []
         for name in replies.flatMap(\.names) where !names.contains(name) { names.append(name) }
         return NetBIOSReply(mac: nil, names: names)
+    }
+
+    /// Replies as received, folded in the group of the protocol that asked.
+    static func enrichment(unread texts: [String], _ source: EnrichmentSource) -> DeviceEnrichment {
+        DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: [], source: source, facts: facts(source, texts.map { ("Reply not decoded", $0) }))
     }
 
     /// The count of replies past the limit, for the group of `source`.
