@@ -91,4 +91,76 @@ final class HTTPBannerParserTests: XCTestCase {
         XCTAssertEqual(info?.authRealm, "TP-LINK Wireless N Router WR841N")
         XCTAssertEqual(info?.title, "lowercase test")
     }
+
+    // MARK: everything else the reply holds
+
+    private func parse(_ headers: String, _ body: String = "") -> HTTPBannerInfo? { HTTPBannerParser.parse(Data("HTTP/1.1 200 OK\r\n\(headers)\r\n\r\n\(body)".utf8)) }
+    private func page(_ body: String, _ headers: String = "Content-Type: text/html") -> [String] { parse(headers, body)?.page.map { "\($0.label): \($0.value)" } ?? [] }
+
+    func test_everyHeaderIsKept_repeatsIncluded() {
+        let info = parse("Set-Cookie: SESSID_NAS=abc; Path=/\r\nSet-Cookie: SESSID_NAS=abc; Path=/\r\nETag: \"1\"\r\nX-Long: a\r\n b")
+        XCTAssertEqual(info?.headers.map(\.name), ["Set-Cookie", "Set-Cookie", "ETag", "X-Long"])
+        XCTAssertEqual(info?.headers.last?.value, "a b")
+        XCTAssertEqual(info?.cookieNames, ["SESSID_NAS"])
+    }
+
+    func test_everyRealmIsKept() {
+        let info = parse("WWW-Authenticate: Basic realm=\"A\"\r\nWWW-Authenticate: Digest realm=\"B\", nonce=\"x\"")
+        XCTAssertEqual(info?.realms, ["A", "B"])
+        XCTAssertEqual(info?.authRealm, "A")
+        XCTAssertEqual(parse("WWW-Authenticate: Basic realm=\"A\", Digest realm=B")?.realms, ["A", "B"])
+    }
+
+    func test_pageParts() {
+        XCTAssertTrue(page("<h1>Model <b>X200</b></h1>").contains("Heading: Model X200"))
+        XCTAssertEqual(page("<p>Port <b>4</b> down</p><script>var fw='2.1'</script>"), ["Page text: Port 4 down", "Script: var fw='2.1'"])
+        XCTAssertEqual(page("<title>T</title><meta content='Acme 3' name=generator><meta property=og:site content=\"a>b\"><style>p{}</style><!-- build 7 --><SCRIPT SRC=/a.js></SCRIPT><link href='/b.css'><img src=c.png>"),
+                       ["Generator: Acme 3", "Meta og:site: a>b", "Path: /a.js", "Path: /b.css", "Path: c.png", "Comment: build 7"])
+        XCTAssertEqual(parse("Content-Type: text/html", "<meta name=generator content=Acme>")?.generator, "Acme")
+        XCTAssertEqual(page("one<br>two<td>three"), ["Page text: one two three"])
+    }
+
+    func test_otherBodies() {
+        XCTAssertEqual(page("{\"fw\":\"2.1\"}", "Content-Type: application/json"), ["Body: {\"fw\":\"2.1\"}"])
+        XCTAssertEqual(page("{\"fw\":\"2.1\"}", "Server: a"), ["Body: {\"fw\":\"2.1\"}"])
+        let binary = HTTPBannerParser.parse(Data("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\n\r\n".utf8) + Data([0x89, 0xFF, 0x00]))
+        XCTAssertEqual(binary?.page.map(\.value), ["89 ff 00"])
+    }
+
+    func test_chunksAreJoinedFirst() {
+        let info = parse("Content-Type: text/html\r\nTransfer-Encoding: chunked", "8\r\n<title>A\r\nd\r\ncme</title>ok\r\n0\r\n\r\n")
+        XCTAssertEqual(info?.title, "Acme")
+        XCTAssertEqual(info?.page.map(\.value), ["ok"])
+    }
+
+    func test_aCutCharacterDoesNotSpoilTheText() {
+        let info = HTTPBannerParser.parse(Data("HTTP/1.1 200 OK\r\n\r\n<title>B\u{FC}ro</title>".utf8) + Data([0xC3]))
+        XCTAssertEqual(info?.title, "B\u{FC}ro")
+    }
+
+    func test_factsOfAPort() {
+        let info = parse("Server: nginx\r\nLogin page: x\r\nName: y\r\nX-Powered-By: PHP/7.4\r\nContent-Type: text/html", "<title>T</title><p>" + String(repeating: "a", count: 5_000))
+        let facts = info?.facts(port: 80) ?? []
+        func fact(_ label: String) -> DeviceFact? { facts.first { $0.label == label } }
+        XCTAssertEqual(facts.filter { $0.label == "Server" }.count, 1)
+        XCTAssertTrue(fact("Login page")?.isDeviceLabel == true && fact("Name")?.isDeviceLabel == true && fact("Name")?.part == .header)
+        XCTAssertEqual(fact("X-Powered-By")?.appLabel, "X-Powered-By")
+        XCTAssertTrue(fact("Page text")?.isCut == true && fact("Page text")?.part == .page)
+        XCTAssertEqual(facts.prefix(3).map(\.label), ["Status", "Server", "Title"])
+        XCTAssertNil(parse("X: y", "<meta name='Server' content=z><h1></h1>")?.facts(port: 80).first { $0.appLabel == "Meta Server" })
+    }
+
+    func test_hostilePagesEndQuickly() {
+        for body in [String(repeating: "<", count: 65_000), String(repeating: "<a '", count: 16_000) + ">", String(repeating: "<!--", count: 16_000), String(repeating: "<script>", count: 8_000),
+                     String(repeating: "<h1>a", count: 13_000), String(repeating: "<a \" '>", count: 9_000), "<h1", "<", "</", "<meta name=", "<script src='"] {
+            let start = Date()
+            _ = parse("Content-Type: text/html", body)?.facts(port: 80)
+            XCTAssertLessThan(Date().timeIntervalSince(start), 2)
+        }
+    }
+
+    func test_differentHeadersMakeDifferentReplies() {
+        XCTAssertNotEqual(parse("A: 1"), parse("A: 2"))
+        XCTAssertEqual(parse("A: 1"), parse("A: 1"))
+    }
 }

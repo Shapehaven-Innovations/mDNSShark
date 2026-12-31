@@ -312,13 +312,8 @@ final class DeviceEnrichmentCoordinator {
         for p in ports.sorted(by: { $0.port < $1.port }) {
             func fact(_ label: String, _ value: String?) { facts.append(DeviceFact(label: label, value: value, source: .portBanner, port: p.port)) }
             if let certificate = p.certificate { certificates[p.port] = certificate }
-            if let http = p.httpInfo {
-                fact("Status", http.statusCode.map(String.init))
-                fact("Server", http.server)
-                fact("Title", http.title)
-                fact("Realm", http.authRealm)
-                fact(DeviceFact.loginPage, http.loginSign)
-            }
+            if let http = p.httpInfo { facts += http.facts(port: p.port) }
+            fact(DeviceFact.incomplete, p.incomplete)
             if let rtsp = p.rtsp {
                 fact("Status", rtsp.statusLine)
                 fact("Server", rtsp.server)

@@ -33,6 +33,8 @@ struct ScannedPort: Identifiable {
     var rawBanner: String?
     var certificate: TLSCertificateSummary?
     var ssh: SSHKexInit?
+    /// Why the answer was not read to its end.
+    var incomplete: String?
 }
 
 /// What one probe set learned about a device's ports. A port in no list failed in another way, such as in its TLS handshake.
@@ -111,6 +113,39 @@ class PortScanner {
             return ScannedPort(port: port, banner: line, rawBanner: line, ssh: SSHKexInit.parse(data))
         }
     }
+
+    /// Collects a web answer until it is complete, silent or out of time; the timeout and a lost connection read what came so far.
+    private final class HTTPAnswer: @unchecked Sendable {
+        private var reader = HTTPReplyReader()
+        private var chunks = 0
+        private let queue = DispatchQueue(label: "HTTPAnswerQueue")
+
+        /// The count tells a silence timer whether anything came after it was set.
+        func add(_ chunk: Data?, isComplete: Bool) -> (need: HTTPReplyReader.Need, chunks: Int) {
+            queue.sync {
+                chunks += 1
+                return (reader.add(chunk ?? Data(), isComplete: isComplete), chunks)
+            }
+        }
+
+        func isSilent(since chunks: Int) -> Bool { queue.sync { self.chunks == chunks } }
+
+        /// `end` is nil when the reader itself said it is done.
+        func result(port: Int, end: HTTPReplyReader.End?, certificate: TLSCertificateSummary?) -> ScannedPort {
+            let reader = queue.sync {
+                if let end { self.reader.stop(end) }
+                return self.reader
+            }
+            let data = reader.data
+            guard !data.isEmpty else { return ScannedPort(port: port, banner: nil, certificate: certificate) }
+            // Only the start is searched for a maker, so a name deep in a page or script does not count.
+            return ScannedPort(port: port, banner: PortScanner.httpBannerString(from: Data(data.prefix(PortScanner.guessedBytes))),
+                               redirectLocation: HTTPBannerParser.redirectLocation(data), httpInfo: HTTPBannerParser.parse(data),
+                               certificate: certificate, incomplete: reader.incomplete)
+        }
+    }
+
+    private static let guessedBytes = 8_192
 
     /// Holds the certificate the TLS callback saw until the port's result is recorded on another queue.
     private final class CertificateBox: @unchecked Sendable {
@@ -323,6 +358,28 @@ class PortScanner {
             let isConnectOnly = connectOnlyPorts.contains(port)
             let isRTSP = port == rtspPort
             let greeting = port == sshPort ? SSHGreeting() : nil
+            let web = isHTTPShaped ? HTTPAnswer() : nil
+            func finish(_ result: @autoclosure () -> ScannedPort) {
+                guard flag.setCompleted() else { return }
+                let result = result()
+                resultsQueue.sync { results.append(result) }
+                connection.cancel()
+                group.leave()
+            }
+            func readWeb(_ web: HTTPAnswer) {
+                connection.receive(minimumIncompleteLength: 1, maximumLength: HTTPReplyReader.maxBytes) { data, _, isComplete, error in
+                    let (need, chunks) = web.add(data, isComplete: isComplete)
+                    if need == .done || error != nil {
+                        return finish(web.result(port: port, end: need == .done ? nil : .closedEarly, certificate: certificate.value))
+                    }
+                    if need == .moreOrQuiet {
+                        queue.asyncAfter(deadline: .now() + HTTPReplyReader.quiet) {
+                            if web.isSilent(since: chunks) { finish(web.result(port: port, end: .quiet, certificate: certificate.value)) }
+                        }
+                    }
+                    readWeb(web)
+                }
+            }
             func readGreeting(_ greeting: SSHGreeting) {
                 connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { data, _, isComplete, error in
                     if greeting.add(data) || isComplete || error != nil {
@@ -383,7 +440,7 @@ class PortScanner {
                                 group.leave()
                             }
                         })
-                    } else if isHTTPShaped {
+                    } else if let web {
                         // HTTP servers wait for the client to speak first;
                         // unlike SSH/telnet below, nothing arrives here
                         // unprompted, so send a minimal GET before reading.
@@ -394,18 +451,7 @@ class PortScanner {
                             // most likely time out with no data, which the
                             // timeout closure already handles via
                             // `readyTracker`.
-                            connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { data, _, _, _ in
-                                guard flag.setCompleted() else { return }
-                                let banner = PortScanner.httpBannerString(from: data)
-                                let redirect = data.flatMap { HTTPBannerParser.redirectLocation($0) }
-                                let info = data.flatMap { $0.isEmpty ? nil : HTTPBannerParser.parse($0) }
-                                resultsQueue.sync {
-                                    results.append(ScannedPort(port: port, banner: banner, redirectLocation: redirect,
-                                                               httpInfo: info, certificate: certificate.value))
-                                }
-                                connection.cancel()
-                                group.leave()
-                            }
+                            readWeb(web)
                         })
                     } else {
                         connection.receive(minimumIncompleteLength: 1, maximumLength: 256) { data, _, _, _ in
@@ -432,7 +478,11 @@ class PortScanner {
                     // for why this is intentionally not fixed here.
                     if case .posix(.ECONNREFUSED) = error { noteReply() }
                     if flag.setCompleted() {
-                        if let greeting, readyTracker.wasReady() { resultsQueue.sync { results.append(greeting.result(port: port)) } }
+                        // A connection lost after it opened keeps the port and what it said.
+                        if readyTracker.wasReady() {
+                            let result = greeting?.result(port: port) ?? web?.result(port: port, end: .closedEarly, certificate: certificate.value)
+                            resultsQueue.sync { results.append(result ?? ScannedPort(port: port, banner: nil)) }
+                        }
                         if case .posix(.ECONNREFUSED) = error { resultsQueue.sync { refused.append(port) } }
                         connection.cancel()
                         group.leave()
@@ -448,7 +498,8 @@ class PortScanner {
                     // silently dropping it. This confirms, for example, a web UI on 443
                     // even without a grabbable banner.
                     if readyTracker.wasReady() {
-                        resultsQueue.sync { results.append(greeting?.result(port: port) ?? ScannedPort(port: port, banner: nil, certificate: certificate.value)) }
+                        let result = greeting?.result(port: port) ?? web?.result(port: port, end: .timedOut, certificate: certificate.value)
+                        resultsQueue.sync { results.append(result ?? ScannedPort(port: port, banner: nil)) }
                     } else {
                         resultsQueue.sync { timedOut.append(port) }
                     }

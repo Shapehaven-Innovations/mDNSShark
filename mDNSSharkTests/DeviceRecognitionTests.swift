@@ -123,4 +123,18 @@ struct DeviceRecognitionTests {
         #expect(labelled.recognitionEvidence == plain.recognitionEvidence && labelled.displayInferredOS == plain.displayInferredOS && labelled.deviceType == plain.deviceType)
         #expect(labelled.facts.map(\.label) == ["Banner", "Server", "Name", "Login page", "Title"])
     }
+
+    @Test("cookie names, every realm, the generator, headings and X-Powered-By are evidence")
+    func webEvidence() {
+        let device = device(facts: [fact("Set-Cookie", "SESSID_NAS=abc; Path=/"), fact("WWW-Authenticate", "Basic realm=\"A\", Digest realm=\"B\""),
+                                    fact("X-Powered-By", "PHP/7.4"), fact("Generator", "Acme 3"), fact("Heading", "Model X200")])
+        var expected = self.device(facts: []).recognitionEvidence
+        expected.add(.cookieName, "SESSID_NAS")
+        expected.add(.realm, "A")
+        expected.add(.realm, "B")
+        expected.add(.poweredBy, "PHP/7.4")
+        expected.add(.generator, "Acme 3")
+        expected.add(.heading, "Model X200")
+        #expect(device.recognitionEvidence == expected)
+    }
 }

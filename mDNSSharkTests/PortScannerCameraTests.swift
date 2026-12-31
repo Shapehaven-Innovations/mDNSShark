@@ -11,22 +11,25 @@ private final class LoopbackListener: @unchecked Sendable {
     private let listener: NWListener
     private let greeting: Data?
     private let reply: Data?
+    /// Sent 200 ms after the greeting or the reply.
+    private let later: Data?
     private let lock = NSLock()
     private var captured = Data()
     private var closed = false
     private var replied = false
     private var connections: [NWConnection] = []
 
-    init?(greeting: Data? = nil, reply: Data? = nil, parameters: NWParameters = .tcp) {
+    init?(greeting: Data? = nil, reply: Data? = nil, later: Data? = nil, parameters: NWParameters = .tcp) {
         guard let l = try? NWListener(using: parameters, on: .any) else { return nil }
         listener = l
         self.greeting = greeting
         self.reply = reply
+        self.later = later
         l.newConnectionHandler = { [weak self] connection in
             guard let self else { return }
             self.lock.lock(); self.connections.append(connection); self.lock.unlock()
             connection.start(queue: .global())
-            if let greeting = self.greeting { connection.send(content: greeting, completion: .contentProcessed { _ in }) }
+            if let greeting = self.greeting { self.send(greeting, on: connection) }
             self.drain(connection)
         }
     }
@@ -60,9 +63,15 @@ private final class LoopbackListener: @unchecked Sendable {
             let sendReply = !(data ?? Data()).isEmpty && !self.replied && self.reply != nil
             if sendReply { self.replied = true }
             self.lock.unlock()
-            if sendReply, let reply = self.reply { connection.send(content: reply, completion: .contentProcessed { _ in }) }
+            if sendReply, let reply = self.reply { self.send(reply, on: connection) }
             if error == nil, !isComplete { self.drain(connection) }
         }
+    }
+
+    private func send(_ data: Data, on connection: NWConnection) {
+        connection.send(content: data, completion: .contentProcessed { _ in })
+        guard let later else { return }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { connection.send(content: later, completion: .contentProcessed { _ in }) }
     }
 
     var bytes: Data { lock.lock(); defer { lock.unlock() }; return captured }
@@ -143,8 +152,47 @@ struct PortScannerCameraTests {
         let port = try #require(await listener.start())
         defer { listener.stop() }
         let result = await scan(PortScanner(httpPorts: [port]), [port])
-        #expect(result.first?.httpInfo == HTTPBannerInfo(server: "lighttpd/1.4.59", title: "Login", authRealm: "Camera", statusCode: 401))
+        let info = try #require(result.first?.httpInfo)
+        #expect(info.server == "lighttpd/1.4.59" && info.title == "Login" && info.authRealm == "Camera" && info.statusCode == 401)
+        #expect(info.headers.map(\.name) == ["Server", "WWW-Authenticate"])
         #expect(result.first?.certificate == nil)
+    }
+
+    /// Scans one web server that answers with `reply`, then with `later`, and never closes.
+    private func web(_ reply: String, later: String? = nil, timeout: TimeInterval = 4) async throws -> (port: ScannedPort, seconds: TimeInterval) {
+        let listener = try #require(LoopbackListener(reply: Data(reply.utf8), later: later.map { Data($0.utf8) }))
+        let port = try #require(await listener.start())
+        defer { listener.stop() }
+        let started = Date()
+        let found = await scan(PortScanner(httpPorts: [port]), [port], timeout: timeout)
+        return (try #require(found.first), Date().timeIntervalSince(started))
+    }
+
+    @Test("a page that comes after its headers is read, and the silence that ended it is named")
+    func latePage() async throws {
+        let (port, _) = try await web("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n", later: "<title>Acme NVR</title>")
+        #expect(port.httpInfo?.title == "Acme NVR" && port.incomplete == "Ended after 0.5 s of silence")
+        let facts = await DeviceEnrichmentCoordinator.facts(ports: [port]).facts
+        #expect(facts.map(\.label) == ["Status", "Title", "Content-Type", "Incomplete"])
+    }
+
+    @Test("a page that stalls keeps what came and says so")
+    func stalledPage() async throws {
+        let (port, _) = try await web("HTTP/1.1 200 OK\r\nContent-Length: 900\r\n\r\n<title>Acme</title>", timeout: 1.5)
+        #expect(port.httpInfo?.title == "Acme" && port.incomplete == "Ended at the timeout, 19 of 900 bytes")
+    }
+
+    @Test("an answer that is complete ends the read at once")
+    func headerOnlyAnswer() async throws {
+        let (port, seconds) = try await web("HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n")
+        #expect(port.httpInfo?.statusCode == 401 && port.incomplete == nil && seconds < 1)
+    }
+
+    @Test("a maker's name deep in a page is shown but does not name the maker")
+    func deepNameIsNoGuess() async throws {
+        let (port, _) = try await web("HTTP/1.1 200 OK\r\nContent-Length: 9004\r\n\r\n" + String(repeating: "x", count: 9_000) + "asus")
+        let answer = await DeviceEnrichmentCoordinator.enrichment(ports: [port])
+        #expect(answer.manufacturer == nil && port.httpInfo?.page.first?.value.hasSuffix("asus") == true)
     }
 
     @Test("a port that speaks first keeps its literal banner, and an RTSP port its parsed reply")

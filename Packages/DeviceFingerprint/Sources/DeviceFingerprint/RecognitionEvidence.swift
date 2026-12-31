@@ -3,7 +3,8 @@ import Foundation
 /// Everything one device sent or showed in a scan, as received. The recognition rules read only this.
 public struct RecognitionEvidence: Equatable, Sendable {
     public enum Field: String, CaseIterable, Codable, Sendable {
-        case service, instance, serverHeader, title, realm, certificateSubject, sshBanner, upnpType, productName, hostName, manufacturer, openPort
+        case service, instance, serverHeader, title, realm, certificateSubject, sshBanner, upnpType, productName, hostName, manufacturer, openPort,
+             cookieName, generator, poweredBy, heading
     }
 
     /// Values per field, as received. TXT values are separate because a rule names the service and the key.

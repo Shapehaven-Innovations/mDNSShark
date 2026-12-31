@@ -294,6 +294,11 @@ struct DiscoveredDevice: Identifiable, Equatable {
             case "Title": evidence.add(.title, fact.value)
             case "Realm": evidence.add(.realm, fact.value)
             case "Banner" where fact.value.hasPrefix("SSH-"): evidence.add(.sshBanner, fact.value)
+            case "Set-Cookie": evidence.add(.cookieName, HTTPBannerParser.cookieName(fact.value))
+            case "X-Powered-By": evidence.add(.poweredBy, fact.value)
+            case "WWW-Authenticate": for realm in HTTPBannerParser.realms(fact.value) { evidence.add(.realm, realm) }
+            case "Generator": evidence.add(.generator, fact.value)
+            case "Heading": evidence.add(.heading, fact.value)
             case "Device type": evidence.add(.upnpType, fact.value)
             case "Name", "Model": evidence.add(.productName, fact.value)
             default: break
