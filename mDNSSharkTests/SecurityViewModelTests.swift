@@ -250,6 +250,21 @@ struct SecurityViewModelTests {
         #expect(vm.findings.first { $0.title == "HTTP Service" }?.description.hasPrefix("Unencrypted HTTP service") == true)
     }
 
+    @Test("a TLS port whose handshake failed is not called an encrypted service")
+    func failedHandshakeWording() {
+        let vm = makeViewModel()
+        func finding(_ port: Int, _ error: String?) -> SecurityFinding? {
+            var device = DiscoveredDevice(hostname: "nas", ipAddress: "192.168.1.8", openPorts: [port])
+            device.facts = [DeviceFact(label: DeviceFact.tlsError, value: error, source: .portBanner, port: port)].compactMap { $0 }
+            vm.assess(devices: [device])
+            return vm.findings.first { $0.port == port }
+        }
+        #expect(finding(443, "-9806")?.description == "Port 443 is open; the TLS handshake failed: -9806.")
+        #expect(finding(8443, "No answer")?.description == "Port 8443 is open; the TLS handshake failed: No answer.")
+        #expect(finding(443, nil)?.description == "An encrypted web service answers on port 443.")
+        #expect(finding(443, "-9806")?.title == finding(443, nil)?.title)
+    }
+
     @Test("a login page over HTTP is a warning, over HTTPS an admin interface, and a page with no login is neither")
     func webPortTitles() {
         let vm = makeViewModel()
