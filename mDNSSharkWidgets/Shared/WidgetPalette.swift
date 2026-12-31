@@ -2,7 +2,7 @@ import SwiftUI
 import WidgetKit
 import WidgetSnapshot
 
-/// Widget colors. The status hex values mirror the app's status colors, which are app-only, and pin contrast on the teal gradient.
+/// Widget colors. The status hex values mirror the app's status colors, which are app-only, and are chosen for contrast on the dark card.
 enum WidgetPalette {
     static let text = Color(hex: 0xFAFAFA)
     static let secondary = Color.white.opacity(0.72)

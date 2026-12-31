@@ -62,50 +62,48 @@ struct WidgetSnapshotWriterTests {
         let statuses: [String: SecurityStatus] = ["192.168.1.1": .noFindings, "192.168.1.2": .warning, "192.168.1.3": .critical,
                                                   "192.168.1.4": .pending, "192.168.1.5": .notChecked, "192.168.1.6": .accepted]
         let result = WidgetSnapshotWriter.makeSnapshot(input: input(devices, status: { statuses[$0.ipAddress]! }),
-                                                       previous: nil, seen: [:], now: t0, newScan: true)
-        #expect(result.snapshot.counts == StatusCounts(total: 6, secure: 1, warning: 1, critical: 1, pending: 1, notChecked: 1, accepted: 1))
+                                                       previous: nil, now: t0, newScan: true)
+        #expect(result.counts == StatusCounts(total: 6, secure: 1, warning: 1, critical: 1, pending: 1, notChecked: 1, accepted: 1))
     }
 
     @Test("the phone's own row is counted")
     func ownRowCounted() {
         let devices = [device("192.168.1.20", mac: "AA:BB:CC:00:00:01"), device("192.168.1.1")]
         let result = WidgetSnapshotWriter.makeSnapshot(input: input(devices),
-                                                       previous: nil, seen: [:], now: t0, newScan: true)
-        #expect(result.snapshot.counts.total == 2)
+                                                       previous: nil, now: t0, newScan: true)
+        #expect(result.counts.total == 2)
     }
 
     @Test("type counts list present types only, by DeviceType.label")
     func typeCounts() {
         let devices = [device("192.168.1.1", gateway: true), device("192.168.1.77", gateway: false)]
-        let result = WidgetSnapshotWriter.makeSnapshot(input: input(devices), previous: nil, seen: [:], now: t0, newScan: true)
-        #expect(result.snapshot.typeCounts == ["Router": 1])
+        let result = WidgetSnapshotWriter.makeSnapshot(input: input(devices), previous: nil, now: t0, newScan: true)
+        #expect(result.typeCounts == ["Router": 1])
     }
 
     @Test("literal values are stored as received")
     func literals() {
         let devices = [device("fe80::1%en0", host: "Ana's iPhone (2)")]
         let result = WidgetSnapshotWriter.makeSnapshot(input: input(devices, subnet: "10.0.0.0/23"),
-                                                       previous: nil, seen: [:], now: t0, newScan: true)
-        #expect(result.snapshot.newDevices[0].name == "Ana's iPhone (2)")
-        #expect(result.snapshot.newDevices[0].ip == "fe80::1%en0")
-        #expect(result.snapshot.subnet == "10.0.0.0/23")
+                                                       previous: nil, now: t0, newScan: true)
+        #expect(result.subnet == "10.0.0.0/23")
     }
 
-    @Test("new devices are those first seen within 24 h, newest first, max 6")
+    @Test("new devices follow the input; without one they stay, but not on another network")
     func newDevices() {
-        let old = "aa:bb:cc:00:00:01"
-        var devices = [device("192.168.1.2", mac: "AA:BB:CC:00:00:01")]
-        var seen: [String: Date] = [old: t0.addingTimeInterval(-25 * 3600)]
-        for i in 0..<8 {
-            let mac = "aa:bb:cc:00:01:0\(i)"
-            devices.append(device("192.168.1.1\(i)", mac: mac))
-            seen[mac] = t0.addingTimeInterval(-Double(i + 1) * 60)
+        let brief = DeviceBrief(key: "a", name: "TV", ip: "192.168.1.2", symbol: "tv", firstSeen: t0, lastSeen: t0)
+        var first = input([device("192.168.1.2")], subnet: "192.168.1.0/24")
+        first.newDevices = [brief]
+        let snapshot = WidgetSnapshotWriter.makeSnapshot(input: first, previous: nil, now: t0, newScan: true)
+        #expect(snapshot.newDevices == [brief])
+        func next(_ subnet: String, _ new: [DeviceBrief]?) -> [DeviceBrief] {
+            var i = input([device("192.168.1.2")], subnet: subnet)
+            i.newDevices = new
+            return WidgetSnapshotWriter.makeSnapshot(input: i, previous: snapshot, now: t0, newScan: true).newDevices
         }
-        let result = WidgetSnapshotWriter.makeSnapshot(input: input(devices), previous: nil, seen: seen, now: t0, newScan: true)
-        let list = result.snapshot.newDevices
-        #expect(list.count == 6)
-        #expect(!list.contains { $0.key == old })
-        #expect(list.map(\.firstSeen) == list.map(\.firstSeen).sorted(by: >))
+        #expect(next("192.168.1.0/24", nil) == [brief])
+        #expect(next("192.168.1.0/24", []).isEmpty)
+        #expect(next("10.0.0.0/24", nil).isEmpty)
     }
 
     @Test("history keeps 12 across scans")

@@ -42,17 +42,17 @@ private struct DevicesSmall: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // The tighter spacing applies only with Bluetooth, so the layout without it is unchanged.
-            HStack(spacing: model.bluetooth == nil ? nil : 4) {
+            HStack {
                 WidgetMark()
                 Spacer(minLength: 4)
-                if let bluetooth = model.bluetooth { BluetoothLine(model: bluetooth, style: .pill) }
-                ScanButton(isRunning: model.isScanRunning, size: .compact)
+                ScanButton(isRunning: model.isScanRunning)
             }
-            Spacer(minLength: 4)
-            DevicesSummary(model: model, heroSize: 44)
+            Spacer(minLength: 6)
+            DevicesSummary(model: model, bluetooth: model.bluetooth)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // No room for accessibility sizes under the count, as in the small Security widget.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
 
@@ -61,42 +61,29 @@ private struct DevicesMedium: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 18) {
-            // When the Bluetooth line cannot fit the column height (AX1), it becomes a pill beside the mark.
-            ViewThatFits(in: .vertical) {
-                column(lineBelow: true)
-                column(lineBelow: false)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    WidgetMark()
+                    Spacer(minLength: 4)
+                    ScanButton(isRunning: model.isScanRunning)
+                }
+                Spacer(minLength: 6)
+                DevicesSummary(model: model, bluetooth: model.bluetooth, label: model.mediumAccessibilityLabel)
             }
-            .frame(width: 142, alignment: .leading)
+            .frame(width: 136)
             .frame(maxHeight: .infinity)
 
             TypeChart(types: model.types, isStale: model.isStale)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-    }
-
-    private func column(lineBelow: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                WidgetMark()
-                if !lineBelow, let bluetooth = model.bluetooth { BluetoothLine(model: bluetooth, style: .pill) }
-            }
-            Spacer(minLength: 2)
-            DevicesSummary(model: model, heroSize: 36, capsuleTop: 6, label: model.mediumAccessibilityLabel)
-            if lineBelow, let bluetooth = model.bluetooth {
-                BluetoothLine(model: bluetooth, style: .line).padding(.top, 3)
-            }
-            ScanButton(isRunning: model.isScanRunning, size: .large)
-                .fixedSize()
-                .padding(.top, 6)
-        }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
 
 /// Hero count, capsule and age caption as one VoiceOver element; the Scan button stays outside it.
 private struct DevicesSummary: View {
     let model: DevicesWidgetModel
-    let heroSize: CGFloat
-    var capsuleTop: CGFloat = 12
+    let bluetooth: BluetoothIndicatorModel?
     var label: String?
 
     var body: some View {
@@ -104,7 +91,7 @@ private struct DevicesSummary: View {
             Group {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Text("\(model.total)")
-                        .font(.system(size: heroSize, weight: .bold))
+                        .font(.system(size: 40, weight: .bold))
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
@@ -116,24 +103,30 @@ private struct DevicesSummary: View {
                 }
                 .foregroundStyle(WidgetPalette.text)
                 StatusCapsule(segments: model.segments)
-                    .padding(.top, capsuleTop)
+                    .padding(.top, 8)
             }
             .opacity(model.isStale ? 0.6 : 1)
-            Spacer(minLength: 4)
-            caption
-                .font(.caption2)
-                .foregroundStyle(WidgetPalette.secondary)
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
+            Spacer(minLength: 6)
+            HStack(alignment: .lastTextBaseline, spacing: 6) {
+                caption
+                    .font(.caption2)
+                    .foregroundStyle(WidgetPalette.secondary)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+                if let bluetooth { BluetoothLine(model: bluetooth, style: .inlineCount) }
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label ?? model.accessibilityLabel)
     }
 
-    private var caption: Text {
-        guard model.isStale else { return Text(model.ageText) }
-        let clock = Text(Image(systemName: "clock")).foregroundStyle(WidgetPalette.warning)
-        return Text("\(clock) \(WidgetCopy.outOfDate)\n\(model.ageText)")
+    private var caption: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            if model.isStale {
+                Text("\(Text(Image(systemName: "clock")).foregroundStyle(WidgetPalette.warning)) \(WidgetCopy.outOfDate)").lineLimit(1)
+            }
+            AgeText(text: model.ageText)
+        }
     }
 }
 

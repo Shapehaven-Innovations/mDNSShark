@@ -87,11 +87,10 @@ public struct SecurityWidgetModel: Equatable, Sendable {
     public var hero: SecurityHero
     public var headerSymbol: StatusKind?
     public var segments: [CapsuleSegment]
-    /// Secure, warning and critical with zeros kept, for the medium 2x2 grid.
+    /// Secure, warning and critical with zeros kept, for the medium list.
     public var grid: [CapsuleSegment]
     public var legend: [CapsuleSegment]
     public var checkingNote: String?
-    public var smallCaption: String
     public var ageText: String
     public var largeCaption: String
     public var chart: IssueChart
@@ -119,7 +118,7 @@ public struct SecurityWidgetModel: Equatable, Sendable {
                 verdict: verdict, hero: verdict.hero, headerSymbol: counts.worstKind, segments: counts.capsuleSegments,
                 grid: Array(counts.legend.prefix(4)), legend: counts.legend,
                 checkingNote: counts.pending > 0 ? WidgetCopy.checking(counts.pending) : nil,
-                smallCaption: age, ageText: ageText,
+                ageText: ageText,
                 largeCaption: ageText, chart: chart,
                 isStale: stale, isScanRunning: isScanRunning, bluetooth: bluetooth, accessibilityLabel: label,
                 largeAccessibilityLabel: base + ". " + chart.accessibilityLabel + running)

@@ -31,7 +31,7 @@ struct WidgetModelsTests {
     func devicesFresh() {
         guard case .loaded(let m) = DevicesWidgetModel.make(.loaded(snapshot()), now: scan.addingTimeInterval(720), isScanRunning: false) else { Issue.record("not loaded"); return }
         #expect(m.total == 14 && m.unit == "devices" && !m.isStale)
-        #expect(m.ageText == "Scanned 12 minutes ago")
+        #expect(m.ageText == "Scanned 12 min ago")
         #expect(m.accessibilityLabel == "14 devices, 9 no warnings, 2 warning, 1 critical, scanned 12 minutes ago")
     }
 

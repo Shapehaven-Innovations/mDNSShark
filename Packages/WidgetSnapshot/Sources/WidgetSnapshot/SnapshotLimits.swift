@@ -2,7 +2,7 @@ import Foundation
 
 extension WidgetSnapshot {
     public static let historyLimit = 12
-    public static let newDevicesLimit = 6
+    public static let newDevicesLimit = 50
     public static let maxBytes = 65_536
 
     /// Appends a sample (newest last) and keeps only the newest `historyLimit`.
@@ -24,23 +24,5 @@ extension WidgetSnapshot {
             }
         }
         return copy
-    }
-}
-
-public enum SeenMap {
-    public static let limit = 512
-
-    /// Keeps first sightings and stamps new keys with `now`. Over the limit, absent keys go first (oldest, then key order) so long-lived devices are never re-reported as new.
-    public static func updated(_ seen: [String: Date], present: [String], now: Date) -> [String: Date] {
-        var map = seen
-        for key in present where map[key] == nil { map[key] = now }
-        let presentSet = Set(present)
-        while map.count > limit {
-            let absent = map.filter { !presentSet.contains($0.key) }
-            let pool = absent.isEmpty ? map : absent
-            guard let victim = pool.min(by: { ($0.value, $0.key) < ($1.value, $1.key) }) else { break }
-            map.removeValue(forKey: victim.key)
-        }
-        return map
     }
 }

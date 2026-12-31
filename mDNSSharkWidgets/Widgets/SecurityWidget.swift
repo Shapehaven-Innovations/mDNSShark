@@ -101,19 +101,20 @@ private struct SecuritySmall: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SecurityHeader {
-                HStack(spacing: 6) {
-                    if let bluetooth = model.bluetooth { BluetoothLine(model: bluetooth, style: .pill) }
-                    HeaderSymbol(kind: model.headerSymbol)
-                }
+                HeaderSymbol(kind: model.headerSymbol)
             }
             Spacer(minLength: 4)
             Group {
-                SecurityHeroView(hero: model.hero, size: 44)
-                StatusCapsule(segments: model.segments).padding(.top, 12)
+                SecurityHeroView(hero: model.hero, size: 40)
+                StatusCapsule(segments: model.segments).padding(.top, 8)
             }
             .opacity(model.isStale ? 0.6 : 1)
             Spacer(minLength: 4)
-            SecurityCaption(text: model.smallCaption, isStale: model.isStale, checkingNote: model.checkingNote, textLines: 1)
+            HStack(alignment: .lastTextBaseline, spacing: 6) {
+                SecurityCaption(text: model.ageText, isStale: model.isStale, checkingNote: model.checkingNote, textLines: 1)
+                Spacer(minLength: 0)
+                if let bluetooth = model.bluetooth { BluetoothLine(model: bluetooth, style: .inlineCount) }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         // A small widget has no room for accessibility sizes under a 44pt hero, so its text stops at xLarge.
@@ -131,7 +132,7 @@ private struct SecurityMedium: View {
             VStack(alignment: .leading, spacing: 0) {
                 SecurityHeader { EmptyView() }
                 Spacer(minLength: 4)
-                SecurityHeroView(hero: model.hero, size: 52).opacity(model.isStale ? 0.6 : 1)
+                SecurityHeroView(hero: model.hero, size: 44).opacity(model.isStale ? 0.6 : 1)
                 Spacer(minLength: 4)
                 if let bluetooth = model.bluetooth {
                     BluetoothLine(model: bluetooth, style: .securityLine).padding(.bottom, 3)
@@ -141,20 +142,14 @@ private struct SecurityMedium: View {
             .frame(width: 130, alignment: .leading)
             .frame(maxHeight: .infinity)
 
-            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 10) {
-                ForEach(0..<(model.grid.count + 1) / 2, id: \.self) { row in
-                    GridRow {
-                        ForEach(model.grid.indices.filter { $0 / 2 == row }, id: \.self) { i in
-                            StatusCountRow(segment: model.grid[i], style: .grid)
-                        }
-                    }
-                }
+            VStack(spacing: 10) {
+                ForEach(model.grid, id: \.kind) { StatusCountRow(segment: $0, style: .row) }
             }
             .opacity(model.isStale ? 0.6 : 1)
-            // Four labeled counts fill the right half, so their text stops growing at xLarge.
-            .dynamicTypeSize(...DynamicTypeSize.xLarge)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        // Both halves are full, so the text stops growing at xLarge.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(model.accessibilityLabel)
     }
@@ -165,19 +160,19 @@ private struct SecurityLarge: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SecurityHeader { ScanButton(isRunning: model.isScanRunning, size: .compact) }
+            SecurityHeader { ScanButton(isRunning: model.isScanRunning) }
             VStack(alignment: .leading, spacing: 0) {
                 Spacer(minLength: 2)
                 Group {
                     // A title hero or a pending item can leave no room beside the hero, so the legend then drops below it.
                     ViewThatFits(in: .horizontal) {
                         HStack(alignment: .bottom) {
-                            SecurityHeroView(hero: model.hero, size: 52).fixedSize()
+                            SecurityHeroView(hero: model.hero, size: 44).fixedSize()
                             Spacer(minLength: 8)
                             legend.padding(.bottom, 6)
                         }
                         VStack(alignment: .leading, spacing: 4) {
-                            SecurityHeroView(hero: model.hero, size: 52)
+                            SecurityHeroView(hero: model.hero, size: 44)
                             legend
                         }
                     }

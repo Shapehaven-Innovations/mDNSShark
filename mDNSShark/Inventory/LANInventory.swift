@@ -396,7 +396,7 @@ final class LANInventory: ObservableObject {
         return true
     }
 
-    /// Removes the saved file, the change history and their aside copies. The widget snapshot is last-scan data and is left alone.
+    /// Removes the saved file, the change history and their aside copies. The widget snapshot keeps its counts and drops its new devices.
     @discardableResult
     func deleteAll() -> DeleteAllResult {
         do { try store.deleteAll() } catch {

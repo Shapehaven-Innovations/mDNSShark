@@ -10,7 +10,10 @@ struct SnapshotEntry: TimelineEntry {
 
 /// Shared by every scan widget. It only reads the App Group snapshot and the scan request date.
 struct SnapshotTimelineProvider: TimelineProvider {
-    func placeholder(in context: Context) -> SnapshotEntry { WidgetSamples.fresh }
+    /// Shown in the gallery before the first scan.
+    var preview: () -> SnapshotEntry = { WidgetSamples.fresh }
+
+    func placeholder(in context: Context) -> SnapshotEntry { preview() }
 
     func getSnapshot(in context: Context, completion: @escaping (SnapshotEntry) -> Void) {
         let now = Date()
@@ -18,7 +21,7 @@ struct SnapshotTimelineProvider: TimelineProvider {
         if case .loaded = result {
             completion(SnapshotEntry(date: now, result: result, isScanRunning: Self.awaitingUntil(result, now: now) != nil))
         } else if context.isPreview {
-            completion(WidgetSamples.fresh)
+            completion(preview())
         } else {
             completion(SnapshotEntry(date: now, result: result, isScanRunning: Self.awaitingUntil(result, now: now) != nil))
         }

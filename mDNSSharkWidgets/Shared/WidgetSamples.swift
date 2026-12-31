@@ -49,6 +49,15 @@ enum WidgetSamples {
         entry(ago: 3 * 3600, bluetooth: bluetooth(nearby: 17, ago: 23 * 3600))
     }
 
+    /// Three new devices; the last one has left the network.
+    static var newDevices: SnapshotEntry {
+        let now = Date()
+        var s = snapshot(scannedAt: now.addingTimeInterval(-240))
+        s.newDevices = [("Living Room TV", "192.168.1.21", "tv", 240.0), ("printer.lan", "192.168.1.41", "printer", 240), ("Camera", "192.168.1.57", "video", 3 * 3600)]
+            .map { DeviceBrief(key: $0.1, name: $0.0, ip: $0.1, symbol: $0.2, firstSeen: now.addingTimeInterval(-4 * 3600), lastSeen: now.addingTimeInterval(-$0.3)) }
+        return SnapshotEntry(date: now, result: .loaded(s), isScanRunning: false)
+    }
+
     static var empty: SnapshotEntry { SnapshotEntry(date: Date(), result: .missing, isScanRunning: false) }
     static var needsUpdate: SnapshotEntry { SnapshotEntry(date: Date(), result: .newer(version: 2), isScanRunning: false) }
 

@@ -13,38 +13,10 @@ struct SnapshotLimitsTests {
         #expect(h.last?.at == Date(timeIntervalSince1970: 14))
     }
 
-    @Test("seen map keeps the first sighting and stamps new keys with now")
-    func seenKeepsFirst() {
-        let old = Date(timeIntervalSince1970: 10), now = Date(timeIntervalSince1970: 99)
-        let out = SeenMap.updated(["a": old], present: ["a", "b"], now: now)
-        #expect(out == ["a": old, "b": now])
-    }
-
-    @Test("seen map evicts at 512, oldest first")
-    func evictsAt512() {
-        var seen: [String: Date] = [:]
-        for i in 0..<512 { seen["k\(i)"] = Date(timeIntervalSince1970: Double(i)) }
-        let out = SeenMap.updated(seen, present: ["new"], now: Date(timeIntervalSince1970: 10_000))
-        #expect(out.count == 512)
-        #expect(out["k0"] == nil)
-        #expect(out["new"] != nil)
-    }
-
-    @Test("absent keys are evicted before present ones, so the router never comes back as new")
-    func evictsAbsentKeysFirst() {
-        var seen: [String: Date] = ["router": Date(timeIntervalSince1970: 0)]
-        for i in 1..<512 { seen["k\(i)"] = Date(timeIntervalSince1970: Double(i)) }
-        let out = SeenMap.updated(seen, present: ["router", "new"], now: Date(timeIntervalSince1970: 10_000))
-        #expect(out["router"] == Date(timeIntervalSince1970: 0))
-        #expect(out["k1"] == nil)
-        #expect(out.count == 512)
-    }
-
     static func big() -> WidgetSnapshot {
         let long = String(repeating: "h", count: 2000)
         let briefs = (0..<12).map { i in
-            DeviceBrief(key: "k\(i)", name: long, ip: "192.168.1.\(i)", typeLabel: "TV", symbol: "tv", status: "not probed",
-                        offNetwork: false, isGateway: false, firstSeen: Date(timeIntervalSince1970: Double(i)))
+            DeviceBrief(key: "k\(i)", name: long, ip: "192.168.1.\(i)", symbol: "tv", firstSeen: Date(timeIntervalSince1970: Double(i)), lastSeen: nil)
         }
         let history = (0..<12).map { ScanSample(at: Date(timeIntervalSince1970: Double($0)), counts: .zero) }
         return WidgetSnapshot(version: 1, scannedAt: Date(timeIntervalSince1970: 100), subnet: nil, counts: .zero,

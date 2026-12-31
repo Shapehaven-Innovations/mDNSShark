@@ -44,7 +44,6 @@ struct BluetoothIndicatorTests {
         #expect(m.securityLineText == "7 nearby · not assessed · 12 min ago")
         #expect(m.accessibilityClause == "7 Bluetooth devices nearby, Bluetooth scanned 12 minutes ago")
         #expect(m.securityAccessibilityClause == m.accessibilityClause + ", not security assessed")
-        #expect(m.lineTextWithoutAge == "7 nearby")
         #expect(m.securityLineTextWithoutAge == "7 nearby · not assessed")
         #expect(m.securityLineTextCompact == "7 · not assessed")
         #expect(m.pillCountText == "7")

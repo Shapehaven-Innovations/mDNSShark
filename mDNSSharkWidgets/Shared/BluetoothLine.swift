@@ -5,14 +5,9 @@ import WidgetSnapshot
 /// The Bluetooth counts a widget draws from its model; hidden from VoiceOver because the parent label speaks the clause.
 struct BluetoothLine: View {
     enum Style {
-        /// Symbol and the pill text in a filled capsule, with no stroke so it never reads as the Scan button.
-        /// Too narrow for the stale age, it shows the count only, then nothing; the spoken clause keeps both.
-        case pill
-        /// Symbol and the line text, dropping the age, then falling back to the pill.
-        case line
-        /// The line with "not assessed" after the count, which outlasts the age and "nearby".
+        /// Symbol, count, "not assessed" and the age, dropping the age first, then "nearby".
         case securityLine
-        /// Symbol and nearby count in the lock screen row's inline metrics.
+        /// Symbol and nearby count, with a clock when out of date.
         case inlineCount
     }
 
@@ -27,14 +22,6 @@ struct BluetoothLine: View {
 
     @ViewBuilder private var content: some View {
         switch style {
-        case .pill:
-            pill
-        case .line:
-            ViewThatFits(in: .horizontal) {
-                text(model.lineText)
-                text(model.lineTextWithoutAge)
-                pill
-            }
         case .securityLine:
             ViewThatFits(in: .horizontal) {
                 text(model.securityLineText)
@@ -46,12 +33,14 @@ struct BluetoothLine: View {
             HStack(spacing: 3) {
                 Image(systemName: WidgetCopy.bluetoothSymbol).foregroundStyle(WidgetPalette.secondary)
                 Text("\(model.nearby)").monospacedDigit().foregroundStyle(WidgetPalette.text)
+                if model.isStale { Image(systemName: "clock").foregroundStyle(WidgetPalette.warning) }
             }
             .font(.system(size: 13, weight: .semibold))
             .lineLimit(1)
         }
     }
 
+    /// A filled capsule with no stroke, so it never reads as the Scan button.
     private var pill: some View {
         ViewThatFits(in: .horizontal) {
             capsule(model.pillText)

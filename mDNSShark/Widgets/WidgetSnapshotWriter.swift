@@ -38,6 +38,8 @@ final class WidgetSnapshotWriter {
         var localNetworkDeniedBanner = false
         var requiresConfirmedGrant = false
         var bluetooth: BluetoothSnapshotUpdate = .keep
+        /// Nil keeps the ones already in the snapshot, unless that is from another network.
+        var newDevices: [DeviceBrief]?
     }
 
     private let store: SnapshotStore?
@@ -107,14 +109,11 @@ final class WidgetSnapshotWriter {
         guard let store else { return }
         var previous: WidgetSnapshot?
         if case .loaded(let snapshot) = store.loadSnapshot() { previous = snapshot }
-        let seen = store.loadSeen()
-        let result = Self.makeSnapshot(input: input, previous: previous, seen: seen, now: now(), newScan: newScan)
+        let snapshot = Self.makeSnapshot(input: input, previous: previous, now: now(), newScan: newScan)
         // Compared after trimming, the form the file holds, so an unchanged rewrite neither saves nor reloads.
-        let unchanged = previous == result.snapshot.trimmedToFit()
+        if previous == snapshot.trimmedToFit() { return }
         do {
-            if result.seen != seen { try store.saveSeen(result.seen) }
-            if unchanged { return }
-            try store.save(result.snapshot)
+            try store.save(snapshot)
         } catch {
             logger.error("Widget snapshot write failed: \(error.localizedDescription, privacy: .public)")
             return
@@ -122,18 +121,12 @@ final class WidgetSnapshotWriter {
         for kind in WidgetKind.all { reload(kind) }
     }
 
-    static func makeSnapshot(input: Input, previous: WidgetSnapshot?, seen: [String: Date], now: Date,
-                             newScan: Bool) -> (snapshot: WidgetSnapshot, seen: [String: Date]) {
+    static func makeSnapshot(input: Input, previous: WidgetSnapshot?, now: Date, newScan: Bool) -> WidgetSnapshot {
         let devices = input.devices
         var counts = StatusCounts(total: devices.count, secure: 0, warning: 0, critical: 0, pending: 0)
         var typeCounts: [String: Int] = [:]
-        var briefs: [DeviceBrief] = []
-        let keys = devices.map { DeviceBrief.key(mac: $0.macAddress, ip: $0.ipAddress) }
-        let updatedSeen = SeenMap.updated(seen, present: keys, now: now)
-
-        for (device, key) in zip(devices, keys) {
-            let status = input.status(device)
-            switch status {
+        for device in devices {
+            switch input.status(device) {
             case .noFindings, .informational: counts.secure += 1
             case .warning: counts.warning += 1
             case .critical: counts.critical += 1
@@ -142,15 +135,9 @@ final class WidgetSnapshotWriter {
             case .accepted: counts.accepted += 1
             }
             if let type = device.typeText { typeCounts[type, default: 0] += 1 }
-            briefs.append(DeviceBrief(key: key, name: device.shownName, ip: device.ipAddress, typeLabel: device.typeText ?? "",
-                                      symbol: device.shownIcon, status: status.accessibilityName,
-                                      offNetwork: device.isOnLocalSubnet == false, isGateway: device.isGateway,
-                                      firstSeen: updatedSeen[key] ?? now))
         }
 
-        let newDevices = briefs.filter { Staleness.isNew(firstSeen: $0.firstSeen, now: now) }
-            .sorted { ($1.firstSeen, $0.key) < ($0.firstSeen, $1.key) }
-            .prefix(WidgetSnapshot.newDevicesLimit)
+        let newDevices = input.newDevices ?? (previous?.subnet == input.subnet ? previous?.newDevices : nil) ?? []
 
         var history = previous?.history ?? []
         if newScan || history.isEmpty {
@@ -166,10 +153,9 @@ final class WidgetSnapshotWriter {
         case .set(let summary): bluetooth = summary
         }
 
-        let snapshot = WidgetSnapshot(version: WidgetSnapshot.schemaVersion,
-                                      scannedAt: newScan ? now : (previous?.scannedAt ?? now),
-                                      subnet: input.subnet, counts: counts, typeCounts: typeCounts, history: history,
-                                      newDevices: Array(newDevices), bluetooth: bluetooth)
-        return (snapshot, updatedSeen)
+        return WidgetSnapshot(version: WidgetSnapshot.schemaVersion,
+                              scannedAt: newScan ? now : (previous?.scannedAt ?? now),
+                              subnet: input.subnet, counts: counts, typeCounts: typeCounts, history: history,
+                              newDevices: newDevices, bluetooth: bluetooth)
     }
 }

@@ -212,14 +212,10 @@ struct LANTypeStatusTests {
         #expect(!vm.exportText.contains("network name: 192.168.1.62"))
     }
 
-    @Test func widgetUsesCustomNameAndOverride() {
+    @Test func widgetCountsTheChosenType() {
         let d = device("raw-host", "192.168.1.60", saved: record(name: "Den TV", type: .printer))
         let input = WidgetSnapshotWriter.Input(devices: [d], status: { _ in .noFindings }, subnet: nil)
-        let snap = WidgetSnapshotWriter.makeSnapshot(input: input, previous: nil, seen: [:], now: t0, newScan: true).snapshot
-        let brief = snap.newDevices.first
-        #expect(brief?.name == "Den TV")
-        #expect(brief?.typeLabel == "Printer")
-        #expect(brief?.symbol == DeviceType.printer.symbol)
+        let snap = WidgetSnapshotWriter.makeSnapshot(input: input, previous: nil, now: t0, newScan: true)
         #expect(snap.typeCounts["Printer"] == 1)
     }
 }

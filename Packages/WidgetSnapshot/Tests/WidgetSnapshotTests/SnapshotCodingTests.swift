@@ -4,9 +4,8 @@ import Foundation
 
 @Suite("Snapshot coding")
 struct SnapshotCodingTests {
-    static let brief = DeviceBrief(key: "aa:bb:cc:dd:ee:ff", name: "Living Room", ip: "192.168.1.34", typeLabel: "TV",
-                                   symbol: "tv", status: "not probed", offNetwork: false, isGateway: false,
-                                   firstSeen: Date(timeIntervalSince1970: 1_000_000.25))
+    static let brief = DeviceBrief(key: "aa:bb:cc:dd:ee:ff", name: "Living Room", ip: "192.168.1.34", mac: "AA:BB:CC:DD:EE:FF", isListed: true,
+                                   symbol: "tv", firstSeen: Date(timeIntervalSince1970: 1_000_000.25), lastSeen: Date(timeIntervalSince1970: 1_000_500))
     static let sample = WidgetSnapshot(version: 1, scannedAt: Date(timeIntervalSince1970: 1_000_500.5), subnet: "192.168.1.0/24",
         counts: StatusCounts(total: 14, secure: 9, warning: 2, critical: 1, pending: 0),
         typeCounts: ["TV": 1, "Router": 1], history: [], newDevices: [brief])
@@ -45,16 +44,21 @@ struct SnapshotCodingTests {
         #expect(SnapshotCoding.decodeVersioned(WidgetSnapshot.self, from: Data("nope".utf8), supported: 1) == .missing)
     }
 
-    @Test("device key is the lowercased MAC, else ip: plus the literal address")
-    func deviceKey() {
-        #expect(DeviceBrief.key(mac: "AA:BB:CC:DD:EE:FF", ip: "192.168.1.34") == "aa:bb:cc:dd:ee:ff")
-        #expect(DeviceBrief.key(mac: nil, ip: "192.168.1.34") == "ip:192.168.1.34")
-        #expect(DeviceBrief.key(mac: "", ip: "fe80::1%en0") == "ip:fe80::1%en0")
+    @Test("a new device saved before last seen existed still loads")
+    func olderBriefLoads() throws {
+        var json = try #require(JSONSerialization.jsonObject(with: SnapshotCoding.encode(Self.sample)) as? [String: Any])
+        json["newDevices"] = [["key": "aa", "name": "TV", "ip": "192.168.1.34", "typeLabel": "TV", "symbol": "tv", "status": "pending",
+                               "offNetwork": false, "isGateway": false, "firstSeen": 1_000_000]]
+        guard case .loaded(let s) = SnapshotCoding.decodeVersioned(WidgetSnapshot.self, from: try JSONSerialization.data(withJSONObject: json), supported: 1) else {
+            Issue.record("did not load")
+            return
+        }
+        #expect(s.newDevices.first?.name == "TV" && s.newDevices.first?.lastSeen == nil)
     }
 
     @Test("every shipped widget is reloaded")
     func kinds() {
-        #expect(WidgetKind.all == ["devices", "security"])
+        #expect(WidgetKind.all == ["devices", "security", "newDevices"])
     }
 
     @Test("a snapshot with a Bluetooth summary round trips")

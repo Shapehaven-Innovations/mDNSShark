@@ -9,14 +9,14 @@ struct IssueChartView: View {
     @Environment(\.widgetRenderingMode) private var mode
     @ScaledMetric(relativeTo: .caption2) private var xLabelHeight: CGFloat = 13
 
-    static let plotHeight: CGFloat = 96
+    static let plotHeight: CGFloat = 80
     private static let slotGap: CGFloat = 6
     private static let segmentGap: CGFloat = 2
     private static let tickGap: CGFloat = 6
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header.padding(.bottom, chart.sampleCount == 0 ? 6 : 12)
+            header.padding(.bottom, chart.sampleCount == 0 ? 6 : 18)
             if chart.sampleCount > 0 {
                 HStack(alignment: .top, spacing: Self.tickGap) {
                     ticks
