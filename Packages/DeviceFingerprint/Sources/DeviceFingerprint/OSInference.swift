@@ -97,7 +97,7 @@ public enum OSInference {
     }
 
     /// Short and starting with a digit, so odd text from a device is never shown as a version.
-    private static func isVersion(_ text: String) -> Bool {
+    static func isVersion(_ text: String) -> Bool {
         text.count <= 40 && text.first?.isASCII == true && text.first?.isNumber == true
             && text.unicodeScalars.allSatisfy { $0.isASCII && $0.value > 0x20 && $0.value < 0x7F }
     }
