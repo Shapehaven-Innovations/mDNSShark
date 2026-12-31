@@ -27,7 +27,7 @@ struct SnapshotCodingTests {
 
     @Test("a snapshot written by 1.15, with map data, still loads")
     func olderSnapshotLoads() throws {
-        var json = try JSONSerialization.jsonObject(with: SnapshotCoding.encode(Self.sample)) as! [String: Any]
+        var json = try #require(JSONSerialization.jsonObject(with: SnapshotCoding.encode(Self.sample)) as? [String: Any])
         json["topology"] = json["newDevices"]
         json["topologyOverflow"] = 2
         json["ownDeviceKey"] = "ip:192.168.1.20"
