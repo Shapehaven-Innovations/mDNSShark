@@ -206,6 +206,20 @@ struct AnalysisTextTests {
         #expect(AnalysisText.portDetail(port, sites: 2).hasPrefix("2 sites · "))
     }
 
+    @Test func dnsRowsShowTheirNumbers() {
+        #expect(AnalysisText.serverDetail(.init(address: "192.0.2.1", queries: 389, median: 0.014)) == "389 queries · 14 ms median")
+        #expect(AnalysisText.serverDetail(.init(address: "192.0.2.1", queries: 1, median: nil)) == "1 query · no answer")
+        #expect(AnalysisText.failureDetail(.init(name: "a.example", code: "NXDOMAIN", count: 5)) == "NXDOMAIN · 5 times")
+        let lookup = DNSTimings.Lookup(name: "a.example", type: "A", server: "192.0.2.1", at: start, seconds: 0.94)
+        #expect(AnalysisText.lookupDetail(lookup) == "A · 940 ms · \(SiteRowModel.time(start))")
+    }
+
+    @Test("the search a port row opens finds only packets of that port")
+    func portSearch() {
+        let web = packet(0, 10), found = PacketSearch.packets([web], matching: "port:443"), other = PacketSearch.packets([web], matching: "port:44")
+        #expect(found.count == 1 && other.isEmpty)
+    }
+
     @Test("the held step shows its own bytes; outside the capture the peak shows")
     func heldStep() {
         var line = CaptureTimeline()

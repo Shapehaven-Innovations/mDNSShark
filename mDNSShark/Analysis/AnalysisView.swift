@@ -25,6 +25,7 @@ struct AnalysisView: View {
             .titleRow(.analysis)
             .navigationDestination(for: SiteLink.self) { SiteDetailView(store: captureManager.sites, key: $0.key) }
             .navigationDestination(for: SiteList.self) { SiteListView(store: captureManager.sites, list: $0) }
+            .navigationDestination(for: DNSDetail.self) { _ in DNSDetailView(dns: captureManager.dns) }
             .navigationDestination(for: PortList.self) { _ in PortListView(store: captureManager.sites) }
         }
     }
@@ -72,6 +73,7 @@ private struct DNSSection: View {
             if let slowest = dns.slowest.first { DetailRow(label: "Slowest answer", value: AnalysisText.answerTime(slowest.seconds)) }
             DetailRow(label: "Failed", value: dns.failed.formatted())
             DetailRow(label: "No answer", value: dns.unanswered(at: captureEnd).formatted())
+            NavigationLink(value: DNSDetail()) { Text("Servers, failed and slowest").font(.body) }
         } header: {
             Text("DNS")
         } footer: {
@@ -90,11 +92,15 @@ private struct PortsSection: View {
 
     var body: some View {
         if !ports.isEmpty {
-            Section("Ports contacted") {
+            Section {
                 PortRows(ports: Array(ports.prefix(Self.shown)), sites: store.snapshot?.sites ?? [])
                 if ports.count > Self.shown {
                     NavigationLink(value: PortList()) { Text(verbatim: "All \(ports.count) ports").font(.body) }
                 }
+            } header: {
+                Text("Ports contacted")
+            } footer: {
+                Text(PortRows.footer)
             }
         }
     }
@@ -106,16 +112,22 @@ private struct PortListView: View {
 
     var body: some View {
         List {
-            if analysisVM.ports.isEmpty { Text("No ports in this capture.").font(.body).foregroundStyle(.secondary) }
-            PortRows(ports: analysisVM.ports, sites: store.snapshot?.sites ?? [])
+            Section {
+                if analysisVM.ports.isEmpty { Text("No ports in this capture.").font(.body).foregroundStyle(.secondary) }
+                PortRows(ports: analysisVM.ports, sites: store.snapshot?.sites ?? [])
+            } footer: {
+                if !analysisVM.ports.isEmpty { Text(PortRows.footer) }
+            }
         }
-            .listStyle(.insetGrouped)
-            .navigationTitle("Ports contacted")
-            .navigationBarTitleDisplayMode(.inline)
+        .listStyle(.insetGrouped)
+        .navigationTitle("Ports contacted")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
 private struct PortRows: View {
+    static let footer = "Tap a port to see its packets."
+    @EnvironmentObject private var coordinator: AppCoordinator
     let ports: [AnalysisViewModel.PortTotal]
     let sites: [SiteEntry]
 
@@ -123,11 +135,14 @@ private struct PortRows: View {
         ForEach(ports) { port in
             let name = AnalysisText.port(port.port)
             let detail = AnalysisText.portDetail(port, sites: sites.filter { $0.ports.contains { Int($0) == port.port } }.count)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: name).font(.body.weight(.semibold).monospacedDigit())
-                Text(verbatim: detail).font(.body).foregroundStyle(.secondary)
+            Button { coordinator.showPackets(port: port.port) } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: name).font(.body.weight(.semibold).monospacedDigit()).foregroundStyle(Color.primary)
+                    Text(verbatim: detail).font(.body).foregroundStyle(Color.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: AnalysisText.spoken(name, detail)))
         }
     }
