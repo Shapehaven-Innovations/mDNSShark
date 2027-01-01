@@ -1133,7 +1133,7 @@ final class NetworkScanViewModel: ObservableObject {
     private func routerDNS(_ replies: [ReverseDNSPacket.Reply]) -> [DeviceEnrichment] {
         func fact(_ label: String, _ value: String?) -> DeviceFact? { DeviceFact(label: label, value: value, source: .reverseDNS) }
         let facts = replies.flatMap { reply in
-            [fact("Answer", reply.code != 0 || (reply.names + reply.wildcards).isEmpty ? reply.codeText : nil)] + reply.wildcards.map { fact("Wildcard", $0) }
+            [fact(DeviceFact.incomplete, reply.isComplete ? nil : "Ends early"), fact("Answer", reply.code != 0 || (reply.names + reply.wildcards).isEmpty ? reply.codeText : nil)] + reply.wildcards.map { fact("Wildcard", $0) }
                 + reply.records.map { fact($0.typeText, "\($0.text.isEmpty ? "(empty)" : $0.text), for \($0.owner), TTL \($0.ttl)") }
         }.compactMap { $0 }
         return facts.isEmpty ? [] : [DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: [], source: .reverseDNS, facts: facts)]

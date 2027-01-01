@@ -76,6 +76,16 @@ struct ReverseDNSPacketTests {
         #expect(cut?.names == ["nas.lan"] && ReverseDNSPacket.reply(from: packet(code: 11), id: 0x1234)?.codeText == "11")
     }
 
+    @Test func aBrokenRecordDoesNotCostTheNamesBeforeIt() {
+        let good = record(12, label("nas.lan"))
+        for broken in [[0xC0], Array(record(12, label("x.lan")).dropLast(3)), [UInt8](repeating: 0xFF, count: 12)] as [[UInt8]] {
+            let reply = ReverseDNSPacket.reply(from: packet(answers: [good, broken]), id: 0x1234)
+            #expect(reply?.names == ["nas.lan"] && reply?.records.count == 1 && reply?.isComplete == false)
+        }
+        #expect(ReverseDNSPacket.reply(from: packet(answers: [good]), id: 0x1234)?.isComplete == true)
+        #expect(ReverseDNSPacket.reply(from: packet(answers: [good], authority: [[0xC0]]), id: 0x1234)?.isComplete == false)
+    }
+
     @Test func aLoopingOwnerGivesNothing() {
         var looping = record(12, label("nas.lan"))
         looping[1] = UInt8(packet().count)
