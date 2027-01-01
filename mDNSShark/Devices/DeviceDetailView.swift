@@ -16,6 +16,7 @@ struct DeviceDetailView: View {
     @State private var openRequest: RequestOpening?
     @State private var openFinding: OpenFindings?
     @State private var showsAdvisories = false
+    @State private var neighbours = NeighbourTable()
 
     /// Set for a saved device that is not in the scan: the screen then shows only its saved record.
     private let savedRecordID: UUID?
@@ -265,6 +266,8 @@ struct DeviceDetailView: View {
                             ForEach(addresses, id: \.self) { address in
                                 DetailRow(label: address.contains(":") ? "IPv6" : "IPv4", value: address, selectable: true)
                             }
+                            ForEach(neighbours.ipv6Addresses(mac: device.macAddress, known: addresses), id: \.self) { DetailRow(label: "IPv6", value: $0, selectable: true) }
+                            ForEach(neighbours.arpLines(for: addresses), id: \.self) { DetailRow(label: "ARP", value: $0) }
                             ForEach(device.ssdpLocations, id: \.self) { DetailRow(label: "SSDP location", value: $0, literal: true) }
                         }
                     }
@@ -274,6 +277,8 @@ struct DeviceDetailView: View {
         }
         .detailScreen("Device details")
         .opensFindings($openFinding, linksToDevice: false)
+        // Read again when a scan starts or ends, because a scan is what makes the system ask.
+        .task(id: scanVM.isScanning) { neighbours = await scanVM.neighbourTable() }
     }
 
     /// The values other sources gave, each named after its source.

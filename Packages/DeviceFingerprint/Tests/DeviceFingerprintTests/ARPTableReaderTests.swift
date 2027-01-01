@@ -19,6 +19,11 @@ final class ARPTableReaderTests: XCTestCase {
         }
     }
 
+    func test_readEntries_eachFamilyGivesItsOwnAddresses() {
+        XCTAssertTrue(ARPTableReader.readEntries().allSatisfy { !$0.ipAddress.contains(":") })
+        XCTAssertTrue(ARPTableReader.readEntries(family: AF_INET6).allSatisfy { $0.ipAddress.contains(":") })
+    }
+
     func test_macAddress_forUnknownIP_returnsNil() {
         XCTAssertNil(ARPTableReader.macAddress(forIP: "203.0.113.254"))
     }

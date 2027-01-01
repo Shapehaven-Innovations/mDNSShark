@@ -3,7 +3,7 @@ import Foundation
 import Darwin
 #endif
 
-/// One neighbor entry read from the kernel's IPv4 ARP table via the
+/// One neighbor entry read from the kernel's IPv4 ARP or IPv6 neighbor table via the
 /// `PF_ROUTE`/`NET_RT_FLAGS` sysctl (the same table `arp -a` and
 /// `netstat -rn` walk). Real link-layer addresses are only non-nil on
 /// iOS 27+ with the undocumented `com.apple.developer.networking.topology-observation`
@@ -11,16 +11,39 @@ import Darwin
 /// entitlement, the kernel still returns an entry per neighbor but zeroes
 /// the link-layer bytes, so `macAddress` comes back nil and callers fall
 /// through to the existing NetBIOS/vendor-discovery MAC sources unchanged.
-public struct ARPTableEntry: Equatable {
+public struct ARPTableEntry: Equatable, Sendable {
     public let ipAddress: String
     public let macAddress: String?
     /// `rmx_expire` in calendar seconds since 1970, 0 when the entry has none (static) or the kernel reported none.
     public let expires: Int32
+    /// True when the kernel holds a 6-byte link-layer address, also when it hides the bytes. An entry still waiting for a reply has none.
+    public let hasLinkAddress: Bool
+    /// The interface the neighbor is on, 0 when unknown.
+    public let interfaceIndex: Int
+    /// `sdl_type` of the link-layer address, 6 for Ethernet and Wi-Fi.
+    public let linkType: UInt8
+    /// The entry's `RTF_*` route flags.
+    public let flags: Int32
 
-    public init(ipAddress: String, macAddress: String?, expires: Int32 = 0) {
+    public init(ipAddress: String, macAddress: String?, expires: Int32 = 0, hasLinkAddress: Bool? = nil, interfaceIndex: Int = 0,
+                linkType: UInt8 = 6, flags: Int32 = 0) {
         self.ipAddress = ipAddress
         self.macAddress = macAddress
         self.expires = expires
+        self.hasLinkAddress = hasLinkAddress ?? (macAddress != nil)
+        self.interfaceIndex = interfaceIndex
+        self.linkType = linkType
+        self.flags = flags
+    }
+
+    /// REJECT, STATIC, LOCAL, BROADCAST and MULTICAST: entries the kernel made itself or gave up on.
+    private static let notFromAReply: Int32 = 0x8 | 0x800 | 0x200000 | 0x400000 | 0x800000
+
+    /// True when the neighbor answered ARP no earlier than `window` seconds before `scanStart`.
+    /// The kernel does not ask again within about two minutes of an answer, so a present device can carry an older time.
+    public func provesReply(since scanStart: Date, maxAge: Int, window: TimeInterval = 180) -> Bool {
+        hasLinkAddress && flags & Self.notFromAReply == 0 && expires > 0
+            && Double(expires) - Double(maxAge) >= scanStart.timeIntervalSince1970 - window
     }
 
     /// Kernel default for `net.link.ether.inet.max_age`, in seconds.
@@ -87,6 +110,7 @@ public enum ARPTableParser {
     /// (through the trailing `rt_metrics`) is 92 bytes.
     private static let headerSize = 92
     private static let rtmMsglenOffset = 0
+    private static let rtmIndexOffset = 4
     private static let rtmFlagsOffset = 8
     private static let rtmAddrsOffset = 12
     /// `rt_metrics.rmx_expire` (an `Int32` after `rmx_locks`, `rmx_mtu` and `rmx_hopcount`) sits 48 bytes into the message.
@@ -126,6 +150,8 @@ public enum ARPTableParser {
             let msgEnd = offset + msgLen
             var ip: String?
             var mac: String?
+            var link: (type: UInt8, hasAddress: Bool) = (0, false)
+            let interfaceIndex = Int(readUInt16(bytes, at: offset + rtmIndexOffset))
 
             for index in 0..<8 where addrOffset < msgEnd {
                 let bit: Int32 = 1 << Int32(index)
@@ -135,15 +161,17 @@ public enum ARPTableParser {
                 guard addrOffset + consumed <= msgEnd else { break }
 
                 if index == rtaxDST {
-                    ip = readIPv4(bytes, at: addrOffset)
+                    ip = readIP(bytes, at: addrOffset, length: saLen, interfaceIndex: interfaceIndex)
                 } else if index == rtaxGATEWAY {
                     mac = readLinkLayerMAC(bytes, at: addrOffset, length: saLen)
+                    link = readLink(bytes, at: addrOffset, length: saLen)
                 }
                 addrOffset += consumed
             }
 
             if let ip {
-                entries.append(ARPTableEntry(ipAddress: ip, macAddress: mac, expires: readInt32(bytes, at: offset + rmxExpireOffset)))
+                entries.append(ARPTableEntry(ipAddress: ip, macAddress: mac, expires: readInt32(bytes, at: offset + rmxExpireOffset),
+                                             hasLinkAddress: link.hasAddress, interfaceIndex: interfaceIndex, linkType: link.type, flags: flags))
             }
         }
 
@@ -159,6 +187,36 @@ public enum ARPTableParser {
             | (UInt32(bytes[offset + 1]) << 8)
             | (UInt32(bytes[offset + 2]) << 16)
             | (UInt32(bytes[offset + 3]) << 24))
+    }
+
+    private static func readIP(_ bytes: [UInt8], at offset: Int, length: Int, interfaceIndex: Int) -> String? {
+        guard offset + 2 <= bytes.count else { return nil }
+        return bytes[offset + 1] == UInt8(AF_INET6) ? readIPv6(bytes, at: offset, length: length, interfaceIndex: interfaceIndex) : readIPv4(bytes, at: offset)
+    }
+
+    /// `sockaddr_in6`: the address is the 16 bytes at offset 8, the scope the 4 bytes at 24. The kernel can also write the
+    /// scope into bytes 2 and 3 of a link-local address; it is taken out there and named after "%", as the system prints it.
+    private static func readIPv6(_ bytes: [UInt8], at offset: Int, length: Int, interfaceIndex: Int) -> String? {
+        guard length >= 28, offset + 28 <= bytes.count else { return nil }
+        var address = Array(bytes[offset + 8..<offset + 24])
+        var zone = ""
+        let isLinkLocal = address[0] == 0xFE && address[1] & 0xC0 == 0x80, isLinkMulticast = address[0] == 0xFF && address[1] & 0xF == 2
+        if isLinkLocal || isLinkMulticast {
+            let embedded = UInt32(address[2]) << 8 | UInt32(address[3]), scope = UInt32(bitPattern: readInt32(bytes, at: offset + 24))
+            (address[2], address[3]) = (0, 0)
+            let index = scope > 0 ? scope : embedded > 0 ? embedded : UInt32(interfaceIndex)
+            var name = [CChar](repeating: 0, count: Int(IF_NAMESIZE))
+            if index > 0 { zone = "%" + (if_indextoname(index, &name) != nil ? String(cString: name) : String(index)) }
+        }
+        var text = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+        guard inet_ntop(AF_INET6, address, &text, socklen_t(text.count)) != nil else { return nil }
+        return String(cString: text) + zone
+    }
+
+    /// `sdl_type`, and whether `sdl_alen` says a 6-byte address is held.
+    private static func readLink(_ bytes: [UInt8], at offset: Int, length: Int) -> (type: UInt8, hasAddress: Bool) {
+        guard length >= 8, offset + length <= bytes.count, bytes[offset + 1] == UInt8(AF_LINK) else { return (0, false) }
+        return (bytes[offset + 4], bytes[offset + 6] == 6)
     }
 
     /// `sockaddr_inarp` shares `sockaddr_in`'s layout for its first fields
