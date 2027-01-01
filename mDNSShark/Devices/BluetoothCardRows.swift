@@ -22,7 +22,7 @@ enum BluetoothCardRows {
             + services(p.parsed.overflow, "Overflow services", p, now) { .overflow($0) }
             + [Row(label: "Connectable", value: aged(p.fields.isConnectable.map { $0 ? "Yes" : "No" } ?? "Unknown", .connectable, p, now))]
             + (p.fields.txPower.map { [Row(label: "TX power", value: aged("\($0) dBm", .txPower, p, now))] } ?? [])
-            + notKept(p.allHeard.notKept)
+            + notKept(p.allHeard.notKept, isCapped: p.allHeard.isNotKeptCapped)
     }
 
     /// One group per kind of frame, in the order the frames were decoded.
@@ -130,8 +130,8 @@ enum BluetoothCardRows {
         }.joined(separator: "\n"))]
     }
 
-    private static func notKept(_ count: Int) -> [Row] {
-        count > 0 ? [Row(label: DeviceFact.notKept, value: "\(grouped(count)) older \(count == 1 ? "value" : "values")")] : []
+    private static func notKept(_ count: Int, isCapped: Bool) -> [Row] {
+        count > 0 ? [Row(label: DeviceFact.notKept, value: "\(grouped(count)) \(isCapped ? "or more " : "")older \(count == 1 ? "value" : "values")")] : []
     }
 
     private static func aged(_ value: String, _ key: BLEHeardElements.Key, _ p: BLEPeripheral, _ now: Date) -> String {

@@ -71,6 +71,8 @@ import DeviceFingerprint
     @Test func whatTheLimitDroppedIsSaid() {
         let many = row([(0, BLEAdvertisementFields(serviceUUIDs: (0..<67).map { String(format: "%04X", 0xA000 + $0) }))])
         #expect(values(DeviceFact.notKept, many) == ["3 older values"])
+        let more = BLEAdvertisementFields(serviceUUIDs: (0..<1_100).map { String(format: "%04X", 0xA000 + $0) })
+        #expect(values(DeviceFact.notKept, row([(0, more), (1, more)])) == ["1,000 or more older values"])
         #expect(values(DeviceFact.notKept, row([(0, BLEAdvertisementFields())])).isEmpty)
     }
 

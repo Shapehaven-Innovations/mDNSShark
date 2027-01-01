@@ -92,7 +92,10 @@ public struct BLEAdvertisementParser: Sendable {
     public func parse(_ fields: BLEAdvertisementFields) -> BLEParsedAdvertisement { parse(fields, companyIDs: [fields.companyID].compactMap { $0 }) }
 
     /// Everything held of a device. The type does not depend on the order the frames came in.
-    public func parse(_ heard: BLEHeardElements) -> BLEParsedAdvertisement { parse(heard.fields, companyIDs: heard.companyIDs) }
+    public func parse(_ heard: BLEHeardElements) -> BLEParsedAdvertisement { parse(heard.assembled) }
+
+    /// The same for fields already put together, so the caller can keep them.
+    public func parse(_ heard: BLEHeardElements.Assembled) -> BLEParsedAdvertisement { parse(heard.fields, companyIDs: heard.companyIDs) }
 
     private func parse(_ fields: BLEAdvertisementFields, companyIDs: [UInt16]) -> BLEParsedAdvertisement {
         let uuids = Array(Set(fields.serviceUUIDs.map(BLEServiceNameTable.shortForm))).sorted()

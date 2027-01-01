@@ -14,6 +14,9 @@ public struct BLEMatcherTable: Sendable {
     }
 
     private let matchers: [Matcher]
+    /// Positions in `matchers`, so that a frame is held only against those its makers can match.
+    private let byCompany: [UInt16: [Int]]
+    private let withoutCompany: [Int]
 
     public init(text: String) {
         var result: [Matcher] = []
@@ -35,6 +38,8 @@ public struct BLEMatcherTable: Sendable {
             result.append(m)
         }
         matchers = result
+        withoutCompany = result.indices.filter { result[$0].company == nil }
+        byCompany = Dictionary(grouping: result.indices.filter { result[$0].company != nil }) { result[$0].company ?? 0 }
     }
 
     private static func bytes(_ hex: String) -> [UInt8] {
@@ -50,7 +55,10 @@ public struct BLEMatcherTable: Sendable {
 
     /// The first matcher whose every condition holds; the file lists the most specific matchers first.
     public func match(companies: [(id: UInt16, payload: [UInt8])], keys: Set<String>, serviceDataKeys: Set<String>) -> (label: String, kind: BLEKind)? {
-        for m in matchers {
+        var candidates = withoutCompany
+        for company in companies { candidates += byCompany[company.id] ?? [] }
+        for index in candidates.sorted() {
+            let m = matchers[index]
             if m.company != nil || !m.start.isEmpty,
                !companies.contains(where: { (m.company == nil || m.company == $0.id) && $0.payload.starts(with: m.start) }) { continue }
             if let service = m.service, !keys.contains(service) { continue }

@@ -113,6 +113,15 @@ final class BLEHeardElementsTests: XCTestCase {
         XCTAssertEqual(named.notKept, 8)
     }
 
+    func testTheCountOfDroppedValuesStopsAtItsLimit() {
+        let many = BLEAdvertisementFields(serviceUUIDs: (0..<1_100).map { String(format: "%04X", 0xA000 + $0) })
+        var all = heard(many)
+        for second in 1...3 { all.add(many, at: t0 + Double(second)) }
+        XCTAssertEqual(all.notKept, 1_000)
+        all.merge(all)
+        XCTAssertEqual(all.notKept, 1_000)
+    }
+
     func testMergeTakesTheNewestOfEach() {
         var one = heard(BLEAdvertisementFields(localName: "Old", serviceUUIDs: ["180F"]))
         var two = BLEHeardElements()
@@ -120,7 +129,7 @@ final class BLEHeardElementsTests: XCTestCase {
         one.merge(two)
         XCTAssertEqual(one.fields.localName, "New")
         XCTAssertEqual(one.fields.serviceUUIDs, ["180F", "1812"])
-        XCTAssertEqual(one.elements[.localName], .init(value: Data("New".utf8), firstAt: t0, at: t0 + 9, changes: 1))
+        XCTAssertEqual(one.elements[.localName], .init(value: Data("New".utf8), firstAt: t0, at: t0 + 9, changes: 1, order: "0"))
     }
 
     func testTheOrderOfTheFramesDoesNotMatter() {

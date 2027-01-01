@@ -18,18 +18,27 @@ public struct BLEHeardElements: Equatable, Sendable {
         public var firstAt, at: Date
         /// How often the value differed from the one before.
         public var changes: Int
+        /// `Key.order`, kept because the elements of one frame are all as old and are sorted for every frame.
+        let order: String
+    }
+
+    /// Everything held as one advertisement, with every company heard, the first one first.
+    public struct Assembled: Sendable {
+        public var fields: BLEAdvertisementFields
+        public var companyIDs: [UInt16]
     }
 
     public typealias Element = (key: Key, value: Data)
 
     public static let maxElements = 64
-    private static let maxCountedKeys = 1_000
+    static let maxCountedKeys = 1_000
 
     public private(set) var elements: [Key: Heard] = [:]
     /// Keys the limit dropped, so one that returns in every frame is counted once.
     private var dropped: Set<Key> = []
-    private var droppedBeyond = 0
-    public var notKept: Int { dropped.count + droppedBeyond }
+    /// True once so many keys were dropped that no more are remembered, so `notKept` is the least it can be.
+    public private(set) var isNotKeptCapped = false
+    public var notKept: Int { isNotKeptCapped ? Self.maxCountedKeys : dropped.count }
 
     public init() {}
 
@@ -55,7 +64,7 @@ public struct BLEHeardElements: Equatable, Sendable {
             }
             elements[element.key] = held
         }
-        for element in added where insert(Heard(value: element.value, firstAt: date, at: date, changes: 0), for: element.key) { changed = true }
+        for element in added where insert(Heard(value: element.value, firstAt: date, at: date, changes: 0, order: element.key.order), for: element.key) { changed = true }
         return changed
     }
 
@@ -72,7 +81,7 @@ public struct BLEHeardElements: Equatable, Sendable {
             elements[key] = newest
         }
         for key in other.dropped where elements[key] == nil { drop(key) }
-        droppedBeyond += other.droppedBeyond
+        isNotKeptCapped = isNotKeptCapped || other.isNotKeptCapped
     }
 
     /// At the limit the element heard longest ago makes room; when all are as new, the added one is dropped.
@@ -93,11 +102,13 @@ public struct BLEHeardElements: Equatable, Sendable {
     }
 
     private mutating func drop(_ key: Key) {
-        if dropped.count < Self.maxCountedKeys { dropped.insert(key) } else if !dropped.contains(key) { droppedBeyond += 1 }
+        guard !isNotKeptCapped else { return }
+        dropped.insert(key)
+        if dropped.count == Self.maxCountedKeys { (isNotKeptCapped, dropped) = (true, []) }
     }
 
     private static func isOlder(_ a: (key: Key, value: Heard), _ b: (key: Key, value: Heard)) -> Bool {
-        a.value.at != b.value.at ? a.value.at < b.value.at : a.key.order < b.key.order
+        a.value.at != b.value.at ? a.value.at < b.value.at : a.value.order < b.value.order
     }
 }
 
@@ -195,11 +206,13 @@ extension BLEHeardElements {
     public static func mainCompany(_ ids: [UInt16]) -> UInt16? { ids.first { !BLEFrameHint.chipVendorCompanyIDs.contains($0) } ?? ids.first }
 
     /// Everything held as one advertisement. Further values of a company or UUID go to the `other` lists, newest first.
-    public var fields: BLEAdvertisementFields {
+    public var fields: BLEAdvertisementFields { assembled.fields }
+
+    public var assembled: Assembled {
         var fields = BLEAdvertisementFields()
         var services: [String] = [], solicited: [String] = [], overflow: [String] = [], connected: [String] = []
         var makers: [UInt16: [(type: UInt8?, value: Data)]] = [:]
-        for (key, heard) in elements.sorted(by: { $0.value.at != $1.value.at ? $0.value.at > $1.value.at : $0.key.order < $1.key.order }) {
+        for (key, heard) in elements.sorted(by: { $0.value.at != $1.value.at ? $0.value.at > $1.value.at : $0.value.order < $1.value.order }) {
             switch key {
             case .localName: fields.localName = String(bytes: heard.value, encoding: .utf8)
             case .cachedName: fields.cachedName = String(bytes: heard.value, encoding: .utf8)
@@ -222,7 +235,7 @@ extension BLEHeardElements {
         if let short = elements[.shortManufacturerData] { data.append(short.value) }
         fields.manufacturerData = data.first
         fields.otherManufacturerData = Array(data.dropFirst())
-        return fields
+        return Assembled(fields: fields, companyIDs: ids)
     }
 
     /// Apple messages share one payload, as the device sends them; the reader expects HomeKit after the others.

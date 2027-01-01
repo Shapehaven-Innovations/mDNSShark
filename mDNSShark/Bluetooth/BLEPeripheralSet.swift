@@ -5,6 +5,8 @@ import DeviceFingerprint
 struct BLEPeripheralSet: Equatable {
     private(set) var peripherals: [BLEPeripheral] = []
     private let parser: BLEAdvertisementParser
+    /// False when no row can be one that only the system told about, so a frame need not look for one.
+    private var mayHaveSystemRows = false
 
     init(parser: BLEAdvertisementParser = BLEAdvertisementParser()) { self.parser = parser }
 
@@ -93,7 +95,28 @@ struct BLEPeripheralSet: Equatable {
 
     /// Splits off the newest identifier when an older one is still heard, then absorbs a row whose name just arrived.
     private mutating func updateHeldRow(at index: Int, _ sighting: BLESighting, parsed: BLEParsedAdvertisement) -> IngestResult {
-        var splitOff: (rowID: UUID, identifier: UUID, lastSeen: Date)?
+        let splitOff = splitNewest(from: index, sighting, parsed: parsed)
+        let before = peripherals[index].fingerprint
+        apply(sighting, parsed: parsed, to: &peripherals[index])
+        let rowID = peripherals[index].id
+        let held = peripherals[index].parsed
+        var others = held.stableAddress == nil ? [] : peripherals.indices.filter { $0 != index && peripherals[$0].parsed.stableAddress == held.stableAddress }
+        if others.isEmpty, before == nil, let after = peripherals[index].fingerprint {
+            others = peripherals.indices.filter {
+                $0 != index && !peripherals[$0].isSystemOnly && peripherals[$0].matches(after, companies: held.companies.map(\.id)) && !Self.areDifferent(peripherals[$0].parsed, held)
+            }
+        }
+        guard others.count == 1 else { return IngestResult(rowID: rowID, splitOff: splitOff) }
+        let donor = peripherals[index]
+        let survivor = others[0]
+        absorb(donor, into: &peripherals[survivor], rejoinAt: donor.firstSeen)
+        let survivorID = peripherals[survivor].id
+        peripherals.remove(at: index)
+        return IngestResult(rowID: survivorID, splitOff: splitOff, absorbed: donor.id, absorbedIdentifiers: donor.identifiers)
+    }
+
+    /// In a function of its own, so the copy of the row is gone before the sighting changes the row in place.
+    private mutating func splitNewest(from index: Int, _ sighting: BLESighting, parsed: BLEParsedAdvertisement) -> (rowID: UUID, identifier: UUID, lastSeen: Date)? {
         let row = peripherals[index]
         let address = parsed.stableAddress ?? row.identifierTraces[sighting.identifier]?.address
         if let newest = row.newestIdentifier, newest != sighting.identifier, let trace = row.identifierTraces[newest],
@@ -116,25 +139,9 @@ struct BLEPeripheralSet: Equatable {
             rebuild(&off)
             rebuild(&peripherals[index])
             peripherals.append(off)
-            splitOff = (off.id, newest, trace.lastSeen)
+            return (off.id, newest, trace.lastSeen)
         }
-        let before = peripherals[index].fingerprint
-        apply(sighting, parsed: parsed, to: &peripherals[index])
-        let rowID = peripherals[index].id
-        let held = peripherals[index].parsed
-        var others = peripherals.indices.filter { $0 != index && held.stableAddress != nil && peripherals[$0].parsed.stableAddress == held.stableAddress }
-        if others.isEmpty, before == nil, let after = peripherals[index].fingerprint {
-            others = peripherals.indices.filter {
-                $0 != index && !peripherals[$0].isSystemOnly && peripherals[$0].matches(after, companies: held.companies.map(\.id)) && !Self.areDifferent(peripherals[$0].parsed, held)
-            }
-        }
-        guard others.count == 1 else { return IngestResult(rowID: rowID, splitOff: splitOff) }
-        let donor = peripherals[index]
-        let survivor = others[0]
-        absorb(donor, into: &peripherals[survivor], rejoinAt: donor.firstSeen)
-        let survivorID = peripherals[survivor].id
-        peripherals.remove(at: index)
-        return IngestResult(rowID: survivorID, splitOff: splitOff, absorbed: donor.id, absorbedIdentifiers: donor.identifiers)
+        return nil
     }
 
     /// Folds a row born after a quiet same-fingerprint row went silent into that quiet row; returns removed -> survivor.
@@ -181,8 +188,9 @@ struct BLEPeripheralSet: Equatable {
         survivor.rssi = donor.rssi
         survivor.rssiHistory = donor.rssiHistory
         survivor.allHeard = Self.union(survivor)
-        survivor.fields = survivor.allHeard.fields
-        var parsed = parser.parse(survivor.allHeard)
+        let held = survivor.allHeard.assembled
+        survivor.fields = held.fields
+        var parsed = parser.parse(held)
         (parsed.sensor, parsed.earbudBattery, parsed.stableAddress) = (donor.parsed.sensor, donor.parsed.earbudBattery, donor.parsed.stableAddress)
         // The donor may still carry a value older than the survivor's.
         if parsed.sensor?.format == survivor.parsed.sensor?.format {
@@ -211,8 +219,9 @@ struct BLEPeripheralSet: Equatable {
     /// Reads the row again from what its identifiers sent. Done only after a split, so a frame costs the same however many there are.
     private func rebuild(_ row: inout BLEPeripheral) {
         row.allHeard = Self.union(row)
-        row.fields = row.allHeard.fields
-        row.parsed = parser.parse(row.allHeard)
+        let held = row.allHeard.assembled
+        row.fields = held.fields
+        row.parsed = parser.parse(held)
         // The values may be the other device's; the next frame brings its own.
         (row.parsed.sensor, row.parsed.earbudBattery) = (nil, nil)
         row.connectedAt = row.identifierTraces.values.compactMap(\.connectedAt).max()
@@ -232,9 +241,10 @@ struct BLEPeripheralSet: Equatable {
         row.heard[sighting.identifier, default: BLEHeardElements()].add(elements, at: sighting.at)
         var parsed = row.parsed
         if row.allHeard.add(elements, at: sighting.at) {
-            row.fields = row.allHeard.fields
+            let held = row.allHeard.assembled
+            row.fields = held.fields
             // Most devices send everything in every frame, and then this frame is the whole row.
-            parsed = row.allHeard.elements.count == elements.count ? frame : parser.parse(row.allHeard)
+            parsed = row.allHeard.elements.count == elements.count ? frame : parser.parse(held)
         }
         // Old readings are wrong, not only old, so these come from the frame and then from what is recent.
         (parsed.sensor, parsed.earbudBattery, parsed.stableAddress) = (frame.sensor, frame.earbudBattery, frame.stableAddress)
@@ -294,7 +304,7 @@ struct BLEPeripheralSet: Equatable {
         // One headset has a route for each profile; two controllers of one name are two devices.
         var groups: [[SystemConnection]] = []
         for connection in connections {
-            if connection.kind == .audio, let i = groups.firstIndex(where: { $0[0].kind == .audio && Self.isSameName($0[0].name, connection.name) }) {
+            if connection.kind == .audio, let i = groups.firstIndex(where: { $0[0].kind == .audio && Self.isSameName(Self.shown($0[0].name), Self.shown(connection.name)) }) {
                 if !groups[i].contains(connection) { groups[i].append(connection) }
             } else {
                 groups.append([connection])
@@ -303,7 +313,8 @@ struct BLEPeripheralSet: Equatable {
         var held: [UUID] = []
         for group in groups {
             let rows = heardRows(named: group[0].name).filter { peripherals[$0].system.isEmpty }
-            let own = peripherals.firstIndex { $0.isSystemOnly && !held.contains($0.id) && $0.system.first?.kind == group[0].kind && Self.isSameName($0.parsed.displayName, group[0].name) }
+            let name = Self.shown(group[0].name)
+            let own = peripherals.firstIndex { $0.isSystemOnly && !held.contains($0.id) && $0.system.first?.kind == group[0].kind && Self.isSameName($0.parsed.displayName, name) }
             let index = rows.count == 1 ? rows[0] : own ?? appendSystemRow(named: group[0].name, at: date)
             (peripherals[index].system, peripherals[index].systemAt) = (group, date)
             if peripherals[index].isSystemOnly {
@@ -314,14 +325,19 @@ struct BLEPeripheralSet: Equatable {
         }
         let removed = peripherals.filter { $0.isSystemOnly && !held.contains($0.id) }.map(\.id)
         peripherals.removeAll { removed.contains($0.id) }
+        mayHaveSystemRows = peripherals.contains { $0.isSystemOnly }
         return (held, removed)
     }
 
-    private static func isSameName(_ a: String?, _ b: String) -> Bool { a?.caseInsensitiveCompare(BLEDisplayName.sanitized(b) ?? b) == .orderedSame }
+    private static func isSameName(_ a: String?, _ b: String) -> Bool { a?.caseInsensitiveCompare(b) == .orderedSame }
+
+    /// The form in which rows hold a name. Made once per search, because a search compares it with every row.
+    private static func shown(_ name: String) -> String { BLEDisplayName.sanitized(name) ?? name }
 
     /// The Low Energy rows of that name heard or listed since the scan began.
     private func heardRows(named name: String) -> [Int] {
-        peripherals.indices.filter { !peripherals[$0].isSystemOnly && !peripherals[$0].markedStale && Self.isSameName(peripherals[$0].parsed.displayName, name) }
+        let name = Self.shown(name)
+        return peripherals.indices.filter { !peripherals[$0].isSystemOnly && !peripherals[$0].markedStale && Self.isSameName(peripherals[$0].parsed.displayName, name) }
     }
 
     private mutating func appendSystemRow(named name: String, at date: Date) -> Int {
@@ -334,7 +350,7 @@ struct BLEPeripheralSet: Equatable {
 
     /// An audio device or controller that now advertises is one row with its advertisement.
     private mutating func adoptSystemRow(into id: UUID) -> UUID? {
-        guard peripherals.contains(where: \.isSystemOnly), let index = peripherals.firstIndex(where: { $0.id == id }), let name = peripherals[index].parsed.displayName,
+        guard mayHaveSystemRows, let index = peripherals.firstIndex(where: { $0.id == id }), let name = peripherals[index].parsed.displayName,
               heardRows(named: name).count == 1 else { return nil }
         let own = peripherals.indices.filter { peripherals[$0].isSystemOnly && Self.isSameName(peripherals[$0].parsed.displayName, name) }
         guard own.count == 1 else { return nil }
