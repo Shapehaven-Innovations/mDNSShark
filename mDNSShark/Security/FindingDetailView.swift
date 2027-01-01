@@ -296,7 +296,7 @@ struct FindingDevicesView: View {
                     }
                 }
             } footer: {
-                if let first = findings.first, !isOneDevice { Text(first.source == .vendorAdvisory ? SecurityFinding.advisoryNote : first.description) }
+                if let first = findings.first, !isOneDevice { Text(first.source == .vendorAdvisory ? SecurityFinding.advisoryNote : SecurityViewModel.groupText(findings)) }
             }
         }
         .font(.body)

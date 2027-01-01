@@ -74,7 +74,7 @@ final class SecurityViewModel: ObservableObject {
         445:  (.warning,      "SMB Exposed",               "Exposed SMB file sharing service on the local network.",                                     "Keep SMB patched. Disable if unused."),
         139:  (.warning,      "NetBIOS Exposed",           "NetBIOS session service exposed.",                                                           "Disable NetBIOS over TCP/IP if unused."),
         22: (.warning, "SSH Exposed", "SSH gives remote shell access to this device.", "Use key-based SSH auth. Disable root login."),
-        554: (.warning, "RTSP Stream Exposed", "Anyone on this network may be able to watch this camera or stream.", "Set a strong camera password. Turn off RTSP if you do not use it."),
+        554: (.warning, "RTSP Stream Exposed", SecurityViewModel.rtspOpenText, "Set a strong camera password. Turn off RTSP if you do not use it."),
         1900: (.informational,"UPnP Exposed",              "UPnP can be abused to open router ports without authorization.",                             "Disable UPnP on your router if unused."),
         80:   (.informational,"HTTP Service",              "Unencrypted HTTP service. Traffic is readable on the local network.",                        "Prefer HTTPS."),
         8080: (.informational,"HTTP Alternate Port",       "HTTP service on port 8080.",                                                                 "Confirm this is an intended service."),
@@ -82,6 +82,7 @@ final class SecurityViewModel: ObservableObject {
         8443: (.informational,"HTTPS Alternate Port",      "HTTPS service on port 8443.",                                                                 "Confirm this is an intended service.")
     ]
 
+    static let rtspOpenText = "Anyone on this network may be able to watch this camera or stream."
     static let httpLoginTitle = "Cleartext HTTP Login"
     /// The title's earlier wording, still used in the stored key so what the user accepted stays accepted.
     private static let httpLoginKeyTitle = "Admin Page over HTTP"
@@ -450,6 +451,11 @@ final class SecurityViewModel: ObservableObject {
         return out
     }
 
+    /// The text on a page that lists several devices: a login that only some of them ask for is not claimed for all.
+    static func groupText(_ findings: [SecurityFinding]) -> String {
+        findings.contains { $0.description == rtspOpenText } ? rtspOpenText : findings.first?.description ?? ""
+    }
+
     private func portFindings(device: DiscoveredDevice) -> [SecurityFinding] {
         let name = Self.findingName(device)
         let icon = device.shownIcon, rawName = Self.rawName(device)
@@ -467,6 +473,8 @@ final class SecurityViewModel: ObservableObject {
                 title = Self.httpsServiceTitle
                 rule = "An encrypted web service answers on port 443."
                 ruleRec = "Confirm this is an intended service."
+            } else if port == 554, fact(DeviceFact.status)?.split(separator: " ").dropFirst().first == "401" {
+                rule = "Port 554 is open and asks for a login. Anyone on this network with the password can watch this camera or stream."
             }
             // The title stays, so the finding keeps its identity.
             if [443, 8443].contains(port), let error = fact(DeviceFact.tlsError) { rule = "Port \(port) is open; the TLS handshake failed: \(error)." }
