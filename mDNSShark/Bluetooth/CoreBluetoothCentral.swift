@@ -61,6 +61,37 @@ final class CoreBluetoothCentral: NSObject, BLECentral, CBCentralManagerDelegate
         manager.stopScan()
     }
 
+    func connectedPeripherals() -> [BLESighting] {
+        guard let manager, manager.state == .poweredOn else { return [] }
+        return Self.connected(at: Date()) { services in
+            manager.retrieveConnectedPeripherals(withServices: services.map { CBUUID(string: $0) }).map { ($0.identifier, $0.name) }
+        }
+    }
+
+    func systemConnections() -> [SystemConnection] { SystemConnection.current() }
+
+    /// Services that tell a type or that many devices have, asked for one at a time.
+    nonisolated static let servicesAskedAlone = ["180D", "1812", "1844", "1848", "184E", "1850", "1854", "180F", "180A"]
+
+    /// iOS lists only devices with a service that is asked for and does not say which one matched, so the first question
+    /// names every known service and the next ones tell which a device has.
+    nonisolated static func connected(at date: Date, services known: [String] = BLEServiceNameTable.bundled.uuids, ask: ([String]) -> [(id: UUID, name: String?)]) -> [BLESighting] {
+        var found = ask(known.filter(BLEServiceNameTable.isWellFormed) + [FastPairAdvertisement.serviceUUID])
+        guard !found.isEmpty else { return [] }
+        var services: [UUID: [String]] = [:]
+        for service in servicesAskedAlone {
+            for device in ask([service]) {
+                services[device.id, default: []].append(service)
+                if !found.contains(where: { $0.id == device.id }) { found.append(device) }
+            }
+        }
+        return found.map { device in
+            var fields = BLEAdvertisementFields(cachedName: device.name)
+            fields.connectedServiceUUIDs = services[device.id] ?? []
+            return BLESighting(identifier: device.id, fields: fields, rssi: BLESighting.noReading, at: date, isConnected: true)
+        }
+    }
+
     func readDeviceInformation(identifier: UUID, timeout: Duration) async -> Result<BLEDeviceInfo, BLEReadError> {
         guard let manager, manager.state == .poweredOn else { return .failure(.poweredOff) }
         guard read == nil else { return .failure(.connectFailed) }
@@ -91,7 +122,7 @@ final class CoreBluetoothCentral: NSObject, BLECentral, CBCentralManagerDelegate
     }
 
     /// Maps CoreBluetooth's advertisement dictionary; values of the wrong type are dropped.
-    /// Overflow service UUIDs are left out: Apple documents them as best effort, so they must not drive classification.
+    /// Overflow service UUIDs have their own list: Apple documents them as best effort, so they must not drive classification.
     nonisolated static func sighting(identifier: UUID, advertisement: [String: Any], rssi: NSNumber, at: Date, cachedName: String? = nil) -> BLESighting {
         let uuids = advertisement[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
         var serviceData: [String: Data] = [:]
@@ -106,7 +137,8 @@ final class CoreBluetoothCentral: NSObject, BLECentral, CBCentralManagerDelegate
             txPower: (advertisement[CBAdvertisementDataTxPowerLevelKey] as? NSNumber)?.intValue,
             isConnectable: (advertisement[CBAdvertisementDataIsConnectable] as? NSNumber)?.boolValue,
             cachedName: cachedName,
-            solicitedServiceUUIDs: (advertisement[CBAdvertisementDataSolicitedServiceUUIDsKey] as? [CBUUID] ?? []).map(\.uuidString))
+            solicitedServiceUUIDs: (advertisement[CBAdvertisementDataSolicitedServiceUUIDsKey] as? [CBUUID] ?? []).map(\.uuidString),
+            overflowServiceUUIDs: (advertisement[CBAdvertisementDataOverflowServiceUUIDsKey] as? [CBUUID] ?? []).map(\.uuidString))
         return BLESighting(identifier: identifier, fields: fields, rssi: rssi.intValue, at: at)
     }
 

@@ -57,14 +57,14 @@ final class BLEFrameParserTests: XCTestCase {
     }
     func test_aChipMakersIDIsNoProduct() {
         for id: UInt16 in [0x0059, 0x02E5] {
-            XCTAssertNil(BLEFrameHint.hint(keys: [], companyID: id, manufacturerPayload: [0x01, 0x02]))
+            XCTAssertNil(BLEFrameHint.hint(keys: [], companies: [(id, [0x01, 0x02])]))
         }
     }
     func test_theSharedSerialServiceIsNoCharger() {
-        let hint = BLEFrameHint.hint(keys: ["49535343-FE7D-4AE5-8FA9-9FAFD205E455"], companyID: nil, manufacturerPayload: [])
+        let hint = BLEFrameHint.hint(keys: ["49535343-FE7D-4AE5-8FA9-9FAFD205E455"])
         XCTAssertNotEqual(hint?.label, "Exicom EV charger")
     }
     func test_switchBotIsStillNamedByItsService() {
-        XCTAssertEqual(BLEFrameHint.hint(keys: ["FD3D"], companyID: 0x0059, manufacturerPayload: [])?.label, "SwitchBot device")
+        XCTAssertEqual(BLEFrameHint.hint(keys: ["FD3D"], companies: [(0x0059, [])])?.label, "SwitchBot device")
     }
 }

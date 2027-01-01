@@ -5,6 +5,7 @@ import DeviceFingerprint
 /// Detail for one Bluetooth peripheral, re-read from `BluetoothViewModel` on every body pass so it stays live.
 struct BLEPeripheralDetailView: View {
     @EnvironmentObject var bluetoothVM: BluetoothViewModel
+    @EnvironmentObject private var scanVM: NetworkScanViewModel
     let peripheralID: UUID
     /// The last live row seen, used only once the row has left the live list.
     @State private var lastKnown: BLEPeripheral?
@@ -22,7 +23,8 @@ struct BLEPeripheralDetailView: View {
             VStack(spacing: 16) {
                 if let p = peripheral {
                     header(p, isLive: live != nil)
-                    BluetoothCardView(peripheral: p, onReadInfo: live != nil ? { confirmingRead = true } : nil)
+                    BluetoothCardView(peripheral: p, network: BLELANLink.match(p, peripherals: bluetoothVM.peripherals, devices: scanVM.devices)?.text,
+                                      onReadInfo: live != nil ? { confirmingRead = true } : nil)
                     .confirmationDialog(Self.readConfirmation(name: p.displayName), isPresented: $confirmingRead, titleVisibility: .visible) {
                         Button("Read device info") { Task { await bluetoothVM.readDeviceInfo(p.id) } }
                         Button("Cancel", role: .cancel) {}

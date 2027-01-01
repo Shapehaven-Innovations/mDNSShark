@@ -188,6 +188,134 @@ enum BLEVMHarness {
         #expect(vm.peripherals.map(\.displayName) == ["D", "C", "A", "B"])
     }
 
+    // MARK: Devices connected to this iPhone
+
+    private static let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func band(_ id: UUID, at: TimeInterval = 0, services: [String] = ["180D"]) -> BLESighting {
+        var fields = BLEAdvertisementFields(cachedName: "Band 5")
+        fields.connectedServiceUUIDs = services
+        return BLESighting(identifier: id, fields: fields, rssi: BLESighting.noReading, at: Self.start + at, isConnected: true)
+    }
+
+    private func line(_ p: BLEPeripheral) -> String {
+        BLEPeripheralRowView.detailLine(company: p.parsed.companyName, typeLabel: p.typeLabel, connection: p.connectionTexts, rssi: p.hasSignal ? p.rssi : nil,
+                                        distance: p.distance.label, lastSeenSeconds: nil)
+    }
+
+    @Test func aConnectedDeviceIsListedThoughItIsSilent() async throws {
+        let clock = Box(Self.start)
+        let (vm, factory, _) = H.makeVM(now: { clock.value })
+        let id = UUID()
+        factory.fake.connected = [band(id)]
+        vm.startScanIfAuthorized()
+        try await H.settle(vm)
+        let row = try #require(vm.peripherals.first)
+        #expect(vm.peripherals.count == 1 && row.displayName == "Band 5" && row.kind == .health && row.connectedAt == Self.start)
+        #expect(line(row).contains("Connected to this iPhone") && !line(row).contains("dBm") && !line(row).contains("Far"))
+        #expect(vm.log.isEmpty && factory.fake.readCalls.isEmpty && vm.seenThisScanCount == 1)
+
+        factory.fake.subject.send(.sighting(H.sighting(id, name: "Band 5", rssi: -60, at: Self.start + 1)))
+        try await H.settle(vm)
+        let heard = try #require(vm.peripherals.first)
+        #expect(vm.peripherals.count == 1 && line(heard).contains("Connected to this iPhone") && line(heard).contains("-60 dBm"))
+
+        // It left before the next scan.
+        vm.stopScan(reason: .user)
+        factory.fake.connected = []
+        clock.value = Self.start + 30
+        vm.startScanIfAuthorized()
+        #expect(vm.peripherals.first?.connectedAt == nil && vm.peripherals.first?.connectionTexts == [])
+        #expect(factory.fake.connectedCalls == 2)
+    }
+
+    @Test func aConnectedDeviceJoinsItsSilentRowButNotOneStillHeard() async throws {
+        let clock = Box(Self.start)
+        let (vm, factory, _) = H.makeVM(now: { clock.value })
+        let old = UUID(), connected = UUID()
+        vm.startScanIfAuthorized()
+        factory.fake.subject.send(.sighting(H.sighting(old, name: "Band 5", at: Self.start)))
+        try await H.settle(vm)
+        vm.stopScan(reason: .user)
+        factory.fake.connected = [band(connected, at: 20)]
+        clock.value = Self.start + 20
+        vm.startScanIfAuthorized()
+        #expect(vm.peripherals.count == 1 && vm.peripherals.first?.identifiers == [old, connected])
+        #expect(vm.peripherals.first?.hasSignal == false)
+
+        factory.fake.subject.send(.sighting(H.sighting(old, name: "Band 5", at: Self.start + 23)))
+        try await H.settle(vm)
+        #expect(vm.peripherals.count == 2)
+        let split = try #require(vm.peripherals.first { $0.identifiers == [connected] }), first = try #require(vm.peripherals.first { $0.identifiers == [old] })
+        #expect(split.connectedAt != nil && !split.hasSignal && first.connectedAt == nil && first.hasSignal)
+        #expect(split.parsed.connectedServices == ["180D"] && first.parsed.connectedServices.isEmpty)
+        // Without a signal it sorts last.
+        #expect(vm.peripherals.last?.id == split.id)
+    }
+
+    @Test func connectionsAreNotReadWithoutPermissionOrPower() {
+        for (auth, power) in [(BLEAuthorization.denied, BLEPowerState.poweredOn), (.undetermined, .poweredOn), (.allowed, .poweredOff)] {
+            let (vm, factory, _) = H.makeVM(auth: auth, central: FakeBLECentral(powerState: power))
+            vm.startScanIfAuthorized()
+            #expect(factory.fake.connectedCalls == 0)
+        }
+    }
+
+    private let flip = SystemConnection(kind: .audio, name: "JBL Flip 5", uid: "00:21:3C:65:41:CE-tacl", portType: "A2DP")
+    private let pad = SystemConnection(kind: .controller, name: "DualShock 4 Wireless Controller", vendorName: "DualShock 4 Wireless Controller", productCategory: "DualShock 4")
+
+    @Test func audioDevicesAndControllersAreListed() async throws {
+        let clock = Box(Self.start)
+        let (vm, factory, _) = H.makeVM(now: { clock.value })
+        factory.fake.system = [flip, SystemConnection(kind: .audio, name: "JBL Flip 5", uid: "00:21:3C:65:41:CE-tsco", portType: "HFP"), pad]
+        vm.startScanIfAuthorized()
+        #expect(vm.peripherals.count == 2 && vm.log.isEmpty && vm.seenThisScanCount == 2)
+        let speaker = try #require(vm.peripherals.first { $0.kind == .audio }), controller = try #require(vm.peripherals.first { $0.kind == .inputDevice })
+        #expect(speaker.displayName == "JBL Flip 5" && line(speaker).contains("Connected to this iPhone (audio)") && !line(speaker).contains("dBm"))
+        #expect(speaker.system.map(\.portType) == ["A2DP", "HFP"])
+        #expect(controller.displayName == pad.name && controller.connectionTexts == ["Connected to this iPhone (game controller)"])
+        // The same device keeps its row in the next scan, and one that left is gone.
+        vm.stopScan(reason: .user)
+        factory.fake.system = [flip]
+        clock.value = Self.start + 30
+        vm.startScanIfAuthorized()
+        #expect(vm.peripherals.map(\.id) == [speaker.id])
+        await vm.readDeviceInfo(speaker.id)
+        #expect(factory.fake.readCalls.isEmpty)
+    }
+
+    @Test func anAudioDeviceThatAdvertisesIsOneRow() async throws {
+        let clock = Box(Self.start)
+        let (vm, factory, _) = H.makeVM(now: { clock.value })
+        factory.fake.system = [SystemConnection(kind: .audio, name: "band 5", uid: "Speaker-7", portType: "A2DP")]
+        vm.startScanIfAuthorized()
+        let own = try #require(vm.peripherals.first)
+        factory.fake.subject.send(.sighting(H.sighting(name: "Band 5", rssi: -60, at: Self.start + 1)))
+        try await H.settle(vm)
+        let row = try #require(vm.peripherals.first)
+        #expect(vm.peripherals.count == 1 && line(row).contains("Connected to this iPhone (audio)") && line(row).contains("-60 dBm"))
+        // A page opened on the first row follows the device.
+        #expect(vm.peripheral(id: own.id)?.id == row.id && vm.seenThisScanCount == 1)
+        vm.stopScan(reason: .user)
+        factory.fake.system = []
+        clock.value = Self.start + 20
+        vm.startScanIfAuthorized()
+        #expect(vm.peripherals.count == 1 && vm.peripherals.first?.connectionTexts == [])
+    }
+
+    /// Seen on a real headset: the audio route and the advertisement differ by "LE-".
+    @Test(arguments: ["LE-Acme Ultra", "LE_Acme Ultra"]) func anAudioDeviceWithAPrefixedNameIsOneRow(name: String) async throws {
+        let (vm, factory, _) = H.makeVM()
+        factory.fake.system = [SystemConnection(kind: .audio, name: "Acme Ultra", uid: "Headset-1", portType: "A2DP")]
+        vm.startScanIfAuthorized()
+        factory.fake.subject.send(.sighting(H.sighting(name: name, rssi: -60, at: Self.start + 1)))
+        factory.fake.subject.send(.sighting(H.sighting(name: "LED Strip", rssi: -60, at: Self.start + 1)))
+        try await H.settle(vm)
+        let rows = vm.peripherals.filter { !$0.connectionTexts.isEmpty }
+        #expect(vm.peripherals.count == 2 && rows.count == 1)
+        #expect(rows.first?.parsed.displayName == name && rows.first?.connectionTexts == ["Connected to this iPhone (audio)"])
+    }
+
     // MARK: No duplicates
 
     @Test func rotationKeepsOneRowAndReadsTheNewestIdentifier() async throws {
@@ -314,6 +442,25 @@ enum BLEVMHarness {
         #expect(both.peripherals.filter { $0.savedID == saved.id }.count == 1)
         let plan = DevicesListPlan.make(filter: .bluetooth, devices: [], peripherals: both.peripherals, saved: both.saved, now: t0 + 204)
         #expect(!plan.sections.flatMap(\.rows).contains(.saved(try #require(both.saved.first))))
+    }
+
+    @Test func aSavedDeviceAttachesByAnyCompanyItSent() async throws {
+        let store = H.tempStore()
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        let (first, firstFactory, _) = H.makeVM(store: store, now: { t0 })
+        first.startScanIfAuthorized()
+        firstFactory.fake.subject.send(.sighting(H.sighting(name: "Lamp", company: H.sonos, at: t0)))
+        try await H.settle(first)
+        first.addToDevices(try #require(first.peripherals.first).id)
+
+        let (vm, factory, _) = H.makeVM(store: store, now: { t0 + 101 })
+        vm.startScanIfAuthorized()
+        let id = UUID()
+        factory.fake.subject.send(.sighting(H.sighting(id, name: "Lamp", company: H.apple, at: t0 + 100)))
+        #expect(vm.peripherals.first?.savedID == nil)
+        factory.fake.subject.send(.sighting(H.sighting(id, name: "Lamp", company: H.sonos, at: t0 + 101)))
+        try await H.settle(vm)
+        #expect(vm.peripherals.count == 1 && vm.peripherals.first?.savedID == first.saved.first?.id)
     }
 
     @Test func quietRowAbsorbsSuccessorOnTick() async throws {
@@ -635,17 +782,19 @@ enum BLEVMHarness {
         vm.startScanIfAuthorized()
         let identifier = UUID()
         let base = Date()
-        let total = BluetoothViewModel.logCapacity + 7
+        let total = BluetoothViewModel.logCapacity + 210
         for i in 0..<total {
             factory.fake.subject.send(.sighting(H.sighting(identifier, rssi: -50 - i % 30, at: base.addingTimeInterval(Double(i) / 1000))))
         }
         try await H.settle(vm)
         #expect(vm.log.count == BluetoothViewModel.logCapacity)
-        #expect(vm.log.first?.at == base.addingTimeInterval(7.0 / 1000))
+        #expect(vm.log.first?.at == base.addingTimeInterval(210.0 / 1000))
+        #expect(vm.logNotKept == 210)
+        #expect(BLEAdvertisementLogExport.csv(vm.log, notKept: vm.logNotKept).hasSuffix(",210\r\n"))
         #expect(vm.log.last?.at == base.addingTimeInterval(Double(total - 1) / 1000))
         #expect(vm.log.allSatisfy { $0.peripheralID == vm.peripherals.first?.id })
         vm.clearLog()
-        #expect(vm.log.isEmpty)
+        #expect(vm.log.isEmpty && vm.logNotKept == 0)
     }
 
     @Test func nearbyCountSkipsExpiredRows() async throws {

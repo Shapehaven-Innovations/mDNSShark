@@ -25,6 +25,13 @@ struct BLEAdvertisementLogView: View {
                     .foregroundColor(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16).padding(.vertical, 8)
+                if bluetooth.logNotKept > 0 {
+                    Text(Self.keptText(bluetooth.log.count, notKept: bluetooth.logNotKept))
+                        .font(.body)
+                        .foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16).padding(.bottom, 8)
+                }
                 Divider()
                 if bluetooth.log.isEmpty {
                     Spacer()
@@ -55,7 +62,7 @@ struct BLEAdvertisementLogView: View {
                             Button("Export JSON") { export(.json) }
                             Button("Export CSV") { export(.csv) }
                         } header: {
-                            Text("Includes names and raw advertisement data of nearby devices.")
+                            Text("Includes names, fixed addresses and raw advertisement data of nearby devices.")
                         }
                     } label: {
                         Label("Export", systemImage: "square.and.arrow.up")
@@ -96,23 +103,30 @@ struct BLEAdvertisementLogView: View {
             }
             Text(record.name ?? "Unnamed")
                 .font(.body.weight(.medium))
-                .lineLimit(1)
             if let company = record.companyName {
-                Text("Advertised company: \(company)").font(.body).foregroundColor(.secondary).lineLimit(1)
+                Text("Advertised company: \(company)").font(.body).foregroundColor(.secondary)
             }
             if !record.serviceUUIDs.isEmpty {
                 Text(record.serviceUUIDs.joined(separator: ", "))
                     .font(.caption2.monospaced())
                     .foregroundColor(.secondary)
-                    .lineLimit(2)
             }
+            ForEach(record.lines, id: \.self) { Text(verbatim: $0).font(.body).foregroundColor(.secondary) }
+            ForEach(record.dataLines, id: \.self) { Text(verbatim: $0).font(.caption2.monospaced()).foregroundColor(.secondary) }
         }
+        // Without this the list cuts long names although the row has room.
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
+    }
+
+    /// "5,000 frames kept, 210 older not kept".
+    static func keptText(_ kept: Int, notKept: Int) -> String {
+        "\(BluetoothCardRows.grouped(kept)) frames kept, \(BluetoothCardRows.grouped(notKept)) older not kept"
     }
 
     /// Writes to the temporary directory only and removes the file once the share sheet finishes.
     private func export(_ format: Format) {
-        let records = bluetooth.log
+        let records = bluetooth.log, notKept = bluetooth.logNotKept
         guard !records.isEmpty else { showExportError = true; return }
         let fm = FileManager.default
         let stem = BLEAdvertisementLogExport.fileStem(now: Date())
@@ -122,11 +136,11 @@ struct BLEAdvertisementLogView: View {
             case .json:
                 url = fm.temporaryDirectory.appendingPathComponent("\(stem).json")
                 try? fm.removeItem(at: url)
-                try BLEAdvertisementLogExport.json(records).write(to: url, options: BLEAdvertisementLogExport.writeOptions)
+                try BLEAdvertisementLogExport.json(records, notKept: notKept).write(to: url, options: BLEAdvertisementLogExport.writeOptions)
             case .csv:
                 url = fm.temporaryDirectory.appendingPathComponent("\(stem).csv")
                 try? fm.removeItem(at: url)
-                try Data(BLEAdvertisementLogExport.csv(records).utf8).write(to: url, options: BLEAdvertisementLogExport.writeOptions)
+                try Data(BLEAdvertisementLogExport.csv(records, notKept: notKept).utf8).write(to: url, options: BLEAdvertisementLogExport.writeOptions)
             }
         } catch {
             showExportError = true

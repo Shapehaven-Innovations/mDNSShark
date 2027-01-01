@@ -23,6 +23,16 @@ final class FakeBLECentral: BLECentral {
     func startScan(allowDuplicates: Bool) { startCalls.append(allowDuplicates) }
     func stopScan() { stopCalls += 1 }
 
+    /// What iOS is connected to, and how often it was asked.
+    var connected: [BLESighting] = []
+    var system: [SystemConnection] = []
+    private(set) var connectedCalls = 0
+    func connectedPeripherals() -> [BLESighting] {
+        connectedCalls += 1
+        return connected
+    }
+    func systemConnections() -> [SystemConnection] { system }
+
     func readDeviceInformation(identifier: UUID, timeout: Duration) async -> Result<BLEDeviceInfo, BLEReadError> {
         readCalls.append(identifier)
         readTimeouts.append(timeout)

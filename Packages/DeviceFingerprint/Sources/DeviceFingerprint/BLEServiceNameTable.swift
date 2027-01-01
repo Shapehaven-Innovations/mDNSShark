@@ -19,6 +19,14 @@ public struct BLEServiceNameTable: Sendable {
 
     public func name(forUUID uuid: String) -> String? { names[Self.shortForm(uuid)] }
 
+    /// Every UUID the table names, in short form.
+    public var uuids: [String] { names.keys.sorted() }
+
+    /// True for the forms CoreBluetooth accepts; it raises an exception for any other.
+    public static func isWellFormed(_ uuid: String) -> Bool {
+        [4, 8].contains(uuid.utf8.count) ? uuid.utf8.allSatisfy { Character(UnicodeScalar($0)).isHexDigit } : UUID(uuidString: uuid) != nil
+    }
+
     /// Uppercases and collapses the Bluetooth base UUID form to its 4 digit short form.
     public static func shortForm(_ uuid: String) -> String {
         let upper = uuid.uppercased()

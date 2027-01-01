@@ -151,6 +151,19 @@ import DeviceFingerprint
         #expect(saved.fingerprint == BLEFingerprint(key: .matter(vendorID: 1, productID: 2, discriminator: 0x0ABC)))
     }
 
+    @Test func aNameCutByAnEarlierVersionStillMatches() {
+        let live = peripheral(name: String(repeating: "a", count: 80))
+        var saved = BLESavedDevice(peripheral: live, now: t0)
+        #expect(saved.matches(live))
+        saved.name = String(repeating: "a", count: 64)
+        #expect(saved.matches(live))
+        saved.companyID = 0x0075
+        #expect(!saved.matches(live))
+        saved.companyID = 0x004C
+        saved.name = String(repeating: "a", count: 63)
+        #expect(!saved.matches(live))
+    }
+
     @Test func mergeTakesMatterIDsFromOneEntry() throws {
         let store = tempStore()
         var target = BLESavedDevice(peripheral: peripheral(), now: t0)

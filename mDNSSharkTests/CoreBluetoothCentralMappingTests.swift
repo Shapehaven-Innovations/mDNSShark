@@ -12,6 +12,7 @@ import DeviceFingerprint
             CBAdvertisementDataIsConnectable: NSNumber(value: true)]
         let s = CoreBluetoothCentral.sighting(identifier: UUID(), advertisement: adv, rssi: NSNumber(value: -70), at: Date())
         // Overflow UUIDs are best effort per Apple and stay out of the advertised list.
+        #expect(s.fields.overflowServiceUUIDs == ["180F"])
         #expect(s.fields.localName == "Tile" && s.fields.serviceUUIDs == ["FEED"] && s.fields.serviceData["FEAA"] == Data([0x10]) && s.fields.txPower == -4 && s.fields.isConnectable == true && s.rssi == -70)
         #expect(s.fields.manufacturerData == Data([0x4C, 0x00]))
     }
@@ -36,6 +37,27 @@ import DeviceFingerprint
         let s = CoreBluetoothCentral.sighting(identifier: UUID(), advertisement: adv, rssi: NSNumber(value: -50), at: Date())
         #expect(s.fields.localName == nil && s.fields.manufacturerData == nil)
         #expect(s.fields.serviceUUIDs.isEmpty && s.fields.serviceData.isEmpty)
+    }
+
+    @Test func connectedDevicesAreAskedForOnceWhenThereAreNone() {
+        var asked: [[String]] = []
+        #expect(CoreBluetoothCentral.connected(at: Date()) { asked.append($0); return [] }.isEmpty)
+        #expect(asked.count == 1 && asked[0].contains("180D") && asked[0].contains("FE2C"))
+    }
+
+    @Test func aMalformedServiceIsNeverAskedFor() {
+        var asked: [[String]] = []
+        _ = CoreBluetoothCentral.connected(at: Date(), services: ["180D", "18", "no UUID"]) { asked.append($0); return [] }
+        #expect(asked == [["180D", "FE2C"]])
+    }
+
+    @Test func connectedDevicesSayWhichServicesTheyHave() {
+        let band = UUID(), other = UUID()
+        let found = CoreBluetoothCentral.connected(at: Date()) { services in
+            services.count > 1 ? [(band, "Band 5"), (other, nil)] : ["180D", "180F"].contains(services[0]) ? [(band, "Band 5")] : []
+        }
+        #expect(found.map(\.identifier) == [band, other] && found.allSatisfy { $0.isConnected && $0.rssi == 127 })
+        #expect(found[0].fields.cachedName == "Band 5" && found[0].fields.connectedServiceUUIDs == ["180D", "180F"] && found[1].fields.connectedServiceUUIDs.isEmpty)
     }
 
     @Test func hexFormatting() {

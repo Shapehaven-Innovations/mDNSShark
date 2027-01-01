@@ -41,14 +41,14 @@ public struct BLEFrameHint: Equatable, Sendable {
     public static let chipVendorCompanyIDs: Set<UInt16> = [0x0059, 0x02E5, 0x0211, 0x05D6, 0x02B0, 0x0094, 0x000A, 0x001D, 0x000F]
 
     /// `keys` are the short-form UUIDs of advertised services plus service data keys.
-    public static func hint(keys: Set<String>, serviceData: [String: Data] = [:], solicited: Set<String> = [], companyID: UInt16?,
-                            manufacturerPayload: [UInt8], memberOwner: (String) -> String? = { _ in nil },
+    public static func hint(keys: Set<String>, serviceData: [String: Data] = [:], solicited: Set<String> = [],
+                            companies: [(id: UInt16, payload: [UInt8])] = [], memberOwner: (String) -> String? = { _ in nil },
                             matchers: BLEMatcherTable = .bundled) -> BLEFrameHint? {
-        if companyID == 0x0075 {
-            if manufacturerPayload.starts(with: samsungBudsPrefix) {
+        for company in companies where company.id == 0x0075 {
+            if company.payload.starts(with: samsungBudsPrefix) {
                 return BLEFrameHint(label: "Samsung Galaxy Buds", kind: .earbuds, reason: "Sends a Samsung Galaxy Buds pairing frame")
             }
-            if manufacturerPayload.starts(with: samsungWatchPrefix) {
+            if company.payload.starts(with: samsungWatchPrefix) {
                 return BLEFrameHint(label: "Samsung Galaxy Watch", kind: .wearable, reason: "Sends a Samsung Galaxy Watch pairing frame")
             }
         }
@@ -61,7 +61,7 @@ public struct BLEFrameHint: Equatable, Sendable {
         for rule in services where keys.contains(rule.key) {
             return BLEFrameHint(label: rule.label, kind: rule.kind, reason: "Advertises service \(rule.key)")
         }
-        if let found = matchers.match(companyID: companyID, manufacturerPayload: manufacturerPayload, keys: keys, serviceDataKeys: Set(serviceData.keys)) {
+        if let found = matchers.match(companies: companies, keys: keys, serviceDataKeys: Set(serviceData.keys)) {
             return BLEFrameHint(label: found.label, kind: found.kind, reason: "Matches a published \(found.label) advertisement pattern")
         }
         // A peripheral that asks the phone to host ANCS or AMS is an accessory for an iPhone, not an iPhone.

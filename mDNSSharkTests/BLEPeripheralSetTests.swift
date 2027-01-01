@@ -517,6 +517,102 @@ struct BLEPeripheralSetTests {
         }
     }
 
+    // MARK: Elements kept from frame to frame
+
+    private func frame(_ id: UUID, at: TimeInterval, _ fields: BLEAdvertisementFields) -> BLESighting {
+        BLESighting(identifier: id, fields: fields, rssi: -60, at: t0 + at)
+    }
+
+    private func roam(_ id: UUID, _ service: String, at: TimeInterval) -> BLESighting {
+        frame(id, at: at, BLEAdvertisementFields(localName: "Roam", serviceUUIDs: [service]))
+    }
+
+    @Test func typeAndServicesStayWhenTheNextFrameHasNone() {
+        var set = BLEPeripheralSet()
+        let id = UUID()
+        ingest(&set, frame(id, at: 0, BLEAdvertisementFields(serviceUUIDs: ["1812"])))
+        for at in [1.0, 119] {
+            ingest(&set, frame(id, at: at, BLEAdvertisementFields()))
+            #expect(set.peripherals[0].kind == .inputDevice && set.peripherals[0].parsed.serviceUUIDs == ["1812"])
+        }
+    }
+
+    @Test func equalServicesNeverJoinRows() {
+        var set = BLEPeripheralSet()
+        let fields = BLEAdvertisementFields(serviceUUIDs: ["180F"], serviceData: ["FE95": Data([0x10, 0x20, 1, 2, 3])])
+        ingest(&set, frame(UUID(), at: 0, fields))
+        ingest(&set, frame(UUID(), at: 1, fields))
+        #expect(set.peripherals.count == 2)
+        #expect(set.reconcileQuietRows(now: t0 + 60).isEmpty && set.peripherals.count == 2)
+    }
+
+    @Test func aSplitGivesEachDeviceItsOwnServices() throws {
+        var set = BLEPeripheralSet()
+        let a = UUID(), b = UUID()
+        ingest(&set, roam(a, "180F", at: 0))
+        ingest(&set, roam(b, "1812", at: 0.5))
+        #expect(set.peripherals.map(\.parsed.serviceUUIDs) == [["180F", "1812"]])
+        ingest(&set, roam(a, "180F", at: 3.5))
+        let first = try #require(set.peripherals.first { $0.identifiers == [a] }), second = try #require(set.peripherals.first { $0.identifiers == [b] })
+        #expect(first.parsed.serviceUUIDs == ["180F"] && second.parsed.serviceUUIDs == ["1812"])
+        #expect(first.fields.serviceUUIDs == ["180F"] && second.fields.serviceUUIDs == ["1812"])
+        #expect(first.kind == .unknown && second.kind == .inputDevice)
+    }
+
+    @Test func threeSplitsInARowLeaveFourDevices() {
+        var set = BLEPeripheralSet()
+        let all = [(UUID(), "180F"), (UUID(), "1812"), (UUID(), "180D"), (UUID(), "180A")]
+        for (index, one) in all.enumerated() { ingest(&set, roam(one.0, one.1, at: Double(index) * 3)) }
+        #expect(set.peripherals.count == 1)
+        for index in 4...6 { ingest(&set, roam(all[0].0, "180F", at: Double(index) * 3)) }
+        #expect(set.peripherals.count == 4)
+        for (id, service) in all { #expect(set.peripherals.first { $0.identifiers == [id] }?.parsed.serviceUUIDs == [service]) }
+    }
+
+    @Test func manyIdentifiersShareOneStore() {
+        var set = BLEPeripheralSet()
+        for index in 0..<2_000 { ingest(&set, roam(UUID(), "180F", at: Double(index) * 0.01)) }
+        #expect(set.peripherals.count == 1 && set.peripherals[0].heard.count == 2_000)
+        var merged = BLEHeardElements()
+        for store in set.peripherals[0].heard.values { merged.merge(store) }
+        #expect(set.peripherals[0].allHeard == merged)
+    }
+
+    @Test func aNewIdentifierKeepsTheServicesOfTheRow() {
+        var set = BLEPeripheralSet()
+        ingest(&set, roam(UUID(), "180F", at: 0))
+        ingest(&set, frame(UUID(), at: 30, BLEAdvertisementFields(localName: "Roam")))
+        #expect(set.peripherals.count == 1 && set.peripherals[0].parsed.serviceUUIDs == ["180F"])
+    }
+
+    @Test func everyCompanyIsKeptAndJoins() {
+        var set = BLEPeripheralSet()
+        let a = UUID()
+        ingest(&set, sighting(a, name: "Lamp", company: 0x004C))
+        ingest(&set, sighting(a, name: "Lamp", company: 0x0075, at: t0 + 1))
+        #expect(set.peripherals[0].parsed.companies.map(\.id) == [0x004C, 0x0075] && set.peripherals[0].parsed.companyID == 0x004C)
+        ingest(&set, sighting(UUID(), name: "Lamp", company: 0x0075, at: t0 + 30))
+        #expect(set.peripherals.count == 1)
+        ingest(&set, sighting(UUID(), name: "Lamp", company: 0x0999, at: t0 + 31))
+        #expect(set.peripherals.count == 2)
+    }
+
+    @Test func aButtonPressDoesNotComeBack() {
+        var set = BLEPeripheralSet()
+        let id = UUID()
+        func labels() -> [String] { set.peripherals[0].parsed.sensor?.values.map(\.label) ?? [] }
+        ingest(&set, btHome(id, [0x3A, 0x01], at: 0))
+        for at in [60.0, 120, 180, 240, 299] {
+            ingest(&set, frame(id, at: at, BLEAdvertisementFields(txPower: 4)))
+            #expect(labels() == ["Button"])
+        }
+        ingest(&set, frame(id, at: 301, BLEAdvertisementFields(txPower: 4)))
+        ingest(&set, frame(id, at: 302, BLEAdvertisementFields(txPower: 8)))
+        #expect(labels().isEmpty)
+        ingest(&set, btHome(id, [0x3A, 0x01], at: 303))
+        #expect(labels() == ["Button"])
+    }
+
     @Test func lifecycleThresholds() {
         #expect(BLELifecycle.of(lastSeen: t0, now: t0 + 59, markedStale: false) == .live)
         #expect(BLELifecycle.of(lastSeen: t0, now: t0 + 60, markedStale: false) == .dim)
@@ -544,11 +640,17 @@ struct BLEPeripheralSetTests {
         #expect(set.peripherals[0].lastSeen == t0)
     }
 
-    @Test func ringBufferCapsAt32() {
+    @Test func historyKeeps120ReadingsAndCountsTheRest() {
         var ring = RSSIRingBuffer()
-        for i in 0..<40 { ring.append(i) }
-        #expect(ring.samples.count == 32)
-        #expect(ring.samples.first == 8)
+        for i in 0..<130 { ring.append(i) }
+        #expect(ring.samples.count == 120 && ring.samples.first == 10 && ring.total == 130)
+    }
+
+    @Test func sortingUsesTheLast32Readings() {
+        var set = BLEPeripheralSet()
+        let id = UUID()
+        for i in 0..<120 { ingest(&set, sighting(id, rssi: i < 88 ? -90 : -50, at: t0 + Double(i))) }
+        #expect(set.peripherals[0].smoothedRSSI == -50)
     }
 
     @Test func distanceBuckets() {

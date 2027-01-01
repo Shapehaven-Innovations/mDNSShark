@@ -38,6 +38,19 @@ enum BLECentralEvent: Equatable {
     case sighting(BLESighting)
 }
 
+/// A Classic Bluetooth device in use by the system, which CoreBluetooth never lists.
+struct SystemConnection: Hashable {
+    enum Kind { case audio, controller }
+    var kind: Kind
+    var name: String
+    /// The identifier of the audio route, as iOS gives it.
+    var uid: String?
+    /// The audio profile: A2DP, HFP or LE Audio.
+    var portType: String?
+    var vendorName: String?
+    var productCategory: String?
+}
+
 /// The seam between the view model and CoreBluetooth, so tests can drive scans with a fake.
 @MainActor
 protocol BLECentral: AnyObject {
@@ -45,6 +58,10 @@ protocol BLECentral: AnyObject {
     var powerState: BLEPowerState { get }
     func startScan(allowDuplicates: Bool)
     func stopScan()
+    /// The Low Energy devices iOS is connected to. They often stop advertising, so a scan misses them. Nothing is connected here.
+    func connectedPeripherals() -> [BLESighting]
+    /// The audio device and game controllers in use. Only read, so playback and input stay with the system.
+    func systemConnections() -> [SystemConnection]
     /// Connects, reads Device Information and Battery, and disconnects on every exit path.
     func readDeviceInformation(identifier: UUID, timeout: Duration) async -> Result<BLEDeviceInfo, BLEReadError>
 }
