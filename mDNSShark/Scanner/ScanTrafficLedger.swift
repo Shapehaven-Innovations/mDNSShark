@@ -22,12 +22,12 @@ final class ScanTrafficLedger: @unchecked Sendable {
     private var trimmed = 0
     private var cached: ScanTrafficFilter?
 
-    /// Returns an id for `setLocalPort`.
+    /// Returns an id for `setLocalPort`. The interface of a link-local address is left out, because packets do not carry it.
     @discardableResult
     func record(ip: String, port: Int, at date: Date = Date()) -> Int {
         lock.withLock {
             let id = trimmed + stored.count
-            stored.append(Probe(ip: ip, port: port, at: date))
+            stored.append(Probe(ip: String(ip.prefix { $0 != "%" }), port: port, at: date))
             // Trimmed in large steps, because dropping one probe from the front moves all others.
             if stored.count >= 2 * Self.maxProbes {
                 trimmed += stored.count - Self.maxProbes
