@@ -362,4 +362,11 @@ struct LANInventoryStoreTests {
         let onScreen = try ContinuousClock().measure { try store.save(changed) }
         #expect(onScreen < .milliseconds(50))
     }
+
+    @Test func theSavedPageSaysWhichScanItsValuesAreFrom() {
+        var values = LANLastObserved(name: "lamp.local")
+        #expect(SavedValues.origin(values) == "These are the values from the last scan that heard this device.")
+        (values.facts, values.checkedAt) = ([], t0)
+        #expect(SavedValues.origin(values) == "Name, address, manufacturer and type are from the last scan that heard this device. System, model, open ports and the values below them are from the last scan that checked it, \(t0.formatted(date: .abbreviated, time: .shortened)).")
+    }
 }

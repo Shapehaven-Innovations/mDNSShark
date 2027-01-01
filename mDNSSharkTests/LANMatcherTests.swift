@@ -423,10 +423,11 @@ struct LANMatcherTests {
             LANObservation(ip: "192.168.1.20", ipv4s: ["192.168.1.20"], hostNames: ["lamp.local"], seenAt: t0 + at,
                            probed: probed ? LANProbeSnapshot(open: [], refused: [], timedOut: [], certificates: [:]) : nil, sent: sent)
         }
-        let all = LANLastObserved(system: "Linux", model: "L1", openPorts: [22], facts: facts("Title", "A"), loginFacts: facts("Host key", "K"), loginCheckedAt: t0)
+        let all = LANLastObserved(system: "Linux", model: "L1", openPorts: [22], facts: facts("Title", "A"), loginFacts: facts("Host key", "K"), loginCheckedAt: t0, checkedAt: t0)
         let first = run([o(all, probed: true, at: 0)], []).records
         #expect(first.first?.lastObserved.facts == all.facts && first.first?.lastObserved.loginFacts == all.loginFacts)
         #expect(run([o(LANLastObserved(), probed: false, at: 10)], first).records.first?.lastObserved == first.first?.lastObserved)
+        #expect(first.first?.lastObserved.checkedAt == t0)
         // Asked and nothing came: the old values go, what a login check gave stays.
         let empty = run([o(LANLastObserved(openPorts: [], facts: []), probed: true, at: 20)], first).records.first?.lastObserved
         #expect(empty?.facts?.isEmpty == true && empty?.system == nil && empty?.openPorts == [] && empty?.loginFacts == all.loginFacts && empty?.loginCheckedAt == t0)

@@ -86,7 +86,7 @@ extension NetworkScanViewModel {
         if probed != nil {
             let earlier = earlierFacts(forAddresses: group), found = enrichments.flatMap(\.1.openPorts) + row.sweepOpenPorts
             sent.facts = DeviceFact.forSaving(row.facts.filter { $0.origin != SSHLoginMethods.Received.factOrigin && !earlier.contains($0) }, notKept: row.notKept)
-            (sent.system, sent.model, sent.openPorts) = (row.displayInferredOS, row.model, Set(found).sorted())
+            (sent.system, sent.model, sent.openPorts, sent.checkedAt) = (row.displayInferredOS, row.model, Set(found).sorted(), seenAt)
         }
         return LANObservation(rowID: row.id, name: name, ip: row.ipAddress, ipv4s: group.filter { !$0.contains(":") }.sorted(),
                               macs: macs, hostNames: hostNames, manufacturer: row.manufacturer, type: row.deviceType.rawValue,

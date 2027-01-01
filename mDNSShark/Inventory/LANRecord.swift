@@ -41,7 +41,7 @@ struct LANIdentifier: Codable, Equatable, Hashable {
     }
 }
 
-/// What the last scan that heard the device showed, for display when it is offline.
+/// What the last scans that heard and that probed the device showed, for display when it is offline.
 struct LANLastObserved: Codable, Equatable {
     var name: String?
     var ip: String?
@@ -55,12 +55,15 @@ struct LANLastObserved: Codable, Equatable {
     /// What the last answered login check received. A scan never clears it.
     var loginFacts: [DeviceFact]?
     var loginCheckedAt: Date?
+    /// The start of the last scan that probed the device, which `system`, `model`, `openPorts` and `facts` are from.
+    var checkedAt: Date?
 
     init(name: String? = nil, ip: String? = nil, manufacturer: String? = nil, type: String? = nil, system: String? = nil, model: String? = nil,
-         openPorts: [Int]? = nil, facts: [DeviceFact]? = nil, loginFacts: [DeviceFact]? = nil, loginCheckedAt: Date? = nil) {
+         openPorts: [Int]? = nil, facts: [DeviceFact]? = nil, loginFacts: [DeviceFact]? = nil, loginCheckedAt: Date? = nil,
+         checkedAt: Date? = nil) {
         (self.name, self.ip, self.manufacturer, self.type) = (name, ip, manufacturer, type)
         (self.system, self.model, self.openPorts, self.facts) = (system, model, openPorts, facts)
-        (self.loginFacts, self.loginCheckedAt) = (loginFacts, loginCheckedAt)
+        (self.loginFacts, self.loginCheckedAt, self.checkedAt) = (loginFacts, loginCheckedAt, checkedAt)
     }
 
     /// A received value of a wrong shape is nil and an unknown fact is counted, so neither costs the device.
@@ -76,6 +79,7 @@ struct LANLastObserved: Codable, Equatable {
         facts = (try? c.decode([SavedFact].self, forKey: .facts)).map(SavedFact.readable)
         loginFacts = (try? c.decode([SavedFact].self, forKey: .loginFacts)).map(SavedFact.readable)
         loginCheckedAt = try? c.decode(Date.self, forKey: .loginCheckedAt)
+        checkedAt = try? c.decode(Date.self, forKey: .checkedAt)
     }
 
     /// One element of a saved list, nil when this version cannot read it.
@@ -91,7 +95,7 @@ struct LANLastObserved: Codable, Equatable {
 
     /// Takes what a scan received: everything when it asked the device, otherwise only a login check.
     mutating func take(_ sent: LANLastObserved, probed: Bool) {
-        if probed { (system, model, openPorts, facts) = (sent.system, sent.model, sent.openPorts, sent.facts) }
+        if probed { (system, model, openPorts, facts, checkedAt) = (sent.system, sent.model, sent.openPorts, sent.facts, sent.checkedAt) }
         guard let login = sent.loginFacts else { return }
         // An answer without a host key adds to the one that is known.
         let earlier = login.contains { $0.appLabel == "Host key" } ? [] : (loginFacts ?? []).filter { old in !login.contains { $0.hasSameQuestion(as: old) } }
@@ -100,7 +104,7 @@ struct LANLastObserved: Codable, Equatable {
 
     /// Takes the received values of a record that is merged into this one, where this one has none.
     mutating func fill(from other: LANLastObserved) {
-        if facts == nil { (system, model, openPorts, facts) = (other.system, other.model, other.openPorts, other.facts) }
+        if facts == nil { (system, model, openPorts, facts, checkedAt) = (other.system, other.model, other.openPorts, other.facts, other.checkedAt) }
         if loginFacts == nil { (loginFacts, loginCheckedAt) = (other.loginFacts, other.loginCheckedAt) }
     }
 }

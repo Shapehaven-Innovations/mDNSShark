@@ -266,7 +266,7 @@ struct LANScanEvidenceTests {
         f.vm.apply(raw: [row])
         #expect(f.observation(ip)?.sent.facts == nil)
         f.settle(ip, [sent([("Title", "NAS"), ("Server", "old")], os: "Linux")], refused: [22])
-        #expect(f.observation(ip)?.sent == LANLastObserved(system: "Linux", model: "T1", openPorts: [80], facts: f.vm.devices[0].facts))
+        #expect(f.observation(ip)?.sent == LANLastObserved(system: "Linux", model: "T1", openPorts: [80], facts: f.vm.devices[0].facts, checkedAt: f.start))
         #expect(f.vm.devices[0].facts.count == 2)
         f.vm.resetForNewScan()
         f.vm.seedScanStart(f.start + 60)

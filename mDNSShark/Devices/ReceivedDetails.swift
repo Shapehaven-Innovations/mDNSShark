@@ -137,6 +137,13 @@ struct SavedValues: View {
         ForEach(loginGroups) { ReceivedGroup(group: $0) }
     }
 
+    /// Which scan the values of the card are from.
+    static func origin(_ values: LANLastObserved) -> String {
+        guard let checked = values.checkedAt else { return "These are the values from the last scan that heard this device." }
+        return "Name, address, manufacturer and type are from the last scan that heard this device. System, model, open ports and the values below them are from the last scan that checked it, "
+            + "\(checked.formatted(date: .abbreviated, time: .shortened))."
+    }
+
     private var loginGroups: [ReceivedDetails.Group] {
         let date = values.loginCheckedAt.map { ", checked \($0.formatted(date: .abbreviated, time: .shortened))" } ?? ""
         return ReceivedDetails.groups(values.loginFacts ?? []).map { group in
