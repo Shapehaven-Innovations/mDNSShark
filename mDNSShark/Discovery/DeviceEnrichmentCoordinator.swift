@@ -429,7 +429,7 @@ final class DeviceEnrichmentCoordinator {
         var facts = [fact(DeviceFact.incomplete, reply.incomplete.map { "\(path): \($0)" })]
         facts += reply.headers.map { fact($0.name, $0.value.isEmpty ? "(empty)" : $0.value, .header, isDeviceLabel: true) }
         if !wasRead {
-            facts.insert(fact("Status \(path)", reply.status.map(String.init)), at: 0)
+            facts.insert(fact("Status \(path)", reply.statusLine ?? reply.status.map(String.init)), at: 0)
             facts.append(fact("Body \(path)", HTTPBannerParser.text(reply.data), .page))
         }
         // Whatever it said, the port took the connection.

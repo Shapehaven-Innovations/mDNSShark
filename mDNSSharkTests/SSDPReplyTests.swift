@@ -240,10 +240,7 @@ struct SSDPReplyTests {
         listener.newConnectionHandler = { connection in
             connection.start(queue: .global())
             connection.receive(minimumIncompleteLength: 1, maximumLength: 4_096) { _, _, _, _ in
-                // URLSession can drop a body when the close comes together with it, so the close comes after.
-                connection.send(content: reply, completion: .contentProcessed { _ in
-                    DispatchQueue.global().asyncAfter(deadline: .now() + (closes ? 0.3 : 5)) { connection.cancel() }
-                })
+                connection.send(content: reply, contentContext: .finalMessage, isComplete: closes, completion: .contentProcessed { _ in })
             }
         }
         await withCheckedContinuation { ready in
@@ -261,14 +258,63 @@ struct SSDPReplyTests {
         let (listener, url) = try await serve(Data("HTTP/1.1 200 OK\r\nContent-Length: \(body.count)\r\n\r\n".utf8) + body)
         defer { listener.cancel() }
         let answer = await SSDPDescriptionFetcher().fetch(locationURL: url, timeout: 5)
-        #expect(answer.info?.modelName == "AC-1" && answer.reply?.incomplete == "Cut at 256 KB" && answer.reply?.data.count == 262_144)
+        #expect(answer.info?.modelName == "AC-1" && answer.reply?.incomplete == "Cut at 256 KB of 293 KB" && (262_000...262_144).contains(answer.reply?.data.count ?? 0))
     }
 
     @Test(arguments: [true, false]) func aDescriptionThatStopsKeepsItsStart(closes: Bool) async throws {
         let (listener, url) = try await serve(Data("HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\nContent-Length: 9000\r\n\r\n\(start)".utf8), closes: closes)
         defer { listener.cancel() }
         let answer = await SSDPDescriptionFetcher().fetch(locationURL: url, timeout: 1)
-        #expect(answer.info?.modelName == "AC-1" && answer.reply?.incomplete == (closes ? "Closed early" : "Ended at the timeout"))
+        #expect(answer.info?.modelName == "AC-1" && answer.reply?.incomplete == (closes ? "Closed early" : "Ended at the timeout") + ", 72 of 9,000 bytes")
+    }
+
+    @Test func aBodyThatArrivesWithTheCloseIsNeverLost() async throws {
+        let (listener, url) = try await serve(Data("HTTP/1.1 200 OK\r\nContent-Length: 9000\r\n\r\n\(start)".utf8))
+        defer { listener.cancel() }
+        let models = await withTaskGroup(of: String?.self) { group in
+            for _ in 0..<60 { group.addTask { await SSDPDescriptionFetcher().fetch(locationURL: url, timeout: 2).info?.modelName } }
+            return await group.reduce(into: [String?]()) { $0.append($1) }
+        }
+        #expect(models.count == 60 && models.allSatisfy { $0 == "AC-1" })
+    }
+
+    @Test func aShortReplyIsKeptAsSent() async throws {
+        let (listener, url) = try await serve(Data("HTTP/1.1 200 Fine\r\nx-ACME-id: 7\r\nSet-Cookie: a=1\r\nset-cookie: b=2\r\nContent-Length: 90\r\n\r\nshort".utf8))
+        defer { listener.cancel() }
+        let reply = try #require(await SSDPDescriptionFetcher().fetch(locationURL: url, timeout: 2).reply)
+        #expect(reply.headers.map(\.name) == ["x-ACME-id", "Set-Cookie", "set-cookie", "Content-Length"] && reply.data == Data("short".utf8))
+        #expect(DeviceEnrichmentCoordinator.enrichment(reply: reply, wasRead: false).facts.first?.value == "HTTP/1.1 200 Fine")
+    }
+
+    @Test func aChunkedBodyIsJoinedAndARedirectIsNotFollowed() async throws {
+        let (chunked, url) = try await serve(Data("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n".utf8), closes: false)
+        defer { chunked.cancel() }
+        #expect(try await LANFetch.data(for: URLRequest(url: url, timeoutInterval: 2)).data == Data("hello".utf8))
+        let (moved, start) = try await serve(Data("HTTP/1.1 302 Found\r\nLocation: \(url.absoluteString)\r\nContent-Length: 0\r\n\r\n".utf8))
+        defer { moved.cancel() }
+        #expect(try await LANFetch.data(for: URLRequest(url: start, timeoutInterval: 2)).status == 302)
+    }
+
+    @Test func aFetchEndsWhenItIsCancelledOrRefused() async throws {
+        let (listener, url) = try await serve(Data("HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n".utf8), closes: false)
+        let begun = Date(), fetch = Task { try await LANFetch.data(for: URLRequest(url: url, timeoutInterval: 9)) }
+        try await Task.sleep(for: .milliseconds(200))
+        fetch.cancel()
+        await #expect(throws: CancellationError.self) { try await fetch.value }
+        listener.cancel()
+        try await Task.sleep(for: .milliseconds(200))
+        await #expect(throws: (any Error).self) { try await LANFetch.data(for: URLRequest(url: url, timeoutInterval: 9)) }
+        #expect(Date().timeIntervalSince(begun) < 4)
+    }
+
+    @Test func aRequestIsWrittenWhole() throws {
+        var request = URLRequest(url: try #require(URL(string: "http://[fe80::1%25en0]:8080/a%20b?x=1%0d%0aY:2#c")))
+        request.httpMethod = "POST"
+        request.setValue("1", forHTTPHeaderField: "X-JNAP-Action")
+        request.httpBody = Data("{}".utf8)
+        #expect(String(data: LANFetch.bytes(of: request), encoding: .utf8) == "POST /a%20b?x=1%0d%0aY:2 HTTP/1.1\r\nHost: [fe80::1]:8080\r\nAccept: */*\r\nConnection: close\r\nX-JNAP-Action: 1\r\nContent-Length: 2\r\n\r\n{}")
+        let plain = URLRequest(url: try #require(URL(string: "http://192.0.2.1")))
+        #expect(String(data: LANFetch.bytes(of: plain), encoding: .utf8) == "GET / HTTP/1.1\r\nHost: 192.0.2.1\r\nAccept: */*\r\nConnection: close\r\n\r\n")
     }
 
     @Test func aFailedFetchIsAFactOfItsPort() async throws {
@@ -278,7 +324,7 @@ struct SSDPReplyTests {
         let fetched = DeviceEnrichmentCoordinator.enrichment(reply: try #require(answer.reply), wasRead: answer.info != nil)
         let port = try #require(url.port)
         #expect(answer.info == nil && fetched.source == .portBanner && fetched.manufacturer == nil && fetched.openPorts == [port])
-        #expect(fetched.facts.map { "\($0.label): \($0.value)" }.sorted() == ["Content-Length: 0", "Status /desc.xml?x=1: 401", "Www-Authenticate: Basic realm=x", "X-Empty: (empty)"])
+        #expect(fetched.facts.map { "\($0.label): \($0.value)" }.sorted() == ["Content-Length: 0", "Status /desc.xml?x=1: HTTP/1.1 401 Unauthorized", "WWW-Authenticate: Basic realm=x", "X-Empty: (empty)"])
         #expect(fetched.facts.allSatisfy { $0.port == port && ($0.isDeviceLabel ? $0.part == .header : $0.part == .other) })
 
         let wifi = DeviceEnrichment(mac: nil, manufacturer: "Google", inferredOS: nil, openPorts: [], source: .googleWifiDiscovery)
@@ -294,6 +340,6 @@ struct SSDPReplyTests {
         defer { listener.cancel() }
         let answer = await SSDPDescriptionFetcher().fetch(locationURL: url, timeout: 5)
         let facts = DeviceEnrichmentCoordinator.enrichment(reply: try #require(answer.reply), wasRead: answer.info != nil).facts
-        #expect(facts.filter { $0.part != .header }.map { "\($0.label): \($0.value)" } == ["Status /desc.xml?x=1: 200", "Body /desc.xml?x=1: no page"])
+        #expect(facts.filter { $0.part != .header }.map { "\($0.label): \($0.value)" } == ["Status /desc.xml?x=1: HTTP/1.1 200 OK", "Body /desc.xml?x=1: no page"])
     }
 }

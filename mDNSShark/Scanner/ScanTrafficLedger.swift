@@ -54,13 +54,6 @@ final class ScanTrafficLedger: @unchecked Sendable {
         }
     }
 
-    /// For probes sent through URLSession.
-    @discardableResult
-    func record(_ url: URL) -> Int? {
-        guard let host = url.host else { return nil }
-        return record(ip: host, port: url.port ?? (url.scheme?.lowercased() == "https" ? 443 : 80))
-    }
-
     /// The newest `maxProbes`, oldest first.
     func probes() -> [Probe] { lock.withLock { Array(stored.suffix(Self.maxProbes)) } }
 
