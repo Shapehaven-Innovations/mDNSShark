@@ -104,6 +104,7 @@ import DeviceFingerprint
         var fields = BLEAdvertisementFields(cachedName: "Band 5")
         fields.connectedServiceUUIDs = ["180D"]
         set.ingest(BLESighting(identifier: id, fields: fields, rssi: BLESighting.noReading, at: t0, isConnected: true), parsed: parser.parse(fields))
+        #expect(BluetoothCardView.identifiersText(set.peripherals[0]).hasSuffix(", connected, not heard"))
         #expect(values("Connection", set.peripherals[0]) == ["Connected to this iPhone\nChecked \(time(0))"])
         #expect(values("Services on the connected device", set.peripherals[0]) == ["Heart Rate (180D)"] && values("Services", set.peripherals[0]).isEmpty)
     }

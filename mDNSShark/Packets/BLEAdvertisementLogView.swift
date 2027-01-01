@@ -114,6 +114,8 @@ struct BLEAdvertisementLogView: View {
             ForEach(record.lines, id: \.self) { Text(verbatim: $0).font(.body).foregroundColor(.secondary) }
             ForEach(record.dataLines, id: \.self) { Text(verbatim: $0).font(.caption2.monospaced()).foregroundColor(.secondary) }
         }
+        // Without this the list cuts long names although the row has room.
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
     }
 

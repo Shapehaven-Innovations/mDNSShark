@@ -47,9 +47,11 @@ struct DetailRow: View {
 extension String {
     /// For display only: lets words longer than `limit` break anywhere, because iOS otherwise adds a hyphen that is not in the value.
     func wrappingWithoutHyphens(longerThan limit: Int) -> String {
-        split(separator: " ", omittingEmptySubsequences: false)
-            .map { $0.count > limit ? $0.map(String.init).joined(separator: "\u{200B}") : String($0) }
-            .joined(separator: " ")
+        split(separator: "\n", omittingEmptySubsequences: false).map { line in
+            line.split(separator: " ", omittingEmptySubsequences: false)
+                .map { $0.count > limit ? $0.map(String.init).joined(separator: "\u{200B}") : String($0) }
+                .joined(separator: " ")
+        }.joined(separator: "\n")
     }
 }
 

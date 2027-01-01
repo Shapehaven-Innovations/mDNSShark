@@ -78,6 +78,7 @@ struct ReceivedDetailsTests {
 
     @Test func longWordsWrapWithoutChangingTheValue() {
         #expect("a short one".wrappingWithoutHyphens(longerThan: 5) == "a short one")
+        #expect("one\ntwo\n".wrappingWithoutHyphens(longerThan: 5) == "one\ntwo\n")
         let shown = "id  3f9a51c0".wrappingWithoutHyphens(longerThan: 5)
         #expect(shown != "id  3f9a51c0")
         #expect(shown.replacingOccurrences(of: "\u{200B}", with: "") == "id  3f9a51c0")

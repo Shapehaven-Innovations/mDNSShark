@@ -73,10 +73,13 @@ struct BluetoothCardView: View {
             }
         }
         fold("Raw data", BluetoothCardRows.raw(p, now: now))
-        fold("Identifiers", [
-            .init(label: "Fingerprint", value: p.fingerprint == nil && p.parsed.stableAddress != nil ? "The address the device sends in its frames" : Self.fingerprintText(p.fingerprint)),
-            .init(label: "Identifiers", value: Self.identifiersText(p))
-        ])
+        // An audio device or controller that only the system told about has none.
+        if !p.isSystemOnly {
+            ReceivedFold(title: "Identifiers: \(p.identifierTraces.count)") {
+                DetailRow(label: "Fingerprint", value: p.fingerprint == nil && p.parsed.stableAddress != nil ? "The address the device sends in its frames" : Self.fingerprintText(p.fingerprint), literal: true)
+                DetailRow(label: "Identifiers", value: Self.identifiersText(p), literal: true)
+            }
+        }
         DetailRow(label: "First seen", value: p.firstSeen.formatted(date: .omitted, time: .standard))
         DetailRow(label: "Last seen", value: p.lastSeen.formatted(date: .omitted, time: .standard))
     }
@@ -181,7 +184,7 @@ struct BluetoothCardView: View {
     /// One line per CoreBluetooth identifier the row holds, newest first, so a split or merge can be traced.
     static func identifiersText(_ p: BLEPeripheral) -> String {
         p.identifierTraces.sorted { $0.value.joinedAt > $1.value.joinedAt }.map { id, trace in
-            "\(id.uuidString.prefix(8)) joined \(trace.joinedAt.formatted(date: .omitted, time: .standard)), \(trace.lastRSSI) dBm"
+            "\(id.uuidString.prefix(8)) joined \(trace.joinedAt.formatted(date: .omitted, time: .standard)), \(trace.hasAdvertised ? "\(trace.lastRSSI) dBm" : "connected, not heard")"
         }.joined(separator: "\n")
     }
 
