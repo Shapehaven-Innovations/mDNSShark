@@ -76,4 +76,22 @@ import DeviceFingerprint
         #expect(labels(shelly(first: 0x02)).contains("Address in its frames") && !labels(shelly(first: 0x02)).contains("Maker of the address"))
         #expect(labels(homeKit).contains("HomeKit device ID") && !labels(homeKit).contains("Maker of the address"))
     }
+
+    @Test func anAddressOnANFCTagFindsItsDevice() {
+        func reasons(_ addresses: [String], _ devices: [DiscoveredDevice], _ rows: [BLEPeripheral] = []) -> [String] {
+            BLELANLink.matches(addresses: addresses, peripherals: rows, devices: devices).map { "\($0.name): \($0.reason)" }
+        }
+        let tag = "00:00:5E:00:53:30", plug = device(mac: "00:00:5e:00:53:30")
+        #expect(reasons([tag], [plug, device("Other", mac: "00:00:5e:00:53:31")]) == ["Shelly Plus 1: LAN, same address"])
+        #expect(reasons([tag], [plug, device("Two", mac: "00:00:5e:00:53:30")]).isEmpty)
+        #expect(reasons([], [plug]).isEmpty)
+        // Broadcast and local addresses are nobody's.
+        #expect(reasons(["FF:FF:FF:FF:FF:FF", "02:00:5E:00:53:30"], [device(mac: "ff:ff:ff:ff:ff:ff"), device(mac: "02:00:5E:00:53:30")]).isEmpty)
+        let p = row([shelly()])
+        #expect(reasons([tag], [plug], [p]) == ["Shelly Plus 1: LAN, same address", "\(p.displayName): Bluetooth, same address"])
+        #expect(reasons([tag], [], [p, row([shelly()])]).isEmpty)
+        var speaker = row([homeKit])
+        speaker.system = [SystemConnection(kind: .audio, name: "Speaker", uid: "00:00:5E:00:53:30-tacl")]
+        #expect(reasons([tag], [], [speaker]) == ["\(speaker.displayName): Bluetooth, same address as the audio route"])
+    }
 }

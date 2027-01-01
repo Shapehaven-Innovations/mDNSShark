@@ -24,6 +24,47 @@ enum BLELANLink {
         return found
     }
 
+    /// A listed device that has an address an NFC tag holds.
+    enum AddressMatch: Identifiable {
+        case device(DiscoveredDevice)
+        case peripheral(BLEPeripheral, reason: String)
+
+        var id: UUID {
+            switch self {
+            case .device(let device): device.id
+            case .peripheral(let p, _): p.id
+            }
+        }
+        var name: String {
+            switch self {
+            case .device(let device): device.shownName
+            case .peripheral(let p, _): p.displayName
+            }
+        }
+        var reason: String {
+            switch self {
+            case .device: "LAN, same address"
+            case .peripheral(_, let reason): reason
+            }
+        }
+    }
+
+    /// At most one network device and one Bluetooth row; an address that two of a kind have names neither.
+    static func matches(addresses: [String], peripherals: [BLEPeripheral], devices: [DiscoveredDevice]) -> [AddressMatch] {
+        let wanted = Set(addresses.compactMap(globalAddress))
+        guard !wanted.isEmpty else { return [] }
+        let same = devices.filter { !keys($0).isDisjoint(with: wanted.map { .address($0) }) }
+        let rows = peripherals.compactMap { p -> AddressMatch? in
+            if p.parsed.frameIdentities.contains(where: { $0.kind == .hardwareAddress && globalAddress($0.value).map(wanted.contains) == true }) {
+                return .peripheral(p, reason: "Bluetooth, same address")
+            }
+            // Apple does not document the start of an audio route as an address.
+            let routes = p.system.compactMap { $0.uid.map { String($0.prefix(17)) } }.filter { $0.count(where: { $0 == ":" }) == 5 }
+            return routes.contains { globalAddress($0).map(wanted.contains) == true } ? .peripheral(p, reason: "Bluetooth, same address as the audio route") : nil
+        }
+        return (same.count == 1 ? [.device(same[0])] : []) + (rows.count == 1 ? rows : [])
+    }
+
     private enum Key: Hashable { case address(String), homeKit(String) }
 
     private static func key(_ identity: BLEFrameIdentity) -> Key? {

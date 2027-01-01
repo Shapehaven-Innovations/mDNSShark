@@ -96,7 +96,7 @@ import DeviceFingerprint
                 // (c) Every non-expired peripheral is listed exactly once, matching the status line count.
                 #expect(peripheralRows.count == nearby)
                 #expect(Set(peripheralRows.map(\.id)).count == nearby)
-            case .lan:
+            case .lan, .nfc:
                 #expect(peripheralRows.isEmpty)
             }
         }

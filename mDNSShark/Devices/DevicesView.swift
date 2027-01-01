@@ -21,6 +21,7 @@ struct DevicesView: View {
     @EnvironmentObject var bluetoothVM: BluetoothViewModel
     @EnvironmentObject var lanInventory: LANInventory
     @State private var filter: DevicesFilter = .lan
+    @StateObject private var nfcReader = NFCTagReader()
     @State private var path = NavigationPath()
     @State private var editingDevice: DiscoveredDevice?
     @State private var pendingDelete: PendingDelete?
@@ -43,6 +44,7 @@ struct DevicesView: View {
                 switch filter {
                 case .lan: lanList
                 case .bluetooth: bluetoothList
+                case .nfc: nfcList
                 }
             }
             .overlay(alignment: .bottomTrailing) {
@@ -152,7 +154,7 @@ struct DevicesView: View {
     private var filterPicker: some View {
         HStack(spacing: 8) {
             Picker("Show", selection: $filter) {
-                ForEach(DevicesFilter.allCases) { Text($0.rawValue).tag($0) }
+                ForEach(DevicesFilter.available) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
             .accessibilityLabel("Device filter")
@@ -249,6 +251,30 @@ struct DevicesView: View {
             onForget: { bluetoothVM.forgetSaved(entry.id) },
             onMerge: { target in bluetoothVM.mergeSaved(entry.id, into: target) })
             .deleteSwipes(delete(entry.displayName, asksFirst: true) { bluetoothVM.forgetSaved(entry.id) })
+    }
+
+    // MARK: NFC list
+
+    private var nfcList: some View {
+        List {
+            filterPicker
+            if nfcReader.tags.isEmpty {
+                ContentUnavailableView("No tags read yet", systemImage: "wave.3.right", description: Text("Hold the top of the iPhone to a tag.")).bareRow()
+            } else {
+                FoldableSection(title: "Read now", count: nfcReader.tags.count, folded: $folded) {
+                    BoxRows(items: nfcReader.tags) { tag in
+                        ZStack {
+                            NFCTagRowView(reading: tag.reading)
+                            NavigationLink(destination: NFCTagView(reader: nfcReader, tag: tag)) { EmptyView() }.opacity(0)
+                        }
+                    }
+                }
+            }
+            NFCScanButton(title: "Scan a tag", reader: nfcReader).bareRow(vertical: 12)
+            Text("iOS does not report payment cards to this app.").boxFooter()
+        }
+        .boxList()
+        .animation(.default, value: nfcReader.tags.map(\.id))
     }
 
     // MARK: Bluetooth list, status line and prompts
@@ -380,6 +406,8 @@ struct DevicesView: View {
                 Text(bluetoothVM.hasScannedThisSession ? "No Bluetooth devices nearby." : "Tap the Bluetooth button to list nearby devices.")
                     .foregroundColor(.secondary).padding(20)
             }
+        case .nfc:
+            EmptyView()
         }
     }
 }

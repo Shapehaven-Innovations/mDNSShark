@@ -18,6 +18,19 @@
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Used to read the FCC ID printed on a device label. Text is read on this iPhone and no image is saved.</string>
+	<key>NFCReaderUsageDescription</key>
+	<string>Used to read the NFC tag you hold the iPhone to and show what it contains. Nothing is written to the tag and nothing leaves your phone.</string>
+	<!-- Without these, iOS does not report ISO 7816 and FeliCa tags: the NDEF application; NDEF, FeliCa Lite and Japanese transit cards. -->
+	<key>com.apple.developer.nfc.readersession.iso7816.select-identifiers</key>
+	<array>
+		<string>D2760000850101</string>
+	</array>
+	<key>com.apple.developer.nfc.readersession.felica.systemcodes</key>
+	<array>
+		<string>12FC</string>
+		<string>88B4</string>
+		<string>0003</string>
+	</array>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_http._tcp</string>

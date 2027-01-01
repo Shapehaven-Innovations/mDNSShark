@@ -91,6 +91,9 @@ struct DevicesListPlan: Equatable {
                 Section(title: "", rows: live.filter { $0.savedID == nil }.map(Row.peripheral)),
                 Section(title: savedTitle, rows: live.filter { $0.savedID != nil }.map(Row.peripheral) + savedOnly.map(Row.saved)),
             ])
+        // The tags come from the reader, not from a scan.
+        case .nfc:
+            return DevicesListPlan(sections: [])
         }
     }
 }
