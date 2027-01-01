@@ -39,6 +39,8 @@ final class DeviceEnrichmentCoordinator {
         var portStates: PortStates?
         /// How fast the device answered the port scan, nil when it did not.
         var replyTime: TimeInterval?
+        /// The description that was asked for and got no answer.
+        var unanswered: URL?
     }
 
     let results = PassthroughSubject<Result, Never>()
@@ -134,7 +136,9 @@ final class DeviceEnrichmentCoordinator {
             enrichments += asusAnswers.own.map(Self.enrichment(asus:))
             enrichments += Self.incomplete(asusAnswers.incomplete, .asusDiscovery) + ownUnread(asusAnswers.unread, ip: ip, .asusDiscovery)
             for other in asusAnswers.others { sendPartial(ip: other.ip, Self.enrichment(asus: other.answer)) }
-            if let r = await jnapHnap {
+            let router = await jnapHnap
+            enrichments += router.replies.map { Self.enrichment(reply: $0, wasRead: router.info != nil && $0.url == router.replies.last?.url) }
+            if let r = router.info {
                 // Unlike UbiquitiDiscoveryProbe/ASUSDiscoveryProbe, this
                 // probe covers multiple vendors (Linksys, D-Link), so the
                 // vendor prefix comes from the reply itself, not a literal.
@@ -161,13 +165,9 @@ final class DeviceEnrichmentCoordinator {
                 enrichments.append(DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: os,
                                                      openPorts: [], source: .ttlGuess))
             }
-            var upnpName: String?
-            if let r = await ssdp {
-                upnpName = r.friendlyName
-                enrichments.append(DeviceEnrichment(mac: nil, manufacturer: r.manufacturer, inferredOS: nil,
-                                                     openPorts: Self.confirmedPorts(descriptionURL: locationURL), source: .ssdpDescription,
-                                                     facts: Self.facts(ssdp: r, origin: Self.origin(locationURL))))
-            }
+            let description = await ssdp
+            var upnpName = description?.info?.friendlyName
+            enrichments += Self.enrichments(description: description)
             let scan = await ports
             let scannedPorts = scan.open
             if !scannedPorts.isEmpty {
@@ -177,16 +177,16 @@ final class DeviceEnrichmentCoordinator {
             // Boards with this chip often serve a description without announcing it over SSDP.
             if upnpName == nil, let url = Self.unannouncedDescriptionURL(ip: ip, mac: arpMAC, openPorts: scannedPorts.map(\.port),
                                                                          described: enrichments.contains { $0.source == .ssdpDescription }),
-               let r = await limitedSSDPFetch(locationURL: url) {
-                upnpName = r.friendlyName
-                enrichments.append(DeviceEnrichment(mac: nil, manufacturer: r.manufacturer, inferredOS: nil, openPorts: [80],
-                                                     source: .ssdpDescription, facts: Self.facts(ssdp: r, origin: Self.origin(url))))
+               let answer = await limitedSSDPFetch(locationURL: url) {
+                upnpName = answer.info?.friendlyName
+                enrichments += Self.enrichments(description: answer)
             }
 
             // A scan restart cancels this task; its late answer must not land in the new scan's state.
             guard !Task.isCancelled else { return }
             results.send(Result(ip: ip, enrichments: enrichments, completesProbeSet: true, upnpName: upnpName, netBIOSName: Self.computerName(netBIOSAnswers.own),
-                                portStates: scan.states, replyTime: scan.replyTime))
+                                portStates: scan.states, replyTime: scan.replyTime,
+                                unanswered: description?.reply == nil ? locationURL : nil))
         }
         activeTasks[taskID] = task
     }
@@ -199,8 +199,7 @@ final class DeviceEnrichmentCoordinator {
     /// one-shot call frequently fires with `locationURL: nil` and the SSDP
     /// description never gets fetched even though a later `Device` update
     /// for the same IP does carry a valid `locationURL`. `NetworkScanViewModel`
-    /// calls this independently, once per IP, the first time any row for
-    /// that IP reveals a non-nil `locationURL`, regardless of whether
+    /// calls this once for each further `locationURL`, whether or not
     /// `enrich()` already fired for that IP via an earlier row.
     func enrichDescription(ip: String, locationURL: URL) {
         guard SSDPDescriptionFetcher.isLANLocalAddress(ip) else {
@@ -210,12 +209,10 @@ final class DeviceEnrichmentCoordinator {
         let taskID = UUID()
         let task = Task {
             defer { activeTasks.removeValue(forKey: taskID) }
-            guard let info = await limitedSSDPFetch(locationURL: locationURL) else { return }
-            let enrichment = DeviceEnrichment(mac: nil, manufacturer: info.manufacturer, inferredOS: nil,
-                                               openPorts: Self.confirmedPorts(descriptionURL: locationURL), source: .ssdpDescription,
-                                               facts: Self.facts(ssdp: info, origin: Self.origin(locationURL)))
+            let answer = await limitedSSDPFetch(locationURL: locationURL)
             guard !Task.isCancelled else { return }
-            results.send(Result(ip: ip, enrichments: [enrichment], completesProbeSet: false, upnpName: info.friendlyName))
+            results.send(Result(ip: ip, enrichments: Self.enrichments(description: answer), completesProbeSet: false, upnpName: answer?.info?.friendlyName,
+                                unanswered: answer?.reply == nil ? locationURL : nil))
         }
         activeTasks[taskID] = task
     }
@@ -234,7 +231,10 @@ final class DeviceEnrichmentCoordinator {
         let taskID = UUID()
         let task = Task {
             defer { activeTasks.removeValue(forKey: taskID) }
-            guard let info = await limitedGoogleWifiProbe(ip: ip) else { return }
+            let answer = await limitedGoogleWifiProbe(ip: ip)
+            guard let reply = answer.reply, !Task.isCancelled else { return }
+            let received = Self.enrichment(reply: reply, wasRead: answer.info != nil)
+            guard let info = answer.info else { return sendPartial(ip: ip, received) }
             // Deliberately NOT surfacing modelId/hardwareId as inferredOS:
             // this endpoint's real values are undocumented by Google and the
             // community-observed shape for modelId is a board codename
@@ -248,8 +248,7 @@ final class DeviceEnrichmentCoordinator {
             // mere presence confirms with confidence.
             let enrichment = DeviceEnrichment(mac: nil, manufacturer: "Google", inferredOS: nil,
                                                openPorts: [], source: .googleWifiDiscovery, facts: Self.facts(googleWifi: info))
-            guard !Task.isCancelled else { return }
-            results.send(Result(ip: ip, enrichments: [enrichment], completesProbeSet: false))
+            results.send(Result(ip: ip, enrichments: [enrichment, received], completesProbeSet: false))
         }
         activeTasks[taskID] = task
     }
@@ -260,12 +259,14 @@ final class DeviceEnrichmentCoordinator {
         activeTasks[taskID] = Task {
             defer { activeTasks.removeValue(forKey: taskID) }
             await limiter.acquire()
-            let info = await SamsungTVProbe.probe(ip: ip, timeout: googleWifiTimeout)
+            let answer = await SamsungTVProbe.probe(ip: ip, timeout: googleWifiTimeout)
             await limiter.release()
-            guard let info, !Task.isCancelled else { return }
+            guard let reply = answer.reply, !Task.isCancelled else { return }
+            let received = Self.enrichment(reply: reply, wasRead: answer.info != nil)
+            guard let info = answer.info else { return sendPartial(ip: ip, received) }
             let enrichment = DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: info.os.map { "\($0) (Samsung)" }, openPorts: [], source: .samsungTV,
                                               facts: Self.facts(.samsungTV, [("Name", info.name), ("Model", info.model), ("OS", info.os)]))
-            results.send(Result(ip: ip, enrichments: [enrichment], completesProbeSet: false, upnpName: info.name))
+            results.send(Result(ip: ip, enrichments: [enrichment, received], completesProbeSet: false, upnpName: info.name))
         }
     }
 
@@ -302,12 +303,6 @@ final class DeviceEnrichmentCoordinator {
             let replies = replies.map(\.answer)
             sendPartial(ip: ip, Self.enrichment(netBIOS: replies), netBIOSName: Self.computerName(replies))
         }
-    }
-
-    /// A 2xx description fetch is a real TCP connection to the LOCATION port, so it is the one port an SSDP reply confirms.
-    static func confirmedPorts(descriptionURL: URL?) -> [Int] {
-        guard let descriptionURL else { return [] }
-        return [descriptionURL.port ?? 80]
     }
 
     /// The path Espressif's own SSDP library serves its description at. Asked only of devices with that chip and an open port 80,
@@ -405,6 +400,33 @@ final class DeviceEnrichmentCoordinator {
         text.map { [DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: [], source: source, facts: facts(source, [(DeviceFact.incomplete, $0)]))] } ?? []
     }
 
+    /// What a fetch got beside the values its own reader takes, under the port that answered. An answer nobody could read also gives its
+    /// status and body. The path is the origin, so `merge` can tell it from the port's own answer.
+    static func enrichment(reply: LANReply, wasRead: Bool) -> DeviceEnrichment {
+        let port = reply.url.servicePort, path = reply.url.shortPath
+        func fact(_ label: String, _ value: String?, _ part: DeviceFact.Part = .other, isDeviceLabel: Bool = false) -> DeviceFact? {
+            DeviceFact(label: label, value: value, source: .portBanner, port: port, origin: path, part: part, isDeviceLabel: isDeviceLabel)
+        }
+        var facts = [fact(DeviceFact.incomplete, reply.incomplete.map { "\(path): \($0)" })]
+        facts += reply.headers.map { fact($0.name, $0.value.isEmpty ? "(empty)" : $0.value, .header, isDeviceLabel: true) }
+        if !wasRead {
+            facts.insert(fact("Status \(path)", reply.status.map(String.init)), at: 0)
+            facts.append(fact("Body \(path)", HTTPBannerParser.text(reply.data), .page))
+        }
+        // Whatever it said, the port took the connection.
+        return DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: [port], source: .portBanner, facts: facts.compactMap { $0 })
+    }
+
+    /// A description, and what came with it or instead of it. Empty when nothing answered.
+    static func enrichments(description answer: (info: SSDPDescriptionInfo?, reply: LANReply?)?) -> [DeviceEnrichment] {
+        guard let reply = answer?.reply else { return [] }
+        let description = answer?.info.map {
+            DeviceEnrichment(mac: nil, manufacturer: $0.manufacturer, inferredOS: nil, openPorts: [reply.url.servicePort], source: .ssdpDescription,
+                             facts: facts(ssdp: $0, origin: origin(reply.url)))
+        }
+        return [description].compactMap { $0 } + [enrichment(reply: reply, wasRead: description != nil)]
+    }
+
     static func facts(ubiquiti r: UbiquitiDiscoveryReply) -> [DeviceFact] {
         facts(.ubiquitiDiscovery, [("Model", r.model), ("Firmware", r.firmware), ("Host name", r.hostname), ("Serial", r.serial)])
     }
@@ -421,12 +443,33 @@ final class DeviceEnrichmentCoordinator {
         facts(.googleWifiDiscovery, [("Hardware ID", r.hardwareId), ("Model ID", r.modelId), ("Software", r.softwareVersion)])
     }
 
-    /// Tells two descriptions of one device apart by the port each came from.
-    static func origin(_ url: URL?) -> String? { url.map { "port \($0.port ?? 80)" } }
+    /// The `UDN` of each root device described, without those of the devices inside it.
+    static func rootUDNs(_ enrichments: [DeviceEnrichment]) -> [String] {
+        let named = enrichments.flatMap(\.facts).filter { $0.source == .ssdpDescription && $0.appLabel == "UDN" }
+        return named.filter { fact in fact.origin?.contains(/, device \d+$/) != true }.map(\.value)
+    }
 
+    /// Tells the descriptions of one device apart, also two on one port.
+    static func origin(_ url: URL) -> String { "port \(url.servicePort) \(url.shortPath)" }
+
+    /// The app's labels for the fields UPnP defines, in the order they are shown.
+    private static let upnpLabels = [
+        ("friendlyName", "Name"), ("manufacturer", "Manufacturer"), ("modelName", "Model"), ("modelNumber", "Model number"), ("modelDescription", "Description"),
+        ("deviceType", "Device type"), ("serialNumber", "Serial"), ("UDN", "UDN"), ("UPC", "UPC"), ("manufacturerURL", "Manufacturer URL"), ("modelURL", "Model URL"),
+        ("presentationURL", "Admin page")
+    ]
+
+    /// Every value of a description. An embedded device is a group of its own, so each name stays beside its own serial.
     static func facts(ssdp r: SSDPDescriptionInfo, origin: String? = nil) -> [DeviceFact] {
-        facts(.ssdpDescription, [("Name", r.friendlyName), ("Manufacturer", r.manufacturer), ("Model", r.modelName), ("Device type", r.deviceType),
-                                  ("Serial", r.serialNumber)], origin: origin)
+        let devices = r.devices.enumerated().flatMap { index, leaves -> [DeviceFact] in
+            let origin = index == 0 ? origin : [origin, "device \(index + 1)"].compactMap { $0 }.joined(separator: ", ")
+            let filled = leaves.filter { !$0.value.isEmpty }
+            let named = upnpLabels.compactMap { field in filled.first { $0.name == field.0 }.map { (label: field.1, leaf: $0) } }
+                + filled.filter { $0.name == "serviceType" }.map { (label: "Service", leaf: $0) }
+            return facts(.ssdpDescription, named.map { ($0.label, $0.leaf.value) }, origin: origin)
+                + leaves.facts(source: .ssdpDescription, origin: origin, known: Set(named.map(\.leaf.path)))
+        }
+        return devices + r.others.facts(source: .ssdpDescription, origin: origin) + facts(.ssdpDescription, [(DeviceFact.incomplete, r.leaves.incomplete)], origin: origin)
     }
 
     private static func facts(_ source: EnrichmentSource, _ values: [(String, String?)], origin: String? = nil) -> [DeviceFact] {
@@ -455,13 +498,13 @@ final class DeviceEnrichmentCoordinator {
         return await asusProbe.probe(ip: ip, pacer: udpPacer, timeout: probeTimeout)
     }
 
-    private func limitedJNAPHNAPProbe(ip: String) async -> JNAPHNAPInfo? {
+    private func limitedJNAPHNAPProbe(ip: String) async -> (info: JNAPHNAPInfo?, replies: [LANReply]) {
         await limiter.acquire()
         defer { Task { await limiter.release() } }
         return await jnapHnapProbe.probe(ip: ip, timeout: jnapHnapAttemptTimeout)
     }
 
-    private func limitedGoogleWifiProbe(ip: String) async -> GoogleWifiStatusInfo? {
+    private func limitedGoogleWifiProbe(ip: String) async -> (info: GoogleWifiStatusInfo?, reply: LANReply?) {
         await limiter.acquire()
         defer { Task { await limiter.release() } }
         return await googleWifiProbe.probe(ip: ip, timeout: googleWifiTimeout)
@@ -479,7 +522,7 @@ final class DeviceEnrichmentCoordinator {
         return await ttlProbe.probe(ip: ip, pacer: udpPacer, timeout: probeTimeout)
     }
 
-    private func limitedSSDPFetch(locationURL: URL?) async -> SSDPDescriptionInfo? {
+    private func limitedSSDPFetch(locationURL: URL?) async -> (info: SSDPDescriptionInfo?, reply: LANReply?)? {
         // Guarded here (rather than at the `async let` call site with an
         // Optional.map closure) because `async let`'s initializer must be a
         // direct async call expression; wrapping it in a synchronous

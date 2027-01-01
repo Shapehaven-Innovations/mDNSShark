@@ -620,12 +620,12 @@ struct DeviceHostMergeTests {
         #expect(Set(DeviceType.allCases.map(\.label)).count == DeviceType.allCases.count)
     }
 
-    @Test("the UPnP friendly name is read as plain text from the root device and capped at 64 characters")
+    @Test("the UPnP friendly name is read as plain text from the root device and whole")
     func friendlyNameParsing() {
         let xml = "<root><device><friendlyName>  Living\tRoom   TV </friendlyName><deviceList><device><friendlyName>Embedded</friendlyName></device></deviceList></device></root>"
         #expect(SSDPDeviceDescription.parse(Data(xml.utf8))?.friendlyName == "Living Room TV")
         let long = "<root><device><friendlyName>\(String(repeating: "x", count: 200))</friendlyName></device></root>"
-        #expect(SSDPDeviceDescription.parse(Data(long.utf8))?.friendlyName?.count == 64)
+        #expect(SSDPDeviceDescription.parse(Data(long.utf8))?.friendlyName?.count == 200)
     }
 
     @Test("a device on another network is flagged, one on the phone's subnet is not")

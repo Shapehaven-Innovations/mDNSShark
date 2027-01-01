@@ -168,6 +168,17 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         var isAssumed = false
         /// The SSDP `USN` header as received, set on SSDP rows; the inventory reads it to find the router's root device.
         var usn: String?
+        /// Who sent the SSDP reply behind this row.
+        var ssdpSender: String?
+        /// The headers of the reply, repeats joined; nil on a row that a reply only named.
+        var ssdpHead: HTTPBannerParser.Head? { didSet { ssdpFacts = ssdpHead?.ssdpFacts ?? [] } }
+        /// The reply as shown, made once because rows are merged several times a second.
+        var ssdpFacts: [DeviceFact] = []
+        /// On a sender's first row: the replies past the limit. On any row: the header lines past theirs.
+        var ssdpMore = 0, ssdpNotKept = 0
+        /// False on a row at an address or name that another device's reply only named.
+        var isHeardSSDP: Bool { serviceDomain == "ssdp" && (ssdpSender == nil || ssdpSender == resolvedIPAddress) }
+        var ssdpServers: [String] { ssdpHead?.all("server") ?? [ssdpServer].compactMap { $0 } }
         /// How this address answered the sweep's connection check, nil when it gave no answer or has not been asked.
         var sweepAnswer: SweepAnswer?
 
@@ -413,16 +424,10 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         
         let source = DispatchSource.makeReadSource(fileDescriptor: sock, queue: DispatchQueue.global())
         source.setEventHandler { [weak self] in
-            var buffer = [UInt8](repeating: 0, count: 1024)
-            let count = recv(sock, &buffer, buffer.count, 0)
-            if count > 0 {
-                let data = Data(buffer[0..<count])
-                if let response = String(data: data, encoding: .utf8) {
-                    self?.logger.info("Received SSDP response: \(response)")
-                    self?.parseSSDPResponse(response, token: token)
-                } else {
-                    self?.logger.debug("Received non-string SSDP data")
-                }
+            // The source fires again while datagrams wait, so a flood cannot hold the queue past the end of the scan.
+            for _ in 0..<64 {
+                guard let reply = UDPReplies.receive(sock) else { return }
+                self?.receiveSSDP(reply, token: token)
             }
         }
         source.setCancelHandler {
@@ -436,42 +441,66 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         }
     }
     
-    func parseSSDPResponse(_ response: String, token: Int) {
-        let lines = response.components(separatedBy: "\r\n")
-        var headers: [String: String] = [:]
-        for line in lines {
-            if let separatorRange = line.range(of: ":") {
-                let key = line[..<separatorRange.lowerBound].trimmingCharacters(in: .whitespaces).lowercased()
-                let value = line[separatorRange.upperBound...].trimmingCharacters(in: .whitespaces)
-                headers[key] = value
-            }
-        }
-        guard let location = headers["location"] else {
-            logger.debug("SSDP response missing LOCATION header: \(response)")
-            return
-        }
-        let usn = headers["usn"] ?? location
-        let server = headers["server"]
-        
+    static let maxSSDPReplies = 32
+    /// More than twice what is shown, so a hostile reply cannot slow every merge.
+    private static let maxSSDPLines = 128
+
+    /// Lists one datagram at the address that sent it. A `LOCATION` elsewhere gets a row of its own, never joined to the sender's.
+    func receiveSSDP(_ reply: UDPReplies.Reply, token: Int) {
+        var head = HTTPBannerParser.Head(reply.data)
+        let dropped = head.cut(to: Self.maxSSDPLines)
         DispatchQueue.main.async { [weak self] in
-            guard let self = self, token == self.scanToken else { return }
-            if !self.devices.contains(where: { $0.serviceName == usn && $0.serviceDomain == "ssdp" }) {
-                let device = Device(serviceName: usn, serviceDomain: "ssdp", serviceType: "ssdp")
-                device.ssdpServer = server
-                device.usn = headers["usn"]
-                if let url = URL(string: location), let host = url.host {
-                    // A DNS-named LOCATION has no address yet; keep the name so the row can attach by host or show as a service.
-                    if Self.isIPAddressLiteral(host) { device.resolvedIPAddress = host } else { device.hostName = host }
-                    device.port = url.port ?? 80
-                    device.locationURL = url
-                }
-                device.resolveSettled = true
-                self.devices.append(device)
-                self.logger.info("SSDP discovered device: \(usn) at \(location)")
-            }
+            guard let self, token == self.scanToken else { return }
+            if head.statusLine != nil { self.addSSDP(head, dropped: dropped, sender: reply.sender) } else { self.addUnreadSSDP(reply) }
         }
     }
-    
+
+    private func addSSDP(_ head: HTTPBannerParser.Head, dropped: Int, sender: String) {
+        let usn = head.first("usn"), location = head.first("location")
+        if let known = devices.first(where: { $0.ssdpSender == sender && $0.ssdpHead != nil && $0.usn == usn && $0.ssdpHead?.first("location") == location }) {
+            guard var joined = known.ssdpHead else { return }
+            known.ssdpNotKept += joined.add(head, limit: Self.maxSSDPLines)
+            known.ssdpHead = joined
+            return republishDevices()
+        }
+        guard let row = newSSDPRow(usn ?? location ?? "SSDP reply", sender: sender) else { return }
+        row.ssdpServer = head.first("server")
+        row.usn = usn
+        row.ssdpHead = head
+        row.ssdpNotKept = dropped
+        let url = location.flatMap(URL.init(string:))?.withCanonicalHost
+        row.locationURL = url
+        devices.append(row)
+        logger.info("SSDP reply from \(sender)")
+        guard let url, let host = url.host, host != sender else { row.port = url?.servicePort; return }
+        guard !devices.contains(where: { $0.ssdpSender == sender && !$0.isHeardSSDP && $0.locationURL == url }) else { return }
+        let named = Device(serviceName: usn ?? url.absoluteString, serviceDomain: "ssdp", serviceType: "ssdp")
+        // A DNS-named LOCATION has no address; its name lets the row attach by host or show as a service.
+        if Self.isIPAddressLiteral(host) { named.resolvedIPAddress = host } else { (named.hostName, named.friendlyName) = (host, row.ssdpServer) }
+        (named.ssdpSender, named.locationURL, named.port, named.resolveSettled) = (sender, url, url.servicePort, true)
+        devices.append(named)
+    }
+
+    private func addUnreadSSDP(_ reply: UDPReplies.Reply) {
+        let facts = [DeviceFact(label: "Reply not decoded", value: UDPReplies.text(reply, port: 1900), source: .ssdpReply)].compactMap { $0 }
+        guard !devices.contains(where: { $0.ssdpSender == reply.sender && $0.ssdpFacts == facts }), let row = newSSDPRow("SSDP reply", sender: reply.sender) else { return }
+        row.ssdpFacts = facts
+        devices.append(row)
+    }
+
+    /// Nil when the sender has as many rows as it may; the reply is counted instead.
+    private func newSSDPRow(_ name: String, sender: String) -> Device? {
+        let earlier = devices.filter { $0.ssdpSender == sender && $0.isHeardSSDP }
+        guard earlier.count < Self.maxSSDPReplies else {
+            earlier[0].ssdpMore += 1
+            republishDevices()
+            return nil
+        }
+        let row = Device(serviceName: name, serviceDomain: "ssdp", serviceType: "ssdp")
+        (row.ssdpSender, row.resolvedIPAddress, row.resolveSettled) = (sender, sender, true)
+        return row
+    }
+
     // MARK: - NetServiceDelegate
     /// Sent once per address found while the resolve runs to its timeout (see NetService.resolve(withTimeout:)), so the service
     /// stays alive here and the row is recomputed from every address known so far; release happens in didStop or didNotResolve.

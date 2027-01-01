@@ -78,8 +78,16 @@ struct DiscoveredDevice: Identifiable, Equatable {
     var probesSettled: Bool = false
     /// Every address seen for this device, raw as received: IPv4 first, then IPv6 (with its scope, if any).
     var addresses: [String] = []
-    /// The SSDP `SERVER` header as received (OS and product tokens), shown as its own field and never as a name.
-    var ssdpServer: String?
+    /// The SSDP `SERVER` headers as received (OS and product tokens), sorted, shown as their own field and never as a name.
+    var ssdpServers: [String] = []
+    var ssdpServer: String? {
+        get { ssdpServers.first }
+        set { ssdpServers = [newValue].compactMap { $0 } }
+    }
+    /// The `LOCATION` headers this device sent that name another address.
+    var ssdpLocations: [String] {
+        facts.filter { $0.source == .ssdpReply && $0.appLabel == "LOCATION" }.map(\.value).filter { URL(string: $0)?.withCanonicalHost.host.map { !([ipAddress] + addresses).contains($0) } ?? false }
+    }
     /// The name the router's DNS gives for this address, as received.
     var routerName: String?
     /// Seconds until the fastest answer to this scan's connection attempts.
@@ -131,7 +139,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
             && l.macAddress == r.macAddress && l.manufacturer == r.manufacturer
             && l.inferredOS == r.inferredOS && l.openPorts == r.openPorts
             && l.bonjourServices == r.bonjourServices
-            && l.probesSettled == r.probesSettled && l.addresses == r.addresses && l.ssdpServer == r.ssdpServer
+            && l.probesSettled == r.probesSettled && l.addresses == r.addresses && l.ssdpServers == r.ssdpServers
             && l.isOnLocalSubnet == r.isOnLocalSubnet && l.isDefaultGateway == r.isDefaultGateway && l.httpRedirectByPort == r.httpRedirectByPort
             && l.facts == r.facts && l.certificatesByPort == r.certificatesByPort
             && l.probeRefused == r.probeRefused
@@ -203,8 +211,8 @@ struct DiscoveredDevice: Identifiable, Equatable {
         let types = bonjourServices.map(\.serviceType)
         let viaBonjour = !types.isEmpty
         if viaBonjour { lines.append("Bonjour advertisement (\(Array(Set(types)).sorted().joined(separator: ", ")))") }
-        if ssdpServer != nil { lines.append("SSDP reply") }
-        if isOnLocalSubnet == false, viaBonjour, ssdpServer == nil {
+        if heardSSDP { lines.append("SSDP reply") }
+        if isOnLocalSubnet == false, viaBonjour, !heardSSDP {
             lines.append("Your router may be repeating this advertisement from another network (not confirmed).")
         }
         if probeRefused { lines.append("Skipped: not a private address") } else if isOnLocalSubnet == false {
@@ -291,10 +299,11 @@ struct DiscoveredDevice: Identifiable, Equatable {
     var recognitionEvidence: RecognitionEvidence {
         var evidence = RecognitionEvidence()
         for service in bonjourServices { evidence.addService(type: service.serviceType, name: service.serviceName, txt: service.txtRecords) }
-        evidence.add(.serverHeader, ssdpServer)
+        for server in ssdpServers { evidence.add(.serverHeader, server) }
         for fact in facts {
             switch fact.appLabel {
             case "Server": evidence.add(.serverHeader, fact.value)
+            case "ST" where fact.source == .ssdpReply, "USN" where fact.source == .ssdpReply: evidence.add(.searchTarget, fact.value)
             case "Title": evidence.add(.title, fact.value)
             case "Realm": evidence.add(.realm, fact.value)
             case "Banner" where fact.value.hasPrefix("SSH-"): evidence.add(.sshBanner, fact.value)
@@ -305,7 +314,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
             case "Heading": evidence.add(.heading, fact.value)
             case DeviceFact.computerName: evidence.add(.hostName, fact.value)
             case "Device type": evidence.add(.upnpType, fact.value)
-            case "Name", "Model": evidence.add(.productName, fact.value)
+            case "Name", "Model", "Model number": evidence.add(.productName, fact.value)
             default: break
             }
         }
@@ -349,7 +358,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
     private var osEvidence: OSEvidence {
         OSEvidence(manufacturer: manufacturer,
                    services: bonjourServices.map { .init(type: $0.serviceType, name: $0.serviceName, txt: $0.txtRecords) },
-                   serverHeaders: [ssdpServer].compactMap { $0 } + facts.filter { $0.appLabel == "Server" }.map(\.value),
+                   serverHeaders: ssdpServers + facts.filter { $0.appLabel == "Server" }.map(\.value),
                    productNames: facts.filter { $0.appLabel == "Name" }.map(\.value), hostNames: [hostname, routerName].compactMap { $0 })
     }
 

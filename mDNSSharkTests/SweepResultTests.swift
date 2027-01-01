@@ -181,15 +181,19 @@ struct SweepResultTests {
         #expect(scanner.devices.contains { $0.serviceName == "Live Host" })
     }
 
+    private func ssdp(_ ip: String) -> UDPReplies.Reply {
+        .init(data: Data("HTTP/1.1 200 OK\r\nLOCATION: http://\(ip)/d.xml\r\nUSN: a\r\n\r\n".utf8), sender: ip, ttl: nil)
+    }
+
     @Test func staleSSDPAppendIsIgnored() async {
         let scanner = NetworkScanner()
         scanner.isScanning = true
-        scanner.parseSSDPResponse("HTTP/1.1 200 OK\r\nLOCATION: http://192.0.2.7/d.xml\r\nUSN: stale\r\n\r\n", token: scanner.scanToken)
+        scanner.receiveSSDP(ssdp("192.0.2.7"), token: scanner.scanToken)
         // Cancelled while the append is still queued on the main queue.
         scanner.cancelScan()
         await mainQueueDrained()
         #expect(!lists(scanner, "192.0.2.7"))
-        scanner.parseSSDPResponse("HTTP/1.1 200 OK\r\nLOCATION: http://192.0.2.8/d.xml\r\nUSN: live\r\n\r\n", token: scanner.scanToken)
+        scanner.receiveSSDP(ssdp("192.0.2.8"), token: scanner.scanToken)
         await mainQueueDrained()
         #expect(lists(scanner, "192.0.2.8"))
     }

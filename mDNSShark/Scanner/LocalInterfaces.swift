@@ -117,6 +117,28 @@ enum LocalInterfaces {
         (address.split(separator: "%", maxSplits: 1).first.map(String.init) ?? address).lowercased()
     }
 
+    /// The one spelling of an IP address the system itself prints, with its zone; nil for anything else. A device can write one address in
+    /// many ways, and other parsers read a leading zero as octal, so nothing is checked or asked under the spelling received.
+    static func canonicalAddress(_ text: String) -> String? {
+        let parts = text.split(separator: "%", maxSplits: 1).map(String.init), bare = parts.first ?? text
+        var v4 = in_addr(), v6 = in6_addr(), out = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+        if inet_pton(AF_INET6, bare, &v6) == 1 {
+            let bytes = withUnsafeBytes(of: &v6) { Array($0) }
+            guard bytes.starts(with: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF]) else {
+                inet_ntop(AF_INET6, &v6, &out, socklen_t(out.count))
+                return String(cString: out) + (parts.count > 1 ? "%\(parts[1])" : "")
+            }
+            // "::ffff:192.0.2.1" is that IPv4 address.
+            return bytes.suffix(4).map(String.init).joined(separator: ".")
+        }
+        guard inet_pton(AF_INET, bare, &v4) == 1 else { return nil }
+        inet_ntop(AF_INET, &v4, &out, socklen_t(out.count))
+        return String(cString: out)
+    }
+
+    /// `canonicalAddress` without the zone, to compare addresses. Never displayed.
+    static func canonicalKey(_ address: String) -> String { canonicalAddress(addressMatchKey(address)) ?? addressMatchKey(address) }
+
     /// Interfaces that are up and running, not loopback and not point-to-point, with their numeric addresses.
     static func interfaces() -> [Interface] {
         var ifaddr: UnsafeMutablePointer<ifaddrs>?

@@ -15,29 +15,26 @@ import os
 final class GoogleWifiStatusProbe {
     private let logger = Logger(subsystem: "com.mDNSShark", category: "GoogleWifiStatusProbe")
 
-    func probe(ip: String, timeout: TimeInterval) async -> GoogleWifiStatusInfo? {
+    func probe(ip: String, timeout: TimeInterval) async -> (info: GoogleWifiStatusInfo?, reply: LANReply?) {
         guard SSDPDescriptionFetcher.isLANLocalAddress(ip) else {
             logger.debug("GoogleWifiStatusProbe: refusing non-LAN-local ip \(ip, privacy: .public)")
-            return nil
+            return (nil, nil)
         }
         // IPv4 only for now, same documented limitation as JNAPHNAPProbe.
         guard !ip.contains(":") else {
             logger.debug("GoogleWifiStatusProbe: IPv6 not yet supported, skipping \(ip, privacy: .public)")
-            return nil
+            return (nil, nil)
         }
-        guard let url = URL(string: "http://\(ip)/api/v1/status") else { return nil }
+        guard let url = URL(string: "http://\(ip)/api/v1/status") else { return (nil, nil) }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.timeoutInterval = timeout
         do {
-            let (data, response) = try await LANFetch.data(for: request)
-            guard let httpResponse = response as? HTTPURLResponse, (200...299).contains(httpResponse.statusCode) else {
-                return nil
-            }
-            return GoogleWifiStatusParser.parse(data)
+            let reply = try await LANFetch.data(for: request)
+            return (reply.isOK ? GoogleWifiStatusParser.parse(reply.data) : nil, reply)
         } catch {
             logger.debug("GoogleWifiStatusProbe: fetch failed for \(ip, privacy: .public): \(error.localizedDescription)")
-            return nil
+            return (nil, nil)
         }
     }
 }

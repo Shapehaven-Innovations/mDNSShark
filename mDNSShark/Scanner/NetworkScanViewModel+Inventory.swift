@@ -47,7 +47,7 @@ extension NetworkScanViewModel {
         let ownAddresses = Set(ownRows.flatMap { $0.resolvedAddresses.union([$0.resolvedIPAddress].compactMap { $0 }) })
         let enrichments = ownAddresses.sorted().flatMap { address in (rawEnrichmentsByIP[address] ?? []).map { (address, $0) } }
 
-        let answeredTCPOrSSDP = rows.contains { $0.sweepAnswer != nil || $0.serviceDomain == "ssdp" }
+        let answeredTCPOrSSDP = rows.contains { $0.sweepAnswer != nil || $0.isHeardSSDP }
             || enrichments.contains { !$0.1.openPorts.isEmpty }
         func fresh(_ entry: ARPTableEntry) -> Bool {
             entry.isFresh(since: seenAt, maxAge: arpMaxAgeSeconds) || answeredTCPOrSSDP
@@ -69,7 +69,7 @@ extension NetworkScanViewModel {
         if heard.isEmpty {
             answered = !macs.isEmpty || enrichments.contains { !$0.1.openPorts.isEmpty }
         } else {
-            answered = heard.contains { ($0.serviceType.hasPrefix("_") && $0.resolvedIPAddress != nil) || $0.serviceDomain == "ssdp" || $0.sweepAnswer != nil }
+            answered = heard.contains { ($0.serviceType.hasPrefix("_") && $0.resolvedIPAddress != nil) || $0.isHeardSSDP || $0.sweepAnswer != nil }
                 || enrichments.contains { $0.1.source != .arpTableLookup && $0.1.source != .ttlGuess || !$0.1.openPorts.isEmpty }
                 || group.contains { address in entries.first { $0.ipAddress == address }?.isFresh(since: seenAt, maxAge: arpMaxAgeSeconds) == true }
         }
@@ -132,7 +132,9 @@ extension NetworkScanViewModel {
         let mac = hidden ? nil : lookup?.mac.flatMap(LANMatcher.normalizeMAC)
         var udns: [String] = []
         if let gateway {
-            for row in raw where row.serviceDomain == "ssdp" && row.locationURL?.host == gateway {
+            // Any device can name the gateway's address in its LOCATION, so only what the gateway sent or serves counts.
+            udns = Array(Set(DeviceEnrichmentCoordinator.rootUDNs(rawEnrichmentsByIP[gateway] ?? []))).sorted()
+            for row in raw where row.isHeardSSDP && row.resolvedIPAddress == gateway {
                 guard let usn = row.usn, usn.lowercased().hasSuffix("::upnp:rootdevice"),
                       let udn = usn.components(separatedBy: "::").first, !udn.isEmpty, !udns.contains(udn) else { continue }
                 udns.append(udn)

@@ -137,6 +137,7 @@ struct OffNetworkProbeTests {
         var d = DiscoveredDevice(hostname: "h", ipAddress: ip, bonjourServices: types.map { BonjourService(serviceType: $0, serviceName: "n", port: 1) })
         d.isOnLocalSubnet = onLocal
         d.ssdpServer = ssdp
+        d.heardSSDP = ssdp != nil
         return d
     }
 
