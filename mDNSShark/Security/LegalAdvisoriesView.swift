@@ -9,7 +9,7 @@ struct LegalAdvisoriesView: View {
         List {
             BoxSection("Your data") {
                 Label {
-                    Text("Security checks run entirely on this device. Refresh CISA Data downloads CISA's public catalog and sends names of device makers seen on your network in the last 30 days to NIST's vulnerability database (NVD). Addresses, device names and scan results are not sent. Saved device names, notes and scan change history stay on this device and in your device backups, and can be deleted in Settings.")
+                    Text("Security checks run entirely on this device. Refresh CISA Data downloads CISA's public catalog and sends names of device makers seen on your network in the last 30 days to NIST's vulnerability database (NVD). Addresses, device names and scan results are not sent. Saved device names, notes, the last values each device sent and scan change history stay on this device and in your device backups, and can be deleted in Settings.")
                 } icon: {
                     Image(systemName: "lock.shield.fill").foregroundColor(AppColors.secure)
                 }

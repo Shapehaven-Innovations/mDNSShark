@@ -699,7 +699,7 @@ struct SettingsView: View {
         } header: {
             InfoTitle("LAN Devices", points: [
                 "Name endings are .lan and .local. When off, printer.lan is listed as printer in Devices and Topology.",
-                "Saved names, icons and notes stay on this device and in your device backups.",
+                "Saved names, icons, notes and the last values each device sent stay on this device and in your device backups.",
                 "Change history (ports, certificates, when a device was not seen) is stored with them.",
                 "Bluetooth saved devices are not affected."
             ])
