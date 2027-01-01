@@ -16,6 +16,48 @@ public struct SSHLoginMethods {
         case failed(String)
     }
 
+    /// What the server said on the way, whatever the outcome.
+    public struct Received: Equatable, Sendable {
+        public var hostKeyType: String?
+        /// As OpenSSH prints it: base64 without padding.
+        public var hostKeySHA256: String?
+        public var banner: String?
+        /// The reason number and the text of a server that ended the connection.
+        public var disconnect: String?
+        public var extensions: [String: String] = [:]
+        /// True when the refusal says that a further method is needed after this one.
+        public var partialSuccess = false
+
+        public init() {}
+
+        /// Keeps what one message holds, if it is complete.
+        mutating func read(_ payload: [UInt8]) {
+            var reader = Reader(payload.dropFirst())
+            switch payload.first {
+            case 1:
+                guard let code = reader.number() else { return }
+                disconnect = [String(code), reader.string().map { SSHKexInit.text($0) }].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ": ")
+            case 7:
+                _ = reader.number()
+                // A flood of names cannot fill memory; what a row keeps is limited below this, and counted.
+                while extensions.count < DeviceFact.maxPerDevice, let name = reader.string(), let value = reader.string() { extensions[SSHKexInit.text(name)] = SSHKexInit.text(value) }
+            case 31:
+                guard let blob = reader.string() else { return }
+                var key = Reader(blob[...])
+                hostKeyType = key.string().map { SSHKexInit.text($0) }
+                hostKeySHA256 = Data(SSHLoginMethods.sha256(blob)).base64EncodedString().replacingOccurrences(of: "=", with: "")
+            case 51:
+                if reader.string() != nil { partialSuccess = reader.byte() == 1 }
+            case 53:
+                guard let text = reader.string(), (banner?.utf8.count ?? 0) < SSHKexInit.maxBytes else { return }
+                banner = (banner ?? "") + SSHKexInit.text(text)
+            default: break
+            }
+        }
+    }
+
+    public private(set) var received = Received()
+
     /// The user name in the request, chosen so the line in the device's log explains itself.
     public static let userName = "mdnsshark"
 
@@ -78,6 +120,8 @@ public struct SSHLoginMethods {
 
     private mutating func handle(_ payload: [UInt8], _ out: inout [UInt8]) -> Outcome? {
         guard let type = payload.first else { return .failed("Unreadable SSH packet") }
+        // The reply to a wrong guess is not ours.
+        if !(step == .kexReply && skipsGuess) { received.read(payload) }
         // Ignore, unimplemented, debug and extension info may come at any time.
         if [2, 3, 4, 7].contains(type) { return nil }
         if type == 1 { return .failed("The server ended the connection") }
@@ -119,7 +163,8 @@ public struct SSHLoginMethods {
     }
 
     private func kexInit() -> [UInt8] {
-        let lists = [Self.kexNames, Self.hostKeyNames, Self.cipherNames, Self.cipherNames, Self.macNames, Self.macNames, ["none"], ["none"], [], []]
+        // The last name asks for the extension list (RFC 8308); it is never chosen.
+        let lists = [Self.kexNames + ["ext-info-c"], Self.hostKeyNames, Self.cipherNames, Self.cipherNames, Self.macNames, Self.macNames, ["none"], ["none"], [], []]
         return [20] + (0..<16).map { _ in UInt8.random(in: 0...255) } + lists.flatMap { Self.string(Array($0.joined(separator: ",").utf8)) } + [0, 0, 0, 0, 0]
     }
 
@@ -214,13 +259,16 @@ public struct SSHLoginMethods {
 
         mutating func byte() -> UInt8? { rest.popFirst() }
 
-        mutating func string() -> [UInt8]? {
+        mutating func number() -> Int? {
             guard rest.count >= 4 else { return nil }
-            let length = rest.prefix(4).reduce(0) { $0 << 8 | Int($1) }
-            guard length <= rest.count - 4 else { return nil }
-            let value = Array(rest.dropFirst(4).prefix(length))
-            rest = rest.dropFirst(4 + length)
-            return value
+            defer { rest = rest.dropFirst(4) }
+            return rest.prefix(4).reduce(0) { $0 << 8 | Int($1) }
+        }
+
+        mutating func string() -> [UInt8]? {
+            guard let length = number(), length <= rest.count else { return nil }
+            defer { rest = rest.dropFirst(length) }
+            return Array(rest.prefix(length))
         }
     }
 

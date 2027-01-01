@@ -96,4 +96,13 @@ struct ReceivedDetailsTests {
         #expect(DeviceFact(label: "Title", value: "\u{202E}gnp.exe", source: .portBanner, port: 80)?.value == "gnp.exe")
         #expect(DeviceFact(label: "Title", value: "\u{202E}\u{0}", source: .portBanner, port: 80) == nil)
     }
+
+    @Test func theRestOfACertificateIsBehindTheFold() throws {
+        var device = try #require(X509Summary.make(der: CertificateFixture.rsa1024))
+        device.chain = [TLSCertificateSummary(subjectCN: "Acme Device CA", issuerCN: "Acme Root", sha256: "bb", isSelfSigned: false)]
+        #expect(ReceivedDetails.named("Organization", in: device) == "Acme Cameras Ltd" && ReceivedDetails.named("Unit", in: device) == "NVR")
+        let rows = ReceivedDetails.more(device)
+        #expect(rows.map(\.label) == ["Serial", "Key", "Signature", "Country", "1.3.6.1.4.1.99999.1", "Issuer: Organization", "Extensions"] && rows.first?.value == "0a1b2c")
+        #expect(ReceivedDetails.more(TLSCertificateSummary(sha256: "aa", isSelfSigned: true)).isEmpty)
+    }
 }

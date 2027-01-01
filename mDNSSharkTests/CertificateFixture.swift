@@ -1,0 +1,67 @@
+import Foundation
+import Security
+
+/// Made-up certificates of "nvr.example", signed by the made-up "Acme Device CA".
+enum CertificateFixture {
+    /// RSA 1024, with a name of every kind and two private object identifiers.
+    static let rsa1024 = data("""
+    MIIC9DCCAdygAwIBAgIDChssMA0GCSqGSIb3DQEBCwUAMC4xEzARBgNVBAoMCkFjbWUgVHJ1c3QxFzAVBgNVBAMMDkFjbWUgRGV2aWNlIENBMB4XDTI3MDEwMTAwMzEyMFoXDTQ2MDkxODAwMzEyMF
+    owXzELMAkGA1UEBhMCVVMxGTAXBgNVBAoMEEFjbWUgQ2FtZXJhcyBMdGQxDDAKBgNVBAsMA05WUjEUMBIGA1UEAwwLbnZyLmV4YW1wbGUxETAPBgkrBgEEAYaNHwEMAngxMIGfMA0GCSqGSIb3DQEB
+    AQUAA4GNADCBiQKBgQCtdoAHpbfUoG649vJQKg5lxcHFZUHD4wFRUXKCXfLskl2xTNd3FKgGwl0G8rRO6F/3y48KxjjeaaxztkiQRhnIFJ0zxpR4d4uOzTnJ85pqnjdYxK4nJB2owivbUeWKSvnJHM
+    LVJwwbhOef9jIDn1Zl2WeWJu4OCRb3y1P891ZgFQIDAQABo24wbDBJBgNVHREEQjBAggtudnIuZXhhbXBsZYcEwAACCYYNdXJuOnV1aWQ6MDAwMYEPb3BzQGV4YW1wbGUuY29toAsGAyoDBKAEDAJo
+    aTAOBgNVHQ8BAf8EBAMCB4AwDwYJKwYBBAGGjR8CBAIFADANBgkqhkiG9w0BAQsFAAOCAQEAErxrUPkOcb+pBef/XSnrvPp6PnDHj6FCSxQ1W/HiY6fy9POSn+8cSOhIv9pPW48WT/9Dekrdx0lrs/
+    TUgSfCj2Gpacp+i0YkvzTELVOuM8HHmJS/78E1is7RiD70bFcBLlex1TcaKf1UreAw1F2QogHqCiqkekNVS7WKfnniQLoXc5szDwK5bnR2m4doKhJARawXtU6Sp8wP5PUse92s9zP0M74PIbH+/DuQ
+    ZRwukyroJ+2KX8hL002OH9SCmhtHGXFIBKJvfWxBeecNk1B6xUUqfhhp8EPIWKgkj3+cImDZVZ0ByPaEcO+iQQHRiQ+TdjArMRALgv96JoOxhsVgCw==
+    """)
+    static let ed25519 = data("""
+    MIICUDCCATigAwIBAgIBATANBgkqhkiG9w0BAQsFADAuMRMwEQYDVQQKDApBY21lIFRydXN0MRcwFQYDVQQDDA5BY21lIERldmljZSBDQTAeFw0yNzAxMDEwMDMxMjBaFw00NjA5MTgwMDMxMjBaMF
+    8xCzAJBgNVBAYTAlVTMRkwFwYDVQQKDBBBY21lIENhbWVyYXMgTHRkMQwwCgYDVQQLDANOVlIxFDASBgNVBAMMC252ci5leGFtcGxlMREwDwYJKwYBBAGGjR8BDAJ4MTAqMAUGAytlcAMhAMmdW8Ol
+    67NGlsRl/2TinEhV8GOy9J5S9IqedKpeBOhqo0IwQDAdBgNVHQ4EFgQUMVnR65xqr0xta+v7U99lm/TzztgwHwYDVR0jBBgwFoAULdVwaXmQ7VGVedLO+HvUpyHSGAIwDQYJKoZIhvcNAQELBQADgg
+    EBAAMiR5dLMTnerXZmVSPGVA7BfafVbHRMY9Akuf/Ftu0tkf6/xIuDIXnQ28OxstwcTa2jYB92CHMaYov53fz0YvE6pIyGPp0eeht6imIqhLl3MNQQqxk707qHt+f2F+x4lhgSNpvOBa6e8e1B3RWe
+    T46uuLXWj3GCFEvVyIQgvN3OETw203n4kkTb6DFpjuSxIKtIyecpOPqCZAQepBebQXrEuejiQ+ThVUl/DzX2adopl1KIlHKCbQkfV8tdtHLYXrjQwycve3my+fRwNsXNPphrP+outH2EXRheYwpjYB
+    xKQo4GD/tGZLyKS7/pf1ko8yfbYY1Q8QAoxaRSCXmL3mk=
+    """)
+    /// The same device with an RSA 2048 key, and its issuer.
+    private static let identity = data("""
+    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
+    """)
+
+    static func serverIdentity() -> sec_identity_t? {
+        var items: CFArray?
+        guard SecPKCS12Import(identity as CFData, [kSecImportExportPassphrase as String: "test"] as CFDictionary, &items) == errSecSuccess,
+              let item = (items as? [[String: Any]])?.first, let found = item[kSecImportItemIdentity as String], let chain = item[kSecImportItemCertChain as String] as? [SecCertificate] else { return nil }
+        // A failed import has returned already, so this is the identity. Its own certificate is sent first anyway.
+        return sec_identity_create_with_certificates(found as! SecIdentity, Array(chain.dropFirst()) as CFArray) // swiftlint:disable:this force_cast
+    }
+
+    private static func data(_ text: String) -> Data { Data(base64Encoded: text, options: .ignoreUnknownCharacters) ?? Data() }
+}

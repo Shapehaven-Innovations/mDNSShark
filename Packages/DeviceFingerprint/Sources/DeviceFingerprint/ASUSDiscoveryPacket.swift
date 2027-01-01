@@ -8,6 +8,8 @@ public struct ASUSDiscoveryReply: Sendable {
     public let model: String?             // ASUS ProductID, e.g. "RT-AC68U"
     public let firmwareVersion: String?
     public let ssid: String?
+    /// Every field with its label. A text that is no UTF-8 shows its bytes.
+    public let fields: [(label: String, value: String)]
 }
 
 /// Encoder/decoder for ASUS's `infosvr` discovery-protocol wire format
@@ -36,14 +38,14 @@ public struct ASUSDiscoveryReply: Sendable {
 ///                 PacketType(1) = 0x16 (NET_PACKET_TYPE_RES) on a reply
 ///                 OpCode(2, LE) = 0x001F (echoes NET_CMD_ID_GETINFO)
 ///                 Info(4, LE)   = transaction id (unused here)
-///   offset 8    PrinterInfo[128]   (unused by us)
+///   offset 8    PrinterInfo[128]
 ///   offset 136  SSID[32]
-///   offset 168  NetMask[32]        (unused by us)
+///   offset 168  NetMask[32]
 ///   offset 200  ProductID[32]      -> model
 ///   offset 232  FirmwareVersion[16]
-///   offset 248  OperationMode[1]   (unused by us)
+///   offset 248  OperationMode[1]
 ///   offset 249  MacAddress[6]      (raw bytes, not a string)
-///   offset 255  sw_mode[1]         (unused by us)
+///   offset 255  sw_mode[1]         (missing in a reply of 255 bytes)
 ///
 /// Every string field is a fixed-width buffer holding a NUL-terminated C
 /// string (`strcpy`'d in the original firmware). Note this does NOT mean
@@ -118,7 +120,18 @@ public enum ASUSDiscoveryPacket {
             : nil
 
         guard mac != nil || model != nil || ssid != nil || firmwareVersion != nil else { return nil }
-        return ASUSDiscoveryReply(mac: mac, model: model, firmwareVersion: firmwareVersion, ssid: ssid)
+        let texts = [("Model", productIDOffset, productIDLength), ("Firmware", firmwareVersionOffset, firmwareVersionLength), ("SSID", ssidOffset, ssidLength),
+                     ("Printer", headerLength, printerInfoLength), ("Netmask", netmaskOffset, netmaskLength)]
+        var fields: [(label: String, value: String)] = texts.compactMap { label, offset, length in
+            let field = bytes[offset..<(offset + length)].prefix { $0 != 0 }
+            return field.isEmpty ? nil : (label, String(bytes: field, encoding: .utf8) ?? HTTPBannerParser.hex(Data(field)))
+        }
+        fields.append(("Operation mode", String(bytes[operationModeOffset])))
+        if bytes.count > minimumReplyLength {
+            let mode = bytes[minimumReplyLength]
+            fields.append(("sw_mode", mode == 3 ? "3 (access point)" : String(mode)))
+        }
+        return ASUSDiscoveryReply(mac: mac, model: model, firmwareVersion: firmwareVersion, ssid: ssid, fields: fields)
     }
 
     /// Reads a NUL-terminated string out of a fixed-width field; bytes

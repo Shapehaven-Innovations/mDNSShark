@@ -81,6 +81,23 @@ enum ReceivedDetails {
         return certificate.isSelfSigned ? "\(name) (self-signed)" : name
     }
 
+    /// The values of one field of the name it was issued to, nil when it has none.
+    static func named(_ label: String, in certificate: TLSCertificateSummary) -> String? {
+        let values = certificate.subject(label)
+        return values.isEmpty ? nil : values.joined(separator: ", ")
+    }
+
+    /// What the card does not show at once.
+    static func more(_ c: TLSCertificateSummary) -> [(label: String, value: String)] {
+        func rest(_ fields: [TLSCertificateSummary.NameField], without shown: Set<String>, _ prefix: String = "") -> [(label: String, value: String)] {
+            let first = fields.firstIndex { $0.label == "Common name" }
+            return fields.enumerated().filter { $0.offset != first && !shown.contains($0.element.label) }.map { (prefix + $0.element.label, $0.element.value) }
+        }
+        let key = [("Serial", c.serial), ("Key", c.publicKey), ("Signature", c.signatureAlgorithm)].compactMap { label, value in value.map { (label: label, value: $0) } }
+        let extensions = c.extensions.isEmpty ? [] : [(label: "Extensions", value: c.extensions.joined(separator: ", "))]
+        return key + rest(c.subject, without: ["Organization", "Unit"]) + rest(c.issuer, without: [], "Issuer: ") + extensions
+    }
+
     static func isExpired(_ certificate: TLSCertificateSummary, now: Date) -> Bool { certificate.notAfter.map { $0 < now } ?? false }
 
     /// What iOS made of the certificate, nil when it was not checked.
@@ -162,15 +179,39 @@ struct CertificateCards: View {
     var body: some View {
         ForEach(certificates.sorted { $0.key < $1.key }, id: \.key) { port, certificate in
             TitledCard(title: "Certificate, port \(port)") {
-                VStack(alignment: .leading, spacing: 10) { rows(certificate) }
+                VStack(alignment: .leading, spacing: 10) {
+                    rows(certificate)
+                    if !ReceivedDetails.more(certificate).isEmpty || !certificate.chain.isEmpty {
+                        DisclosureGroup {
+                            // Not lazy: a lazy stack mixes up the rows of the certificates, which are numbered alike.
+                            VStack(alignment: .leading, spacing: 10) {
+                                more(certificate)
+                                ForEach(Array(certificate.chain.enumerated()), id: \.offset) { index, issuer in
+                                    Text("Chain \(index + 2)").font(.body.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                                    rows(issuer)
+                                    more(issuer)
+                                }
+                            }
+                            .padding(.top, 8)
+                        } label: {
+                            Text("More").font(.body)
+                        }
+                    }
+                }
             }
         }
+    }
+
+    private func more(_ certificate: TLSCertificateSummary) -> some View {
+        ForEach(Array(ReceivedDetails.more(certificate).enumerated()), id: \.offset) { DetailRow(label: $1.label, value: $1.value, literal: true) }
     }
 
     @ViewBuilder private func rows(_ certificate: TLSCertificateSummary) -> some View {
         let now = Date()
         let expired = ReceivedDetails.isExpired(certificate, now: now)
         DetailRow(label: "Issued to", value: certificate.subjectCN ?? "No common name", literal: true)
+        if let name = ReceivedDetails.named("Organization", in: certificate) { DetailRow(label: "Organization", value: name, literal: true) }
+        if let name = ReceivedDetails.named("Unit", in: certificate) { DetailRow(label: "Unit", value: name, literal: true) }
         DetailRow(label: "Issued by", value: ReceivedDetails.issuer(certificate), literal: true)
         if !certificate.sans.isEmpty {
             CertificateNames(names: certificate.sans)

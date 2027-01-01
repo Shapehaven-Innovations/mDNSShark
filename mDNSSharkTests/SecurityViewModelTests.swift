@@ -367,18 +367,30 @@ struct SecurityViewModelTests {
         let vm = makeViewModel()
         let device = DiscoveredDevice(hostname: "router", ipAddress: "192.168.1.1", openPorts: [22]), start = Date()
         vm.assess(devices: [device], scannedAt: start)
-        await vm.checkLoginMethods(of: device) { ip in ip == "192.168.1.1" ? .methods(["publickey", "password"]) : .unsupported }
+        await vm.checkLoginMethods(of: device) { ip in
+            (ip == "192.168.1.1" ? .methods(["publickey", "password"]) : .unsupported, .init())
+        }
         let ssh = vm.findings.first { $0.port == 22 }
         #expect(ssh?.loginMethods == "publickey, password" && ssh?.notVerified.contains("Which login methods it accepts") == false)
         #expect(vm.exportText.contains("Login methods: publickey, password") && vm.checkingLogin.isEmpty)
         vm.assess(devices: [device])
         #expect(vm.findings.first { $0.port == 22 }?.loginMethods != nil)
-        await vm.checkLoginMethods(of: device) { _ in .failed("No answer in time") }
+        await vm.checkLoginMethods(of: device) { _ in (.failed("No answer in time"), .init()) }
         let failed = vm.findings.first { $0.port == 22 }
         #expect(failed?.loginMethods == "Not known: No answer in time" && failed?.notVerified.first == "Which login methods it accepts")
         vm.assess(devices: [device], scannedAt: start.addingTimeInterval(9))
         #expect(vm.findings.first { $0.port == 22 }?.loginMethods == nil)
-        #expect(await SSHLoginCheck.run(ip: "93.184.216.34") == .failed("Not an address on the local network"))
+        var received = SSHLoginMethods.Received()
+        received.banner = "Staff only"
+        let kept = await vm.checkLoginMethods(of: device) { [received] _ in (.unsupported, received) }
+        #expect(kept == received)
+        // A scan that began meanwhile drops what came back.
+        let late = await vm.checkLoginMethods(of: device) { [received] _ in
+            await MainActor.run { vm.assess(devices: [device], scannedAt: start.addingTimeInterval(20)) }
+            return (.unsupported, received)
+        }
+        #expect(late == nil)
+        #expect(await SSHLoginCheck.run(ip: "93.184.216.34").outcome == .failed("Not an address on the local network"))
     }
 
     // Issue #4: only cleartext-credential open ports are critical.

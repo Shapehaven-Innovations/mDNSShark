@@ -9,6 +9,7 @@ public struct JNAPHNAPInfo {
     public let modelName: String?
     public let modelDescription: String?
     public let firmwareVersion: String?
+    public let leaves: Leaves
 }
 
 public enum JNAPHNAPParser {
@@ -20,7 +21,7 @@ public enum JNAPHNAPParser {
     /// accepting any 200 response that happens to contain JSON shaped like
     /// this envelope.
     public static func parseJNAP(_ json: Data) -> JNAPHNAPInfo? {
-        guard let root = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
+        guard let leaves = JSONLeaves.read(json), let root = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
               root["result"] as? String == "OK",
               let output = root["output"] as? [String: Any] else {
             return nil
@@ -32,7 +33,7 @@ public enum JNAPHNAPParser {
         guard vendorName != nil || modelName != nil || modelDescription != nil || firmwareVersion != nil else {
             return nil
         }
-        return JNAPHNAPInfo(vendorName: vendorName, modelName: modelName, modelDescription: modelDescription, firmwareVersion: firmwareVersion)
+        return JNAPHNAPInfo(vendorName: vendorName, modelName: modelName, modelDescription: modelDescription, firmwareVersion: firmwareVersion, leaves: leaves)
     }
 
     /// Parses an HNAP `GetDeviceSettings` SOAP/XML response body. Field names
@@ -45,43 +46,20 @@ public enum JNAPHNAPParser {
     /// `GetDeviceSettingsResult == "OK"`, same reasoning as JNAP's `result`
     /// check.
     public static func parseHNAP(_ xml: Data) -> JNAPHNAPInfo? {
-        let delegate = Delegate()
-        let parser = XMLParser(data: xml)
-        parser.delegate = delegate
-        guard parser.parse(), delegate.result == "OK" else { return nil }
-        guard delegate.vendorName != nil || delegate.modelName != nil || delegate.modelDescription != nil
-                || delegate.firmwareVersion != nil else {
-            return nil
-        }
-        return JNAPHNAPInfo(vendorName: delegate.vendorName, modelName: delegate.modelName,
-                             modelDescription: delegate.modelDescription, firmwareVersion: delegate.firmwareVersion)
+        let leaves = XMLLeaves.read(xml)
+        guard first("GetDeviceSettingsResult", in: leaves) == "OK" else { return nil }
+        let info = JNAPHNAPInfo(vendorName: first("VendorName", in: leaves), modelName: first("ModelName", in: leaves),
+                                modelDescription: first("ModelDescription", in: leaves), firmwareVersion: first("FirmwareVersion", in: leaves), leaves: leaves)
+        return (info.vendorName ?? info.modelName ?? info.modelDescription ?? info.firmwareVersion) == nil ? nil : info
     }
 
-    private final class Delegate: NSObject, XMLParserDelegate {
-        var vendorName: String?, modelName: String?, modelDescription: String?, firmwareVersion: String?, result: String?
-        private var currentText = ""
-
-        func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
-            currentText = ""
-        }
-
-        func parser(_ parser: XMLParser, foundCharacters string: String) {
-            currentText += string
-        }
-
-        func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
-            let trimmed = currentText.trimmingCharacters(in: .whitespacesAndNewlines)
-            // First-wins, same reasoning as SSDPDeviceDescription: don't let a
-            // later, unrelated element with the same local name overwrite an
-            // already-captured field.
-            switch elementName {
-            case "VendorName": if vendorName == nil, !trimmed.isEmpty { vendorName = trimmed }
-            case "ModelName": if modelName == nil, !trimmed.isEmpty { modelName = trimmed }
-            case "ModelDescription": if modelDescription == nil, !trimmed.isEmpty { modelDescription = trimmed }
-            case "FirmwareVersion": if firmwareVersion == nil, !trimmed.isEmpty { firmwareVersion = trimmed }
-            case "GetDeviceSettingsResult": if result == nil, !trimmed.isEmpty { result = trimmed }
-            default: break
-            }
-        }
+    /// The result a router gave instead of its device information, as received. Nil when the reply is none or a success.
+    public static func refusal(_ body: Data) -> String? {
+        let json = (try? JSONSerialization.jsonObject(with: body) as? [String: Any]).map { $0["result"] as? String }
+        let result = json ?? first("GetDeviceSettingsResult", in: XMLLeaves.read(body))
+        return result == "OK" ? nil : result
     }
+
+    /// The first one wins, so an unrelated element of the same name further down changes nothing.
+    private static func first(_ name: String, in leaves: Leaves) -> String? { leaves.kept.first { $0.name == name && !$0.value.isEmpty }?.value }
 }

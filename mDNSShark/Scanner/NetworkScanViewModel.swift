@@ -106,6 +106,8 @@ final class NetworkScanViewModel: ObservableObject {
     var wifiProvider: (() async -> WiFiNetwork?)?
     // The previous scan's results, shown for an address until this scan's probe of it answers, so a rescan does not blank enrichment.
     private var carriedEnrichmentsByIP: [String: Stamped<[DeviceEnrichment]>] = [:]
+    /// What the user's login checks received, by row, and the MACs the row had. They outlive scans and go when another MAC shows up.
+    private var loginChecks: [UUID: (macs: Set<String>, facts: [DeviceFact])] = [:]
     // UPnP friendly names by probed address, kept like `identityByIP` so a TV that is off during a rescan keeps its name for three scans.
     private var upnpNameByIP: [String: Stamped<String>] = [:]
     private var netBIOSNameByIP: [String: Stamped<String>] = [:]
@@ -525,6 +527,28 @@ final class NetworkScanViewModel: ObservableObject {
         apply(raw: lastRaw)
     }
 
+    /// Shows what a login check received. A new host key replaces everything from the check before; an answer without one only adds to it.
+    func noteLoginCheck(_ received: SSHLoginMethods.Received, of device: DiscoveredDevice) {
+        let facts = received.facts()
+        guard !facts.isEmpty else { return }
+        let kept = received.hostKeySHA256 == nil ? (loginChecks[device.id]?.facts ?? []).filter { old in !facts.contains { $0.hasSameQuestion(as: old) } } : []
+        loginChecks[device.id] = (Self.macKeys([device.macAddress] + device.macs.map(\.value)), kept + facts)
+        apply(raw: lastRaw)
+    }
+
+    private static func macKeys(_ macs: [String?]) -> Set<String> { Set(macs.compactMap { $0.flatMap(LANMatcher.normalizeMAC) }) }
+
+    /// The login check of this row, forgotten when none of its MACs is the one it had.
+    private func loginCheck(of row: DiscoveredDevice, _ stored: [DeviceEnrichment]) -> [DeviceEnrichment] {
+        guard let check = loginChecks[row.id] else { return [] }
+        let macs = Self.macKeys([row.macAddress] + stored.flatMap { [$0.mac] + $0.otherMACs })
+        if check.macs.isEmpty { loginChecks[row.id]?.macs = macs } else if !macs.isEmpty, macs.isDisjoint(with: check.macs) {
+            loginChecks[row.id] = nil
+            return []
+        }
+        return [DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: [], source: .portBanner, facts: check.facts)]
+    }
+
     private func store(ip: String, enrichments: [DeviceEnrichment], completesProbeSet: Bool) {
         rawEnrichmentsByIP[ip, default: []].append(contentsOf: enrichments)
         if completesProbeSet {
@@ -870,8 +894,9 @@ final class NetworkScanViewModel: ObservableObject {
                 newDevice.isOnLocalSubnet = onLocalSubnet
                 newDevice.probeRefused = group.contains { refusedProbeIPs.contains($0) }
                 // Re-merge stored raw enrichments against the fresh baseline, not a stale merged snapshot.
-                let stored = enrichments(forAddresses: group)
+                var stored = enrichments(forAddresses: group)
                     + ssdpEnrichments(ssdpRows[ip] ?? [], stopped: descriptions.stopped, pinnedTo: onLocalSubnet == false ? probeIP : nil)
+                stored += loginCheck(of: newDevice, stored)
                 if !stored.isEmpty {
                     let baseline = EnrichedFields(mac: newDevice.macAddress, manufacturer: newDevice.manufacturer,
                                                    inferredOS: newDevice.inferredOS, openPorts: newDevice.openPorts)

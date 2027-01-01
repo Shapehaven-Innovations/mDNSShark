@@ -111,7 +111,9 @@ struct FindingDetailView: View {
 
     private func loginCheck(_ device: DiscoveredDevice) -> some View {
         let isRunning = securityVM.checkingLogin.contains(device.id)
-        return Button { Task { await securityVM.checkLoginMethods(of: device) } } label: {
+        return Button {
+            Task { if let received = await securityVM.checkLoginMethods(of: device) { scanVM.noteLoginCheck(received, of: device) } }
+        } label: {
             HStack {
                 Label(isRunning ? "Checking…" : "Check login methods", systemImage: "key")
                 Spacer()

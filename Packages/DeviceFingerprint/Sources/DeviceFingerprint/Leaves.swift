@@ -19,6 +19,8 @@ public struct Leaves: Equatable, Sendable {
     public internal(set) var more = 0
     /// False when the reply broke off or was malformed; what came before is kept.
     public internal(set) var isComplete = true
+    /// True for JSON, whose names say little without the ones above them.
+    public internal(set) var isDotted = false
 
     /// Why values are missing, nil when none are.
     public var incomplete: String? {
@@ -33,9 +35,36 @@ public struct Leaves: Equatable, Sendable {
 
 extension [Leaf] {
     /// Every value but those at `known` paths, under the name the device used.
-    public func facts(source: EnrichmentSource, origin: String? = nil, known: Set<[String]> = []) -> [DeviceFact] {
+    public func facts(source: EnrichmentSource, origin: String? = nil, known: Set<[String]> = [], isDotted: Bool = false) -> [DeviceFact] {
         filter { !known.contains($0.path) }.compactMap {
-            DeviceFact(label: $0.name, value: $0.value.isEmpty ? "(empty)" : $0.value, source: source, origin: origin, isDeviceLabel: true)
+            DeviceFact(label: isDotted ? $0.path.joined(separator: ".") : $0.name, value: $0.value.isEmpty ? "(empty)" : $0.value, source: source, origin: origin, isDeviceLabel: true)
+        }
+    }
+}
+
+/// Reads any JSON reply, its names sorted because JSON gives them no order. Nil when it is none or broke off.
+public enum JSONLeaves {
+    public static func read(_ json: Data) -> Leaves? {
+        guard let root = try? JSONSerialization.jsonObject(with: json) else { return nil }
+        var leaves = Leaves()
+        leaves.isDotted = true
+        add(root, at: [], to: &leaves)
+        return leaves
+    }
+
+    private static func add(_ value: Any, at path: [String], to leaves: inout Leaves) {
+        if let object = value as? [String: Any], !object.isEmpty {
+            for (key, value) in object.sorted(by: { $0.key < $1.key }) { add(value, at: path + [key], to: &leaves) }
+        } else if let list = value as? [Any], !list.isEmpty {
+            for (index, value) in list.enumerated() { add(value, at: path.dropLast() + ["\(path.last ?? "")[\(index)]"], to: &leaves) }
+        } else {
+            let text = switch value {
+            case let text as String: text
+            case let number as NSNumber: CFGetTypeID(number) == CFBooleanGetTypeID() ? String(number.boolValue) : number.stringValue
+            case is NSNull: "null"
+            default: ""
+            }
+            leaves.add(text) { path }
         }
     }
 }

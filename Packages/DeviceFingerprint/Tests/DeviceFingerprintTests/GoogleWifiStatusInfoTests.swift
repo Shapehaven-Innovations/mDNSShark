@@ -57,4 +57,9 @@ final class GoogleWifiStatusInfoTests: XCTestCase {
         let json = "{}".data(using: .utf8)!
         XCTAssertNil(GoogleWifiStatusParser.parse(json))
     }
+
+    func test_everyValueIsKept() {
+        let info = GoogleWifiStatusParser.parse(Data(#"{"system":{"modelId":"MISTRAL"},"wan":{"online":true}}"#.utf8))
+        XCTAssertEqual(info?.leaves.kept, [Leaf(path: ["system", "modelId"], value: "MISTRAL"), Leaf(path: ["wan", "online"], value: "true")])
+    }
 }

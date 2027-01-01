@@ -168,4 +168,23 @@ final class UbiquitiDiscoveryPacketTests: XCTestCase {
         let reply = UbiquitiDiscoveryPacket.decode(data)
         XCTAssertEqual(reply?.mac, "24:5a:4c:01:02:03")
     }
+
+    private func fields(_ data: Data) -> [String]? { UbiquitiDiscoveryPacket.decode(data)?.fields.map { "\($0.label): \($0.value)" } }
+
+    func test_everyFieldIsKept() {
+        let data = makePacket([
+            (type: 0x0A, value: [0, 1]), (type: 0x14, value: Array("U7PG2".utf8)), (type: 0x15, value: Array("UAP-AC-Pro".utf8)), (type: 0x0B, value: Array("ap".utf8)),
+            (type: 0x02, value: [2, 0, 0x5E, 0, 0x53, 1, 192, 0, 2, 7]), (type: 0x02, value: [2, 0, 0x5E, 0, 0x53, 2, 192, 0, 2, 8]), (type: 0x16, value: Array("7.0".utf8)),
+            (type: 0x03, value: [0xFF]), (type: 0x17, value: [])
+        ])
+        let reply = UbiquitiDiscoveryPacket.decode(data)
+        XCTAssertEqual(reply?.models, ["U7PG2", "UAP-AC-Pro"])
+        XCTAssertEqual(reply?.mac, "02:00:5e:00:53:01")
+        XCTAssertEqual(fields(data), ["Model: U7PG2", "Model: UAP-AC-Pro", "Firmware: ff", "Host name: ap", "Address: 02:00:5e:00:53:01 192.0.2.7", "Address: 02:00:5e:00:53:02 192.0.2.8",
+                                      "Field 0x0A: 00 01", "Field 0x16: 7.0", "Field 0x17: (empty)"])
+    }
+
+    func test_aFieldThatBreaksOffIsNamed() {
+        XCTAssertEqual(fields(makePacket([(type: 0x0B, value: Array("ap".utf8))]) + Data([0x14, 0, 9, 0x55])), ["Host name: ap", "Incomplete: Ends early"])
+    }
 }
