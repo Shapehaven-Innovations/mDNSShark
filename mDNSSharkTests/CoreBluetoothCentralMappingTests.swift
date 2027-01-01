@@ -45,6 +45,12 @@ import DeviceFingerprint
         #expect(asked.count == 1 && asked[0].contains("180D") && asked[0].contains("FE2C"))
     }
 
+    @Test func aMalformedServiceIsNeverAskedFor() {
+        var asked: [[String]] = []
+        _ = CoreBluetoothCentral.connected(at: Date(), services: ["180D", "18", "no UUID"]) { asked.append($0); return [] }
+        #expect(asked == [["180D", "FE2C"]])
+    }
+
     @Test func connectedDevicesSayWhichServicesTheyHave() {
         let band = UUID(), other = UUID()
         let found = CoreBluetoothCentral.connected(at: Date()) { services in

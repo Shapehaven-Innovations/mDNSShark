@@ -75,8 +75,8 @@ final class CoreBluetoothCentral: NSObject, BLECentral, CBCentralManagerDelegate
 
     /// iOS lists only devices with a service that is asked for and does not say which one matched, so the first question
     /// names every known service and the next ones tell which a device has.
-    nonisolated static func connected(at date: Date, ask: ([String]) -> [(id: UUID, name: String?)]) -> [BLESighting] {
-        var found = ask(BLEServiceNameTable.bundled.uuids + [FastPairAdvertisement.serviceUUID])
+    nonisolated static func connected(at date: Date, services known: [String] = BLEServiceNameTable.bundled.uuids, ask: ([String]) -> [(id: UUID, name: String?)]) -> [BLESighting] {
+        var found = ask(known.filter(BLEServiceNameTable.isWellFormed) + [FastPairAdvertisement.serviceUUID])
         guard !found.isEmpty else { return [] }
         var services: [UUID: [String]] = [:]
         for service in servicesAskedAlone {

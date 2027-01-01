@@ -14,7 +14,11 @@ final class BLEServiceNameTableTests: XCTestCase {
     func test_everyBundledUUIDIsWellFormed() {
         let uuids = BLEServiceNameTable.bundled.uuids
         XCTAssertGreaterThan(uuids.count, 100)
-        for uuid in uuids { XCTAssertTrue(uuid.count == 4 ? UInt16(uuid, radix: 16) != nil : UUID(uuidString: uuid) != nil, uuid) }
+        for uuid in uuids { XCTAssertTrue(BLEServiceNameTable.isWellFormed(uuid), uuid) }
+    }
+    func test_malformedUUIDsAreTold() {
+        for uuid in ["", "18", "180", "180G", "+180", "180D ", "0000180D", "18É", "0000180D-0000-1000-8000"] { XCTAssertEqual(BLEServiceNameTable.isWellFormed(uuid), uuid == "0000180D", uuid) }
+        XCTAssertTrue(BLEServiceNameTable.isWellFormed("0000ABCD-1111-2222-3333-444455556666"))
     }
     func test_aServiceOfAConnectedDeviceSetsTheKind() {
         var fields = BLEAdvertisementFields(cachedName: "Band 5")
