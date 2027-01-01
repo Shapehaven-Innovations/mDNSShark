@@ -379,6 +379,16 @@ struct BundledResourcesConsistencyTests {
         #expect(try ThreatSnapshot(vendorAdvisories: loadBundledMap().vendorAdvisories, kev: [:], nvdByVendor: [:]).resolveVendor(forManufacturer: maker)?.key == "mikrotik")
     }
 
+    @Test func onlyGLiNetsOwnNamesGetItsAdvisory() throws {
+        let snapshot = try ThreatSnapshot(vendorAdvisories: loadBundledMap().vendorAdvisories, kev: [:], nvdByVendor: [:])
+        for maker in ["GL Technologies (Hong Kong) Limited", "GL.iNet", "GL-iNet"] {
+            #expect(snapshot.resolveVendor(forManufacturer: maker)?.key == "glinet", "\(maker)")
+        }
+        for maker in ["DNV GL", "GL TECH CO.,LTD", "GL Solutions Inc.", "GL Communications Inc"] {
+            #expect(snapshot.resolveVendor(forManufacturer: maker) == nil, "\(maker)")
+        }
+    }
+
     // 19. Real-bundle consistency
     @Test("every bundled snapshot CVE is vendor-claimed (catches orphans)")
     func noOrphanedSnapshotEntries() throws {

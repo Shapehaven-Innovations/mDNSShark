@@ -43,8 +43,13 @@ def github_commit(repo, path):
 def clean(s):
     return re.sub(r"\s+", " ", s.replace("\t", " ")).strip()
 
-def write_table(name, rows, minimum, must=None, report=None):
-    """rows: dict key -> value text. Replaces the file only when the checks pass."""
+def with_retired(rows, committed):
+    """Adds the committed rows the source no longer lists: devices sold earlier still send those ids. A new owner replaces the name."""
+    old = dict(line.split("\t", 1) for line in committed.splitlines() if "\t" in line)
+    return {**old, **rows}
+
+def write_table(name, rows, minimum, must=None, report=None, retired_order=None):
+    """rows: dict key -> value text. Replaces the file only when the fetched rows pass the checks. `retired_order` sorts the keys and keeps retired rows."""
     path = OUT / name
     if len(rows) < minimum: sys.exit(f"{name}: only {len(rows)} rows, expected at least {minimum}")
     for k, v in (must or {}).items():
@@ -52,6 +57,8 @@ def write_table(name, rows, minimum, must=None, report=None):
     if path.exists():
         old = len(path.read_text(encoding="utf-8").splitlines())
         if len(rows) < old * 0.9: sys.exit(f"{name}: {len(rows)} rows vs {old} committed, refusing to shrink over 10%")
+    if retired_order and path.exists():
+        rows = dict(sorted(with_retired(rows, path.read_text(encoding="utf-8")).items(), key=lambda i: retired_order(i[0])))
     path.write_text("".join(f"{k}\t{v}\n" for k, v in rows.items()), encoding="utf-8")
     report.append(f"{name}: {len(rows)} rows")
 
@@ -71,9 +78,9 @@ def sig(report, sources):
     base = f"https://bitbucket.org/bluetooth-SIG/public/raw/{commit}/assigned_numbers"
     companies = yaml_pairs(get(f"{base}/company_identifiers/company_identifiers.yaml"), "value")
     write_table("bluetooth-company-ids.txt", {str(int(k, 16)): v for k, v in sorted(companies.items(), key=lambda i: int(i[0], 16))},
-                3500, must={"76": "Apple, Inc.", "6": "Microsoft"}, report=report)
+                3500, must={"76": "Apple, Inc.", "6": "Microsoft"}, report=report, retired_order=int)
     members = yaml_pairs(get(f"{base}/uuids/member_uuids.yaml"), "uuid")
-    write_table("bluetooth-member-uuids.txt", dict(sorted(members.items())), 600, must={"FD5A": "Samsung Electronics Co., Ltd."}, report=report)
+    write_table("bluetooth-member-uuids.txt", dict(sorted(members.items())), 600, must={"FD5A": "Samsung Electronics Co., Ltd."}, report=report, retired_order=str)
     sources.append(f"Bluetooth SIG assigned numbers | {base} | commit {commit} {date} | company_identifiers.yaml, member_uuids.yaml | no explicit licence, public identifier-to-name pairs")
 
 def appledb(report, sources):

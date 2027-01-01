@@ -4086,3 +4086,10 @@
 4439	Springs Window Fashions, LLC
 4440	Rosenberger Hochfrequenztechnik GmbH & Co. KG
 4441	Unmatched
+4442	Shanghai Landing Site Information Technology Co., Ltd.
+4443	Mijo Connected, Inc.
+4444	Onera B.V.
+4445	livetec Engineering office GmbH
+4446	Nirva Labs, Inc.
+4447	ATCOR MEDICAL PTY LTD
+4448	ĀMUA INNOVATION LIMITED

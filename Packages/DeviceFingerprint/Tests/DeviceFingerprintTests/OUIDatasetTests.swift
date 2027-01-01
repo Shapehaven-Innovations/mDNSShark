@@ -26,6 +26,14 @@ final class OUIDatasetTests: XCTestCase {
         XCTAssertEqual(db.manufacturer(for: "00:00:01:02:02:02"), "XEROX CORPORATION")
     }
 
+    func test_smallBlocks_nameTheCompanyInsideTheSharedBlock() {
+        let db = OUIDataset(text: "8c1f64\tIEEE Registration Authority\n8c1f64afa\tSmall Block Inc\nc85ce2\tIEEE Registration Authority\nc85ce27\tMedium Block Inc")
+        XCTAssertEqual(db.manufacturer(for: "8C:1F:64:AF:A1:23"), "Small Block Inc")
+        XCTAssertEqual(db.manufacturer(for: "C8:5C:E2:7A:BC:DE"), "Medium Block Inc")
+        XCTAssertEqual(db.manufacturer(for: "8c:1f:64:00:00:01"), "IEEE Registration Authority")
+        XCTAssertEqual(db.manufacturer(for: "8C:1F:64"), "IEEE Registration Authority")
+    }
+
     func test_malformedLines_areSkippedNotCrashed() {
         let db = OUIDataset(text: "not-a-valid-line\n\n00156d\tUbiquiti Networks Inc.")
         XCTAssertEqual(db.manufacturer(for: "00:15:6d"), "Ubiquiti Networks Inc.")
