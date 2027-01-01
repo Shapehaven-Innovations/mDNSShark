@@ -859,7 +859,8 @@ private struct TLSWarningSheet: View {
     private let points: [(icon: String, text: String)] = [
         ("checkmark.seal", "Your CA certificate must be installed and trusted."),
         ("building.columns", "Add certificate-pinned apps (banking, health) to the Bypass List or they will fail."),
-        ("bolt.slash", "QUIC (HTTP/3) is blocked so sites fall back to inspectable HTTPS, which may feel slightly slower.")
+        ("bolt.slash", "QUIC (HTTP/3) is blocked so sites fall back to inspectable HTTPS, which may feel slightly slower."),
+        ("clock.arrow.circlepath", "Traffic captured before you turn this on stays encrypted.")
     ]
 
     var body: some View {

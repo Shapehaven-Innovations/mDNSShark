@@ -245,10 +245,10 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     // Called on logQueue.
     private func isRecorded(_ protocolName: String) -> Bool {
         let now = ProcessInfo.processInfo.systemUptime
-        if let recorded = recordedProtocols, now - recorded.readAt < 1 { return recorded.names.contains(protocolName) }
+        if let recorded = recordedProtocols, now - recorded.readAt < 1 { return SharedSettings.records(protocolName, filter: recorded.names) }
         let names = SharedSettings.captureFilterProtocols
         recordedProtocols = (names, now)
-        return names.contains(protocolName)
+        return SharedSettings.records(protocolName, filter: names)
     }
 
     // MARK: - Sites contacted

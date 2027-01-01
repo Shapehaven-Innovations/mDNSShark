@@ -134,7 +134,6 @@ struct PacketCaptureScreen: View {
                     },
                     isPresented: $showWarning
                 )
-                .presentationDetents([.medium, .large])
             }
             .sheet(isPresented: $showingBluetoothLog) {
                 BLEAdvertisementLogView()

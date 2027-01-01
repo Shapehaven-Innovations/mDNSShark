@@ -79,10 +79,10 @@ struct DeviceDetailView: View {
                                     if let host = record.offlineRawHost {
                                         Text(verbatim: host).font(.body).foregroundColor(.secondary)
                                     }
-                                    if record.known == false { AppBadge(text: "Unrecognized", color: AppColors.Badge.critical) }
+                                    if record.known == false { AppBadge(text: "Unrecognized", color: AppColors.Badge.critical, sizedFor: AppBadge.deviceTexts) }
                                     if !lanInventory.otherNetworkIDs(among: [record], cidr: scanVM.networkCIDR).isEmpty {
                                         Text(verbatim: record.subnetsText).font(.body.monospaced()).foregroundColor(.secondary)
-                                        AppBadge(text: "Other network", color: AppColors.Badge.neutral)
+                                        AppBadge(text: "Other network", color: AppColors.Badge.neutral, sizedFor: AppBadge.deviceTexts)
                                     }
                                     Text(lanInventory.possiblyLiveRecordIDs(liveRowIDs: scanVM.devices.map(\.id)).contains(record.id)
                                          ? LANSavedRowView.maybeLiveText : BLESavedDeviceRowView.notSeenText).foregroundColor(.secondary)
@@ -188,9 +188,9 @@ struct DeviceDetailView: View {
                                 ForEach(device.addressNotes(isOwnPhone: device.isOwnPhone(ownKeys: scanVM.ownAddressMatchKeys), ownCIDRs: scanVM.ownSubnetCIDRs), id: \.self) {
                                     Text($0).font(.body).foregroundColor(.secondary)
                                 }
-                                if device.isMarkedUnrecognized { AppBadge(text: "Unrecognized", color: AppColors.Badge.critical) }
+                                if device.isMarkedUnrecognized { AppBadge(text: "Unrecognized", color: AppColors.Badge.critical, sizedFor: AppBadge.deviceTexts) }
                                 if device.isOnLocalSubnet == false {
-                                    AppBadge(text: "Other network", color: AppColors.Badge.neutral)
+                                    AppBadge(text: "Other network", color: AppColors.Badge.neutral, sizedFor: AppBadge.deviceTexts)
                                     Text("Not on the network you are connected to, so it may not be reachable directly.")
                                         .font(.body).foregroundColor(.secondary)
                                 }
@@ -305,7 +305,7 @@ struct DeviceDetailView: View {
                 .padding(.horizontal, 16)
             if showsAdvisories {
                 CardView { findingRows(advisories).frame(maxWidth: .infinity, alignment: .leading) }
-                Text(SecurityFinding.advisoryNote).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.top, 8)
+                Text(SecurityFinding.advisoryNote).font(.body).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.top, 8)
             }
         }
     }

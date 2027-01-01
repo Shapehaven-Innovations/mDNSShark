@@ -16,6 +16,8 @@ struct AppBadge: View {
     let color: Color
     /// Texts the pill may show elsewhere: it takes the width of the longest, so a column of pills lines up.
     var sizedFor: [String] = []
+    /// The pills under each other at the top of a device's page.
+    static let deviceTexts = ["Unrecognized", "Other network"]
 
     var body: some View {
         ZStack {

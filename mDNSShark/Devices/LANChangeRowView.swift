@@ -71,8 +71,8 @@ struct LANChangeRowView: View {
         let model = LANChangeRowModel(event: event, maker: maker)
         let stacked = dynamicTypeSize.isAccessibilitySize
         AdaptiveRow(spacing: 12) {
-            Image(systemName: model.symbol).font(.title3).foregroundStyle(tint)
-                .frame(width: stacked ? nil : 28).accessibilityHidden(true)
+            Image(systemName: model.symbol).font(.title2).foregroundStyle(tint)
+                .frame(width: stacked ? nil : 36).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 if stacked {
                     texts(model)

@@ -16,7 +16,7 @@ struct BLEPeripheralRowView: View {
         HStack(spacing: 12) {
             AdaptiveRow(spacing: 12) {
                 // Only the icon dims, so the text keeps full contrast.
-                Image(systemName: peripheral.icon).font(.title3).foregroundColor(AppColors.info).frame(width: dynamicTypeSize.isAccessibilitySize ? nil : 28)
+                Image(systemName: peripheral.icon).font(.title2).foregroundColor(AppColors.info).frame(width: dynamicTypeSize.isAccessibilitySize ? nil : 36)
                     .opacity(dim ? Self.dimmedIconOpacity : 1)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
@@ -79,7 +79,7 @@ struct BLESavedDeviceRowView: View {
     var body: some View {
         AdaptiveRow(spacing: 12) {
             // Only the icon dims, so the text keeps full contrast.
-            Image(systemName: device.icon).font(.title2).foregroundColor(AppColors.info).frame(width: dynamicTypeSize.isAccessibilitySize ? nil : 32)
+            Image(systemName: device.icon).font(.title2).foregroundColor(AppColors.info).frame(width: dynamicTypeSize.isAccessibilitySize ? nil : 36)
                 .opacity(BLEPeripheralRowView.dimmedIconOpacity)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {

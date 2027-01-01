@@ -57,7 +57,6 @@ struct ContentView: View {
             if phase == .active {
                 coordinator.requestStore.retryPendingWrites()
                 Task { await PurchaseManager.shared.refreshEntitlements() }
-                Task { await coordinator.packetCaptureManager.purgeExpiredExchangesIfIdle() }
                 coordinator.readTLSError()
             }
         }
@@ -66,7 +65,6 @@ struct ContentView: View {
             if !showSplash { showOnboardingIfNeeded() }
             Task {
                 ExportFile.purgeStale(ext: "har")
-                await coordinator.packetCaptureManager.purgeExpiredExchangesIfIdle()
                 await coordinator.packetCaptureManager.restoreLastCapture()
             }
             coordinator.readTLSError()

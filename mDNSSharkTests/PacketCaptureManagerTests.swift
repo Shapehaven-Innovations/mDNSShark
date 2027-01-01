@@ -3,7 +3,7 @@ import Foundation
 @testable import mDNSShark
 
 @MainActor
-@Suite("exchanges.log is deleted and expired with the capture, never under a running tunnel")
+@Suite("exchanges.log is deleted with the capture, never under a running tunnel")
 struct PacketCaptureManagerTests {
     private let names = ["packets.log", "capture.pcap", "capture-meta.json", "exchanges.log"]
 
@@ -107,31 +107,5 @@ struct PacketCaptureManagerTests {
         #expect(lines == ["two two\n", "\n", "four\n"].map { Data($0.utf8) })
         #expect(places == [4, 12, 13])
         #expect(end == 18)
-    }
-
-    @Test func purgeSkippedWhileTunnelConnected() async throws {
-        let folder = try container(days: 8); defer { try? FileManager.default.removeItem(at: folder) }
-        let manager = PacketCaptureManager(container: folder)
-        await manager.purgeExpiredExchangesIfIdle(tunnelActive: { true })
-        #expect(try files(in: folder) == Set(names))
-    }
-
-    @Test func purgeSkippedWhenACaptureStartsMeanwhile() async throws {
-        let folder = try container(days: 8); defer { try? FileManager.default.removeItem(at: folder) }
-        let manager = PacketCaptureManager(container: folder)
-        await manager.purgeExpiredExchangesIfIdle(tunnelActive: { @MainActor in
-            manager.isCapturing = true
-            return false
-        })
-        #expect(try files(in: folder) == Set(names))
-    }
-
-    @Test func purgeRemovesOnlyTheOldExchangesWhenIdle() async throws {
-        let old = try container(days: 8); defer { try? FileManager.default.removeItem(at: old) }
-        await PacketCaptureManager(container: old).purgeExpiredExchangesIfIdle(tunnelActive: { false })
-        #expect(try files(in: old) == Set(names).subtracting(["exchanges.log"]))
-        let recent = try container(days: 6); defer { try? FileManager.default.removeItem(at: recent) }
-        await PacketCaptureManager(container: recent).purgeExpiredExchangesIfIdle(tunnelActive: { false })
-        #expect(try files(in: recent) == Set(names))
     }
 }

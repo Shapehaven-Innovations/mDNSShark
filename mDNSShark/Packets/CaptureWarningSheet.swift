@@ -4,34 +4,48 @@ import SwiftUI
 struct CaptureWarningSheet: View {
     let onConfirm: () -> Void
     @Binding var isPresented: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var points: [(icon: String, title: String, detail: String)] {
+        let servers = SharedSettings.dnsServers
+        let isGoogle = servers.allSatisfy { ["8.8.8.8", "8.8.4.4"].contains($0) }
+        return [
+            ("lock.shield", "Local VPN (packet tunnel)", "Runs on this iPhone. iOS may ask to add a VPN configuration."),
+            ("list.bullet.rectangle", "Captured packets", "DNS, TCP, UDP and ICMP over IPv4, plus mDNS over IPv4 and IPv6, with headers and payload. TLS Inspection adds decrypted HTTPS requests and responses."),
+            ("key", "Credentials", "Plain HTTP logins are readable. So are HTTPS logins with TLS Inspection on."),
+            ("iphone", "Stored on this iPhone", "Kept until you delete the capture or start a new one. Never sent to us or anyone else. Not used for ads, tracking or analytics."),
+            ("globe", "DNS resolver: \(servers.joined(separator: ", "))", "\(isGoogle ? "Google Public DNS sees" : servers.count > 1 ? "These servers see" : "This server sees") your lookups. Change it in Settings."),
+            ("arrow.triangle.2.circlepath", "Overwrites the last capture", "Export the PCAP first if you need it."),
+            ("speedometer", "Throughput and ICMP", "Can be slower while capturing. ICMP echo (ping)\(SharedSettings.includeAllNetworksInCapture ? "" : " to the internet") is not forwarded.")
+        ]
+    }
 
     var body: some View {
         NavigationStack {
-            // Scrolls so the full notice stays readable in the medium detent.
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Label("iOS may ask to add a VPN configuration. It runs on this device.", systemImage: "lock.shield")
-                        Label("Traffic is saved only on this device.", systemImage: "iphone")
-                        Label("The packets of the last capture are replaced.", systemImage: "arrow.triangle.2.circlepath")
-                    }
-                    .font(.body)
-                    VStack(alignment: .leading, spacing: 12) {
-                        Label("Network Activity", systemImage: "exclamationmark.triangle.fill")
-                            .font(.headline)
-                            .foregroundColor(AppColors.warningText)
-
-                        Text("This starts a local capture tunnel on your device, and iOS will ask you to allow a VPN configuration. While capturing, mDNSShark can see the network traffic you send: DNS lookups, destination addresses and ports, and website hostnames. If TLS Inspection is on, it can also see decrypted HTTPS content. Passwords you type can be in the capture on pages without HTTPS, and on HTTPS pages when TLS Inspection is on. Decrypted requests and responses are saved on this device until you delete the capture or they expire after 7 days. Starting a capture replaces the packets of the last one, so export it first if you need it. Turning TLS Inspection on does not decrypt traffic captured earlier.\n\nThis data is shown only in this app and saved only on this device, so you can inspect and export your own traffic. Captured traffic is never sent to us or any third party, and is not used for advertising, tracking, or analytics. Your TCP and UDP traffic is forwarded to its destination; ping (ICMP) is not forwarded, and when TLS Inspection is on, QUIC (UDP 443) is blocked so apps fall back to HTTPS. DNS lookups are sent to the resolver set in Settings, which defaults to Google Public DNS (8.8.8.8), so that provider can see them.\n\nYou may notice slower speeds or brief interruptions until you stop capture.")
-                            .font(.body)
-                            .foregroundColor(.primary)
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(points.enumerated()), id: \.offset) { index, point in
+                        if index > 0 { Divider() }
+                        AdaptiveRow(spacing: 12) {
+                            Image(systemName: point.icon).font(.title2).foregroundStyle(AppColors.infoText)
+                                .frame(width: dynamicTypeSize.isAccessibilitySize ? nil : 36).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: point.title).font(.body.weight(.semibold))
+                                Text(verbatim: point.detail).foregroundStyle(.secondary)
+                            }
                             .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.vertical, 10)
+                        .accessibilityElement(children: .combine)
                     }
-                    .padding()
-                    .background(Color.secondary.opacity(0.1))
-                    .cornerRadius(12)
                 }
-                .padding()
+                .font(.body)
+                .padding(.horizontal, Box.inset)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Box.color, in: RoundedRectangle(cornerRadius: Box.corner))
+                .padding(Box.margin)
             }
+            .background(Color(.systemGroupedBackground))
             .safeAreaInset(edge: .bottom, spacing: 0) { buttons }
             .navigationTitle("Before You Start")
             .navigationBarTitleDisplayMode(.inline)
