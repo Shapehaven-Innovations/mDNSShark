@@ -16,6 +16,25 @@ import DeviceFingerprint
         #expect(reader.tags.count == 3)
     }
 
+    @Test func aRowKeepsItsIdentity() {
+        let reader = NFCTagReader()
+        reader.add(tag(1))
+        let first = reader.tags[0]
+        reader.add(tag(1))
+        #expect(reader.tags.map(\.id) == [first.id] && reader.tags[0] != first)
+    }
+
+    @Test func aFullReadReplacesAPartialOne() {
+        let reader = NFCTagReader()
+        var partial = tag(1)
+        partial.more = [.init("NDEF error", "Tag connection lost")]
+        reader.add(partial, isComplete: false)
+        reader.add(tag(1))
+        #expect(reader.tags.map(\.reading) == [tag(1)])
+        reader.add(partial, isComplete: false)
+        #expect(reader.tags.map(\.reading) == [tag(1)])
+    }
+
     @Test func theRecordCountIsInTheTitle() {
         #expect([0, 1, 2].map(NFCTagView.storedTitle) == ["Stored on it", "Stored on it, 1 record", "Stored on it, 2 records"])
     }

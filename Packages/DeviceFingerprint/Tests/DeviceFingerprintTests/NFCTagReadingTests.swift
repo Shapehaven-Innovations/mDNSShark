@@ -46,10 +46,14 @@ final class NFCTagReadingTests: XCTestCase {
         XCTAssertEqual(classic.addresses, ["00:0C:78:51:C4:06"])
         let le: [UInt8] = [0x08, 0x1B, 0x06, 0xC4, 0x51, 0x78, 0x0C, 0x00]
         let open = record(2, "application/vnd.bluetooth.le.oob", le + [0x00, 0x02, 0x1C, 0x00])
-        XCTAssertEqual(open.lines, [.init("Bluetooth address", "00:0C:78:51:C4:06"), .init("Address type", "Public")])
+        XCTAssertEqual(open.lines, [.init("Bluetooth LE address", "00:0C:78:51:C4:06"), .init("LE address type", "Public")])
         XCTAssertEqual(open.addresses.count, 1)
         XCTAssertEqual(record(2, "application/vnd.bluetooth.le.oob", le + [0x01]).addresses, [])
         XCTAssertEqual(record(2, "application/vnd.bluetooth.ep.oob", [0x08, 0x00, 0x06]).lines, [])
+        // A random LE address beside the classic one does not hide it.
+        let both = record(2, "application/vnd.bluetooth.ep.oob", [0x10, 0x00, 0x06, 0xC4, 0x51, 0x78, 0x0C, 0x00, 0x08, 0x1B, 1, 2, 3, 4, 5, 0xC6, 0x01])
+        XCTAssertEqual(both.lines.map(\.value), ["00:0C:78:51:C4:06", "C6:05:04:03:02:01", "Random"])
+        XCTAssertEqual(both.addresses, ["00:0C:78:51:C4:06"])
     }
 
     func testOtherRecordsKeepTheirType() {
@@ -92,6 +96,7 @@ final class NFCTagReadingTests: XCTestCase {
         XCTAssertEqual(tag([0x1F, 0xA2, 0x3B, 0x1C, 0x5D, 0x6E, 0x80])["Chip maker"], "0x1F")
         XCTAssertEqual(tag([0xE0, 0x07, 1, 2, 3, 4, 5, 6], maker: 7)["Chip maker"], "Texas Instruments")
         XCTAssertNil(tag([0x01, 0x27, 1, 2, 3, 4, 5, 6], label: "IDm")["Chip maker"])
+        XCTAssertNil(tag([0x08, 1, 2, 3], label: "PUPI")["ID kind"])
     }
 
     func testTypeTitleAndState() {

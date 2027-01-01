@@ -146,7 +146,7 @@ public struct NFCRecord: Hashable, Sendable {
     // MARK: Bluetooth
 
     private var bluetooth: (lines: [Line], addresses: [String]) {
-        var address: String?, addressType: String?
+        var address: String?, lowEnergy: (address: String, isPublic: Bool)?
         var fields = payload
         if typeName.hasSuffix(".ep.oob") {
             // Two bytes of length, then the address, last byte first.
@@ -159,14 +159,14 @@ public struct NFCRecord: Hashable, Sendable {
             switch field.type {
             case 0x08, 0x09: name = NFCBytes.text(field.value)
             case 0x1B where field.value.count == 7:
-                address = NFCBytes.hex(Data(field.value.prefix(6).reversed()), ":")
-                addressType = field.value.last.map { $0 & 1 == 0 ? "Public" : "Random" }
+                lowEnergy = (NFCBytes.hex(Data(field.value.prefix(6).reversed()), ":"), field.value.last.map { $0 & 1 == 0 } ?? false)
             default: break
             }
         }
-        let lines = [name.map { Line("Bluetooth device", $0) }, address.map { Line("Bluetooth address", $0) }, addressType.map { Line("Address type", $0) }]
+        let lines = [name.map { Line("Bluetooth device", $0) }, address.map { Line("Bluetooth address", $0) },
+                     lowEnergy.map { Line("Bluetooth LE address", $0.address) }, lowEnergy.map { Line("LE address type", $0.isPublic ? "Public" : "Random") }]
         // A random address is no maker's and cannot be matched.
-        return (lines.compactMap { $0 }, addressType == "Random" ? [] : address.map { [$0] } ?? [])
+        return (lines.compactMap { $0 }, [address, lowEnergy.flatMap { $0.isPublic ? $0.address : nil }].compactMap { $0 })
     }
 }
 

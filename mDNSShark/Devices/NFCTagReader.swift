@@ -5,9 +5,11 @@ import DeviceFingerprint
 /// Reads the tag the user holds to the iPhone. It never writes, and the tags stay in memory only.
 @MainActor final class NFCTagReader: NSObject, ObservableObject {
     struct Tag: Identifiable, Equatable {
-        let id = UUID()
+        var id = UUID()
         let readAt = Date()
         var reading: NFCTagReading
+        /// False when the tag was moved away before everything was read.
+        var isComplete = true
     }
 
     /// Newest first.
@@ -17,7 +19,10 @@ import DeviceFingerprint
     @Published private(set) var isScanning = false
     /// Held here because the session keeps only a weak delegate.
     private var session: NFCTagReaderSession?
+    /// Set when the reader ends the session, so that its end is not shown as a failure.
+    private var isDone = false
 
+    static let tooEarly = "The tag was moved away before it was read. Try again."
     static let prompt = "Hold the top of the iPhone to the tag."
 
     func scan() {
@@ -29,29 +34,50 @@ import DeviceFingerprint
         }
         session.alertMessage = Self.prompt
         self.session = session
+        isDone = false
         isScanning = true
         session.begin()
     }
 
-    /// The same tag with the same content moves up instead of getting a second row.
-    func add(_ reading: NFCTagReading) {
-        tags.removeAll { $0.reading == reading }
-        tags.insert(Tag(reading: reading), at: 0)
+    /// The same tag with the same content moves up, and a full read replaces a partial one. The row keeps its identity, so its open page stays.
+    func add(_ reading: NFCTagReading, isComplete: Bool = true) {
+        func isSameTag(_ tag: Tag) -> Bool { !reading.id.isEmpty && tag.reading.id == reading.id }
+        // A partial read says nothing new about a tag that is listed in full.
+        if !isComplete, tags.contains(where: { $0.isComplete && isSameTag($0) }) { return }
+        let old = tags.firstIndex { $0.reading == reading || !$0.isComplete && isSameTag($0) }.map { tags.remove(at: $0) }
+        tags.insert(Tag(id: old?.id ?? UUID(), reading: reading, isComplete: isComplete), at: 0)
     }
 
     private func read(_ found: [NFCTag], in session: NFCTagReaderSession) async {
         guard let tag = found.first else { return }
         var reading = Self.reading(tag)
         if found.count > 1 { reading.more.append(.init("Tags in range", "\(found.count), this is the first")) }
+        var failed: NFCReaderError.Code?
         do {
             try await session.connect(to: tag)
-            await Self.readContent(tag, into: &reading)
+            failed = await Self.readContent(tag, into: &reading)
         } catch {
             reading.more.append(.init("Connection", error.localizedDescription))
+            failed = (error as? NFCReaderError)?.code ?? .readerTransceiveErrorTagNotConnected
         }
-        add(reading)
-        session.alertMessage = "Tag read."
-        session.invalidate()
+        // Cancelled, or the app left the screen, while the tag was read.
+        guard session === self.session, failed != .readerTransceiveErrorSessionInvalidated else { return }
+        isDone = true
+        add(reading, isComplete: failed == nil)
+        if failed == nil {
+            session.alertMessage = "Tag read."
+            session.invalidate()
+        } else {
+            session.invalidate(errorMessage: Self.tooEarly)
+        }
+    }
+
+    /// The codes that mean the tag or the session is gone, not that the tag answered with an error.
+    private static func lost(_ error: any Error) -> NFCReaderError.Code? {
+        guard let code = (error as? NFCReaderError)?.code else { return nil }
+        let gone: [NFCReaderError.Code] = [.readerTransceiveErrorTagConnectionLost, .readerTransceiveErrorRetryExceeded,
+                                           .readerTransceiveErrorSessionInvalidated, .readerTransceiveErrorTagNotConnected]
+        return gone.contains(code) ? code : nil
     }
 
     /// What iOS knows without asking the tag.
@@ -66,7 +92,8 @@ import DeviceFingerprint
             }
             return NFCTagReading(type: family, id: tag.identifier, more: bytes("Historical bytes", tag.historicalBytes))
         case .iso7816(let tag):
-            return NFCTagReading(type: "ISO 7816", id: tag.identifier, more: [.init("Selected application", tag.initialSelectedAID)].filter { !$0.value.isEmpty }
+            // Only Type B cards have application data; their ID is a PUPI, which follows other rules.
+            return NFCTagReading(type: "ISO 7816", id: tag.identifier, idLabel: tag.applicationData == nil ? "ID" : "PUPI", more: [.init("Selected application", tag.initialSelectedAID)].filter { !$0.value.isEmpty }
                 + bytes("Historical bytes", tag.historicalBytes) + bytes("Application data", tag.applicationData))
         case .iso15693(let tag):
             return NFCTagReading(type: "ISO 15693", id: tag.identifier, makerCode: tag.icManufacturerCode, more: bytes("Serial", tag.icSerialNumber))
@@ -82,8 +109,8 @@ import DeviceFingerprint
         return [.init(label, HexFormatting.hex(data))]
     }
 
-    /// A step that fails keeps what was read before it, and says what iOS reported.
-    private static func readContent(_ tag: NFCTag, into reading: inout NFCTagReading) async {
+    /// A step that fails keeps what was read before it, and says what iOS reported. Returns the error when the tag was lost.
+    private static func readContent(_ tag: NFCTag, into reading: inout NFCTagReading) async -> NFCReaderError.Code? {
         do {
             let (status, capacity) = try await ndefTag(tag)?.queryNDEFStatus() ?? (.notSupported, 0)
             switch status {
@@ -98,13 +125,14 @@ import DeviceFingerprint
             // An empty tag: no records.
         } catch {
             reading.more.append(.init("NDEF error", error.localizedDescription))
+            if let code = lost(error) { return code }
         }
         switch tag {
         // Last, because a chip without this command ends the connection. It reads, and needs no key.
         case .miFare(let tag) where tag.mifareFamily == .ultralight:
             if let reply = try? await tag.sendMiFareCommand(commandPacket: Data([0x60])), reply.count == 8 { reading.version = reply }
         case .iso15693(let tag):
-            guard let info = try? await tag.systemInfo(requestFlags: [.highDataRate]) else { return }
+            guard let info = try? await tag.systemInfo(requestFlags: [.highDataRate]) else { return nil }
             func add(_ label: String, _ value: Int, _ format: String = "0x%02X") { if value >= 0 { reading.more.append(.init(label, String(format: format, value))) } }
             add("DSFID", info.dataStorageFormatIdentifier)
             add("AFI", info.applicationFamilyIdentifier)
@@ -112,6 +140,7 @@ import DeviceFingerprint
             add("IC reference", info.icReference)
         default: break
         }
+        return nil
     }
 
     private static func ndefTag(_ tag: NFCTag) -> NFCNDEFTag? {
@@ -139,7 +168,7 @@ extension NFCTagReader: NFCTagReaderSessionDelegate {
             guard session === self.session else { return }
             self.session = nil
             isScanning = false
-            if (error as? NFCReaderError)?.code != .readerSessionInvalidationErrorUserCanceled { failure = error.localizedDescription }
+            if !isDone, (error as? NFCReaderError)?.code != .readerSessionInvalidationErrorUserCanceled { failure = error.localizedDescription }
         }
     }
 }
