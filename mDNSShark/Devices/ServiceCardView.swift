@@ -14,6 +14,14 @@ struct ServiceCardView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(service.name).font(.body.weight(.semibold))
                 Text(detail).font(.body).foregroundColor(.secondary)
+                ForEach(service.notes, id: \.self) { Text(verbatim: $0).font(.body).foregroundColor(.secondary) }
+                if !service.txtLines.isEmpty {
+                    FoldRow {
+                        ForEach(service.txtLines, id: \.self) { Text(verbatim: $0).font(.body).foregroundColor(.secondary).textSelection(.enabled) }
+                    } label: {
+                        Text("TXT records, \(service.txtRecords.count)").frame(minHeight: 44)
+                    }
+                }
             }
         }
     }

@@ -50,12 +50,12 @@ struct DeviceHostMergeTests {
         #expect(row.hostKey == nil)
     }
 
-    @Test("Device.serviceTypeKey strips one trailing dot once at ingest, leaving serviceType for display")
+    @Test("a service key strips one trailing dot from the type")
     func serviceTypeKeySetAtIngest() {
-        let dotted = NetworkScanner.Device(serviceName: "x", serviceDomain: "local.", serviceType: "_http._tcp.")
-        let plain = NetworkScanner.Device(serviceName: "x", serviceDomain: "local.", serviceType: "_http._tcp")
-        #expect(dotted.serviceTypeKey == "_http._tcp" && dotted.serviceType == "_http._tcp.")
-        #expect(plain.serviceTypeKey == "_http._tcp" && plain.serviceType == "_http._tcp")
+        let dotted = BonjourService(serviceType: "_http._tcp.", serviceName: "x", port: 80)
+        let plain = BonjourService(serviceType: "_http._tcp", serviceName: "x", port: 80)
+        #expect(dotted.id == "_http._tcp|x|local." && dotted.serviceType == "_http._tcp.")
+        #expect(plain.id == dotted.id)
     }
 
     @Test("IP literals are told apart from DNS names")
@@ -168,6 +168,53 @@ struct DeviceHostMergeTests {
 
         #expect(forward.map(\.hostname) == ["Mac.local."])
         #expect(reversed.map(\.hostname) == ["Mac.local."])
+    }
+
+    @Test("a service that never resolves shows what its browse result held")
+    func unresolvedServiceKeepsItsRecord() {
+        let orphan = bonjourRow(type: "_hap._tcp", name: "Den", ip: nil, host: nil, port: 8080)
+        orphan.noteBrowse(txt: Data([4] + Array("md=A".utf8)), interfaces: ["en0"])
+        let service = viewModel().mergeScan(raw: [orphan]).services.first
+        #expect(service?.txtLines == ["md: A"] && service?.notes == ["Interface en0"])
+    }
+
+    @Test("every host name at an address is kept, the smallest is the title, and the model comes from the record")
+    func allHostNames() {
+        let mac = bonjourRow(type: "_ssh._tcp", name: "Mac", ip: "192.0.2.31", host: "mac-mini.local."), plex = bonjourRow(type: "_http._tcp", name: "Plex", ip: "192.0.2.31", host: "plex.local.")
+        let again = bonjourRow(type: "_smb._tcp", name: "Mac", ip: "192.0.2.31", host: "Mac-mini.local")
+        plex.resolvedTXT = ["md": "Mini"]
+        for raw in [[mac, plex, again], [again, plex, mac]] {
+            let device = viewModel().merge(raw: raw).first
+            #expect(device?.hostname == "Mac-mini.local" && device?.otherNames == ["plex.local."] && device?.model == "Mini")
+            #expect(device?.recognitionEvidence.values[.hostName]?.contains("plex.local.") == true && device?.recognitionEvidence.values[.productName] == ["Mini"])
+        }
+    }
+
+    @Test("one name in two domains is two services, and a held one is not doubled by a rescan")
+    func servicesByDomain() {
+        let vm = viewModel(), host = "nas.local.", ip = "192.0.2.31"
+        func rows() -> [NetworkScanner.Device] {
+            ["local.", "example.com."].map { domain in
+                let row = NetworkScanner.Device(serviceName: "nas", serviceDomain: domain, serviceType: "_http._tcp")
+                (row.resolvedIPAddress, row.hostName, row.port, row.resolveSettled) = (ip, host, 80, true)
+                return row
+            }
+        }
+        vm.apply(raw: rows())
+        #expect(vm.devices.first?.bonjourServices.map(\.id) == ["_http._tcp|nas|local.", "_http._tcp|nas|example.com."])
+        vm.resetForNewScan()
+        vm.apply(raw: [rows()[0]])
+        #expect(vm.devices.first?.bonjourServices.count == 2)
+        vm.apply(raw: rows())
+        #expect(vm.devices.first?.bonjourServices.count == 2 && vm.unattachedServices.isEmpty)
+    }
+
+    @Test("a record key that looks like one of the app's labels is no evidence and no fact")
+    func recordKeysAreNotLabels() {
+        let row = bonjourRow(type: "_http._tcp", name: "x", ip: "192.0.2.31", host: "x.local.")
+        row.resolvedTXT = ["Name": "Apple TV", "Login page": "yes"]
+        let device = viewModel().merge(raw: [row]).first
+        #expect(device?.facts.isEmpty == true && device?.recognitionEvidence.values[.productName] == nil)
     }
 
     @Test("a service entry keeps its type exactly as received; only its id drops the trailing dot")
@@ -501,6 +548,9 @@ struct DeviceHostMergeTests {
         vm.noteLoginCheck(key("AAA"), of: vm.devices[0])
         #expect(vm.devices[0].facts.map(\.port) == [22] && vm.devices[0].facts.first?.label == "Host key")
         #expect(rescan(mac: "02:00:00:00:00:01") == ["Host key: ssh-ed25519 SHA256:AAA"])
+        var unnamed = key("AAA")
+        unnamed.hostKeyType = nil
+        #expect(unnamed.facts().map(\.value) == ["SHA256:AAA"])
         vm.noteLoginCheck(SSHLoginMethods.Received(), of: vm.devices[0])
         #expect(vm.devices[0].facts.count == 1)
         // A server that hangs up first names its reason and leaves the key that is known.

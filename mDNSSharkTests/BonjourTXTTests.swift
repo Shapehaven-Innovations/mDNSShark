@@ -28,12 +28,13 @@ struct BonjourTXTTests {
         #expect(read([0xFF] + text("=ab"), text("a=1")) == ["ff": "ab", "a": "1"])
     }
 
-    @Test("the first of several equal keys wins, in any case of its letters")
+    @Test("the first of several equal keys wins, in any case of its letters, and the later ones stay beside it")
     func duplicateKeys() {
-        #expect(read(text("a=1"), text("a=2")) == ["a": "1"])
-        #expect(read(text("Model=1"), text("model=2")) == ["Model": "1"])
-        #expect(read(text("a"), text("a=2")) == ["a": ""])
-        #expect(read(text("md=") + [0xFF], text("md=X")) == ["md (hex)": "ff"])
+        #expect(read(text("a=1"), text("a=2")) == ["a": "1", "a (2)": "2"])
+        #expect(read(text("Model=1"), text("model=2"), text("model=3")) == ["Model": "1", "model (2)": "2", "model (3)": "3"])
+        #expect(read(text("a=1"), text("a (2)=x"), text("a=2")) == ["a": "1", "a (2)": "x", "a (3)": "2"])
+        #expect(read(text("a"), text("a=2")) == ["a": "", "a (2)": "2"])
+        #expect(read(text("md=") + [0xFF], text("md=X")) == ["md (hex)": "ff", "md (2)": "X"])
     }
 
     @Test("a malformed entry does not hide the others")
@@ -49,6 +50,50 @@ struct BonjourTXTTests {
     func longRecord() {
         let long = String(repeating: "a", count: 253)
         #expect(read(text("k=" + long), text("l=" + long), text("md=X")) == ["k": long, "l": long, "md": "X"])
+    }
+
+    private func row() -> NetworkScanner.Device { NetworkScanner.Device(serviceName: "Den", serviceDomain: "local.", serviceType: "_hap._tcp") }
+
+    @Test("the browse fills the record at once, the resolve wins per key, and a differing browse value stays beside it")
+    func browseAndResolve() {
+        let device = row()
+        #expect(device.noteBrowse(txt: Data([4] + text("md=A") + [3] + text("b=1")), interfaces: ["en0"]))
+        #expect(device.txtRecords == ["md": "A", "b": "1"] && device.interfaces == ["en0"])
+        #expect(!device.noteBrowse(txt: Data([4] + text("md=A") + [3] + text("b=1")), interfaces: ["en0"]))
+        device.resolvedTXT = ["md": "B", "c": "2"]
+        #expect(device.txtRecords == ["md": "B", "b": "1", "c": "2"] && device.changedTXT == ["md": "A"])
+        #expect(device.noteBrowse(txt: nil, interfaces: ["utun3"]) && device.interfaces == ["en0", "utun3"] && device.changedTXT == ["md": "A"])
+        let service = BonjourService(serviceType: "_hap._tcp", serviceName: "Den", port: 1, txtRecords: device.txtRecords ?? [:], changedTXT: device.changedTXT,
+                                     interfaces: device.interfaces, domain: "example.com.")
+        #expect(service.txtLines == ["b: 1", "c: 2", "md: B", "md (browse): A"] && service.notes == ["Domain example.com.", "Interface en0, utun3"])
+    }
+
+    @Test("an empty friendly name falls back to the other key")
+    func friendlyName() {
+        let device = row()
+        device.resolvedTXT = ["fn": "", "n": "Living Room"]
+        #expect(device.friendlyName == "Living Room")
+        device.resolvedTXT = ["fn": "Den", "n": "x"]
+        #expect(device.friendlyName == "Den")
+    }
+
+    @Test("a withdrawn service keeps its row, and one that comes back is not withdrawn")
+    func withdrawn() {
+        let scanner = NetworkScanner(), when = Date(timeIntervalSince1970: 1_000)
+        scanner.isScanning = true
+        let den = row()
+        scanner.devices = [den]
+        scanner.noteRemoved(name: "Den", type: "_hap._tcp", domain: "example.com.", token: scanner.scanToken, at: when)
+        scanner.noteRemoved(name: "Den", type: "_hap._tcp", domain: "local.", token: scanner.scanToken + 1, at: when)
+        #expect(den.removedAt == nil)
+        scanner.noteRemoved(name: "Den", type: "_hap._tcp", domain: "local.", token: scanner.scanToken, at: when)
+        #expect(scanner.devices.count == 1 && den.removedAt == when)
+        scanner.appendBrowsedService(name: "Den", type: "_hap._tcp", domain: "local.", token: scanner.scanToken)
+        #expect(scanner.devices.count == 1 && den.removedAt == nil)
+        // Ending a scan stops the browsers, which says nothing about the services.
+        scanner.isScanning = false
+        scanner.noteRemoved(name: "Den", type: "_hap._tcp", domain: "local.", token: scanner.scanToken, at: when)
+        #expect(den.removedAt == nil)
     }
 
     @Test("a slice that does not start at zero is read the same")

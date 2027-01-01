@@ -222,6 +222,8 @@ struct DeviceDetailView: View {
                         }
                         otherValues("MAC Address", device.otherMACs, whole: true)
                         DetailRow(label: "Manufacturer", value: device.manufacturer ?? (device.hasLocallyAdministeredMAC ? "Unknown (private MAC)" : "Unknown"))
+                        if let model = device.model { DetailRow(label: "Model", value: model, literal: true) }
+                        if !device.otherNames.isEmpty { DetailRow(label: "Also named", value: device.otherNames.joined(separator: ", "), selectable: true) }
                         if let chip = device.chipMaker { DetailRow(label: "Network chip", value: chip) }
                         otherValues("Manufacturer", device.otherManufacturers)
                         if let type = device.typeText { DetailRow(label: "Type", value: type) }
@@ -230,7 +232,7 @@ struct DeviceDetailView: View {
                         if let reason = system.reason { Text(reason).font(.body).foregroundColor(.secondary) }
                         otherValues("System", device.otherSystems)
                         if let time = device.replyTimeText, !isOwnPhone { DetailRow(label: "Reply time", value: time) }
-                        if let name = device.routerName { DetailRow(label: "Router DNS name", value: name, selectable: true) }
+                        ForEach(device.routerNames, id: \.self) { DetailRow(label: "Router DNS name", value: $0, selectable: true) }
                         ForEach(device.ssdpServers, id: \.self) { DetailRow(label: "Server header", value: $0, selectable: true) }
                     }
                 }
@@ -459,9 +461,7 @@ struct DeviceDetailView: View {
                     if svc.serviceType == "_matterc._udp", let dt = svc.txtRecords["DT"], let name = BonjourTypeCatalog.matterDeviceTypeName(dt) {
                         Text(verbatim: "Matter device type: \(name) (DT \(dt))").font(.body).foregroundColor(.secondary)
                     }
-                    ForEach(svc.txtRecords.sorted(by: { $0.key < $1.key }), id: \.key) { key, value in
-                        Text(verbatim: "\(key): \(value)").font(.body).foregroundColor(.secondary)
-                    }
+                    ForEach(svc.notes + svc.txtLines, id: \.self) { Text(verbatim: $0).font(.body).foregroundColor(.secondary) }
                 }
                 if svc.id != services.last?.id { Divider() }
             }

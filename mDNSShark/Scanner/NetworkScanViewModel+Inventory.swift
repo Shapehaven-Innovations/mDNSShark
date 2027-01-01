@@ -33,7 +33,7 @@ extension NetworkScanViewModel {
         for ip in rowsByIP.keys.sorted() {
             guard let rows = rowsByIP[ip], let row = devices.first(where: { $0.ipAddress == ip }) else { continue }
             let group = plan.addressesByEffectiveIP[ip] ?? [ip]
-            observations.append(lanObservation(row: row, rows: rows, group: group, hostName: plan.hostNameByIP[ip],
+            observations.append(lanObservation(row: row, rows: rows, group: group, hostName: plan.hostNamesByIP[ip]?.first,
                                                entries: entries, hidden: hidden, seenAt: seenAt,
                                                isOwnPhone: !ownKeys.isDisjoint(with: group.map(LocalInterfaces.addressMatchKey))))
         }
