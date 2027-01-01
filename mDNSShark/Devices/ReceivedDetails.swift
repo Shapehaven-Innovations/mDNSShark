@@ -11,7 +11,7 @@ enum ReceivedDetails {
     /// What one port or one protocol answer sent: the main values, and the rest behind a fold.
     struct Group: Identifiable, Equatable {
         let id: String
-        let title: String
+        var title: String
         var main: [DeviceFact]
         var more: [DeviceFact]
         /// "Port 80: 14 more, 1 cut".
@@ -123,6 +123,30 @@ enum ReceivedDetails {
     }
 }
 
+/// What a saved device last sent, in the groups of the live page.
+struct SavedValues: View {
+    let values: LANLastObserved
+
+    var body: some View {
+        if let system = values.system { DetailRow(label: "System", value: system, literal: true) }
+        if let model = values.model { DetailRow(label: "Model", value: model, literal: true) }
+        if let ports = values.openPorts {
+            DetailRow(label: "Open ports", value: ports.isEmpty ? "None found" : ports.map(String.init).joined(separator: ", "), selectable: true)
+        }
+        ForEach(ReceivedDetails.groups(values.facts ?? [])) { ReceivedGroup(group: $0) }
+        ForEach(loginGroups) { ReceivedGroup(group: $0) }
+    }
+
+    private var loginGroups: [ReceivedDetails.Group] {
+        let date = values.loginCheckedAt.map { ", checked \($0.formatted(date: .abbreviated, time: .shortened))" } ?? ""
+        return ReceivedDetails.groups(values.loginFacts ?? []).map { group in
+            var group = group
+            group.title = "SSH\(date)"
+            return group
+        }
+    }
+}
+
 /// What the probes received, as it arrived.
 struct ReceivedDetailsCard: View {
     let device: DiscoveredDevice
@@ -141,7 +165,7 @@ struct ReceivedDetailsCard: View {
     }
 }
 
-private struct ReceivedGroup: View {
+struct ReceivedGroup: View {
     let group: ReceivedDetails.Group
 
     var body: some View {

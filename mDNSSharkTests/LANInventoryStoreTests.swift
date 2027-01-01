@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import DeviceFingerprint
 @testable import mDNSShark
 
 @MainActor
@@ -202,5 +203,89 @@ struct LANInventoryStoreTests {
         let reader = LANInventoryStore(fileURL: url)
         reader.load()
         #expect(reader.records.allSatisfy { $0.linkID == a.id })
+    }
+
+    // MARK: last seen values
+
+    private func file(_ lastObserved: String, _ name: String = "Lamp") -> Data {
+        Data("""
+        {"schema":1,"devices":[{"id":"00000000-0000-0000-0000-000000000001","userName":"\(name)","notes":"n","firstSeen":"2026-01-02T03:04:05Z","lastSeen":"2026-02-02T03:04:05.123Z",
+        "identifiers":[{"kind":"mac","value":"02:00:00:00:00:01","network":{"subnet":"192.168.1.0/24","gatewayUDNs":[]}}],"keptSeparate":[],"lastObserved":\(lastObserved)}]}
+        """.utf8)
+    }
+
+    private func fact(_ label: String, _ value: String, port: Int? = 80, device: Bool = false) -> DeviceFact? {
+        DeviceFact(label: label, value: value, source: .portBanner, port: port, isDeviceLabel: device)
+    }
+
+    @Test func aFileFromAnOlderVersionLoadsWhole() throws {
+        let loaded = try LANInventoryStore.decodeLenient(file(#"{"name":"lamp.local","ip":"192.168.1.30","manufacturer":"Acme","type":"smartHome"}"#))
+        let r = try #require(loaded.records.first)
+        #expect(loaded.skipped == 0 && r.id.uuidString.hasSuffix("0001") && r.userName == "Lamp" && r.notes == "n" && r.identifiers.count == 1)
+        #expect(r.firstSeen < r.lastSeen && r.lastObserved == LANLastObserved(name: "lamp.local", ip: "192.168.1.30", manufacturer: "Acme", type: "smartHome"))
+    }
+
+    @Test func aBadValueNeverCostsTheDevice() throws {
+        let bad = [#"{"name":"lamp.local","facts":7}"#, #"{"name":"lamp.local","facts":{},"loginFacts":"x","loginCheckedAt":"soon","openPorts":["a"],"system":1,"model":[]}"#]
+        for text in bad {
+            let loaded = try LANInventoryStore.decodeLenient(file(text))
+            #expect(loaded.skipped == 0 && loaded.records.first?.userName == "Lamp" && loaded.records.first?.lastObserved == LANLastObserved(name: "lamp.local"))
+        }
+        let facts = #"{"name":"lamp.local","facts":[{"label":"Title","value":"A","source":"portBanner","port":80},{"label":"New","value":"B","source":"futureProbe"},{"label":"Name","value":"C","source":"netBIOS"}]}"#
+        let kept = try #require(try LANInventoryStore.decodeLenient(file(facts)).records.first?.lastObserved.facts)
+        #expect(kept.map(\.value) == ["A", "C", "1 more value"] && kept.last?.appLabel == DeviceFact.notKept)
+    }
+
+    /// What 1.15 reads of a device.
+    private struct OlderObserved: Decodable { var name: String?, ip: String?, manufacturer: String?, type: String? }
+    private struct OlderRecord: Decodable {
+        var id: UUID, userName: String?, notes: String?, firstSeen: Date, lastSeen: Date, identifiers: [LANIdentifier], lastObserved: OlderObserved?
+    }
+    private struct OlderFile: Decodable { var schema: Int, devices: [OlderRecord] }
+
+    @Test func anOlderVersionStillReadsEveryDevice() throws {
+        var full = record("Lamp")
+        full.lastObserved = LANLastObserved(name: "lamp.local", ip: "192.168.1.30", manufacturer: "Acme", type: "smartHome", system: "Linux", model: "L1", openPorts: [80],
+                                            facts: [fact("Title", "NAS")].compactMap { $0 }, loginFacts: [fact("Host key", "k", port: 22)].compactMap { $0 }, loginCheckedAt: t0)
+        let data = try LANInventoryStore.encode([full, record("Hall")])
+        #expect(try LANInventoryStore.decodeLenient(data).records.first == full)
+        let old = try LANJSON.decoder().decode(OlderFile.self, from: data)
+        #expect(old.schema == 1 && old.devices.map(\.userName) == ["Lamp", "Hall"] && old.devices.map(\.identifiers) == [full.identifiers, full.identifiers])
+        #expect(old.devices.first?.lastObserved?.name == "lamp.local" && old.devices.first?.lastSeen == t0)
+    }
+
+    @Test func theLargestSavedDeviceIsBounded() throws {
+        // More ports than a scan asks; every port that lost values keeps one row that says so.
+        let flood = (0..<1_500).compactMap { fact("F\($0)", String(repeating: "/", count: 4_096), port: $0 % 60) }
+        var r = record("Lamp")
+        r.lastObserved.facts = DeviceFact.forSaving(flood, notKept: [:])
+        r.lastObserved.loginFacts = DeviceFact.forSaving(flood, notKept: [:])
+        #expect(try LANInventoryStore.encode([r]).count < 220_000)
+        r.lastObserved = LANLastObserved(facts: DeviceFact.forSaving((0..<1_500).compactMap { fact("F\($0)", "x") }, notKept: [:]))
+        #expect(try LANInventoryStore.encode([r]).count < 80_000)
+    }
+
+    @Test func resetLeavesNoValueInTheFile() throws {
+        let url = dir().appendingPathComponent("devices.json"), store = LANInventoryStore(fileURL: url)
+        store.load()
+        var r = record("Lamp")
+        r.lastObserved.facts = [fact("Set-Cookie", "sid=secret-1")].compactMap { $0 }
+        try store.replace(with: [r, record("Hall")])
+        #expect(try String(contentsOf: url, encoding: .utf8).contains("sid=secret-1"))
+        try store.remove(id: r.id)
+        #expect(try !String(contentsOf: url, encoding: .utf8).contains("sid=secret-1") && store.records.count == 1)
+    }
+
+    @Test func aHundredDevicesSaveQuickly() throws {
+        let store = LANInventoryStore(fileURL: dir().appendingPathComponent("devices.json"))
+        store.load()
+        let facts = (0..<200).compactMap { fact("F\($0)", String(repeating: "x", count: 100)) }
+        let records = (0..<100).map { n in
+            var r = record("D\(n)")
+            r.lastObserved.facts = facts
+            return r
+        }
+        let time = try ContinuousClock().measure { try store.replace(with: records) }
+        #expect(time < .milliseconds(500))
     }
 }

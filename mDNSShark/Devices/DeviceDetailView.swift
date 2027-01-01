@@ -132,6 +132,7 @@ struct DeviceDetailView: View {
                             if let ip = record.lastObserved.ip { DetailRow(label: "Address", value: ip, selectable: true) }
                             DetailRow(label: "Manufacturer", value: record.lastObserved.manufacturer ?? "Unknown")
                             if let type = record.lastObserved.type.flatMap(DeviceType.init(rawValue:)), type != .unknown { DetailRow(label: "Type", value: type.label) }
+                            SavedValues(values: record.lastObserved)
                             Text("These are the values from the last scan that heard this device.").font(.body).foregroundColor(.secondary)
                         }
                     }

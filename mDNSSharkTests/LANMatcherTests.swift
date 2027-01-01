@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import DeviceFingerprint
 @testable import mDNSShark
 
 @Suite("LAN matcher")
@@ -414,6 +415,25 @@ struct LANMatcherTests {
         let r = run([o], [])
         #expect(r.records[0].firstSeen == t0 && r.records[0].lastSeen == t0)
         #expect(r.records[0].lastObserved == LANLastObserved(name: "Lamp", ip: "192.168.1.20", manufacturer: "Acme", type: "smartHome"))
+    }
+
+    @Test func aScanThatDidNotAskKeepsTheLastSeenValues() {
+        func facts(_ label: String, _ value: String) -> [DeviceFact] { [DeviceFact(label: label, value: value, source: .portBanner, port: 22)].compactMap { $0 } }
+        func o(_ sent: LANLastObserved, probed: Bool, at: Double) -> LANObservation {
+            LANObservation(ip: "192.168.1.20", ipv4s: ["192.168.1.20"], hostNames: ["lamp.local"], seenAt: t0 + at,
+                           probed: probed ? LANProbeSnapshot(open: [], refused: [], timedOut: [], certificates: [:]) : nil, sent: sent)
+        }
+        let all = LANLastObserved(system: "Linux", model: "L1", openPorts: [22], facts: facts("Title", "A"), loginFacts: facts("Host key", "K"), loginCheckedAt: t0)
+        let first = run([o(all, probed: true, at: 0)], []).records
+        #expect(first.first?.lastObserved.facts == all.facts && first.first?.lastObserved.loginFacts == all.loginFacts)
+        #expect(run([o(LANLastObserved(), probed: false, at: 10)], first).records.first?.lastObserved == first.first?.lastObserved)
+        // Asked and nothing came: the old values go, what a login check gave stays.
+        let empty = run([o(LANLastObserved(openPorts: [], facts: []), probed: true, at: 20)], first).records.first?.lastObserved
+        #expect(empty?.facts?.isEmpty == true && empty?.system == nil && empty?.openPorts == [] && empty?.loginFacts == all.loginFacts && empty?.loginCheckedAt == t0)
+        // A server that hangs up before its key only adds its reason.
+        let refused = LANLastObserved(loginFacts: facts("Disconnect", "12"), loginCheckedAt: t0 + 30)
+        let after = run([o(refused, probed: false, at: 30)], first).records.first?.lastObserved
+        #expect(after?.loginFacts?.map(\.value) == ["K", "12"] && after?.loginCheckedAt == t0 + 30)
     }
 
     @Test func latePassKeepsScanTime() {

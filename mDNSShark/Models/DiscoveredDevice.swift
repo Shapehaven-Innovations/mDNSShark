@@ -110,6 +110,8 @@ struct DiscoveredDevice: Identifiable, Equatable {
     var chipMaker: String?
     /// Values the probes received, shown in the details.
     var facts: [DeviceFact] = []
+    /// How many values each group lost to the limits; `facts` says it in words.
+    var notKept: [DeviceFact.GroupID: Int] = [:]
     var certificatesByPort: [Int: TLSCertificateSummary] = [:]
     /// Every differing value the sources gave, strongest source first; the one shown as the main value is among them.
     var macs: [SourcedValue] = []
@@ -149,7 +151,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
             && l.bonjourServices == r.bonjourServices
             && l.probesSettled == r.probesSettled && l.addresses == r.addresses && l.ssdpServers == r.ssdpServers
             && l.isOnLocalSubnet == r.isOnLocalSubnet && l.isDefaultGateway == r.isDefaultGateway && l.httpRedirectByPort == r.httpRedirectByPort
-            && l.facts == r.facts && l.certificatesByPort == r.certificatesByPort
+            && l.facts == r.facts && l.notKept == r.notKept && l.certificatesByPort == r.certificatesByPort
             && l.probeRefused == r.probeRefused
             && l.sweepOpenPorts == r.sweepOpenPorts && l.sweepRefusedPorts == r.sweepRefusedPorts
             && l.heardSSDP == r.heardSSDP && l.isAssumedGateway == r.isAssumedGateway && l.saved == r.saved

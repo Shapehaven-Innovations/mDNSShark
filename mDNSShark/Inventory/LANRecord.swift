@@ -1,3 +1,4 @@
+import DeviceFingerprint
 import Foundation
 
 enum LANIdentifierKind: String, Codable, Equatable {
@@ -46,12 +47,61 @@ struct LANLastObserved: Codable, Equatable {
     var ip: String?
     var manufacturer: String?
     var type: String?
+    var system: String?
+    var model: String?
+    var openPorts: [Int]?
+    /// What the last scan that probed the device received, shortened by `DeviceFact.forSaving`.
+    var facts: [DeviceFact]?
+    /// What the last answered login check received. A scan never clears it.
+    var loginFacts: [DeviceFact]?
+    var loginCheckedAt: Date?
 
-    init(name: String? = nil, ip: String? = nil, manufacturer: String? = nil, type: String? = nil) {
-        self.name = name
-        self.ip = ip
-        self.manufacturer = manufacturer
-        self.type = type
+    init(name: String? = nil, ip: String? = nil, manufacturer: String? = nil, type: String? = nil, system: String? = nil, model: String? = nil,
+         openPorts: [Int]? = nil, facts: [DeviceFact]? = nil, loginFacts: [DeviceFact]? = nil, loginCheckedAt: Date? = nil) {
+        (self.name, self.ip, self.manufacturer, self.type) = (name, ip, manufacturer, type)
+        (self.system, self.model, self.openPorts, self.facts) = (system, model, openPorts, facts)
+        (self.loginFacts, self.loginCheckedAt) = (loginFacts, loginCheckedAt)
+    }
+
+    /// A received value of a wrong shape is nil and an unknown fact is counted, so neither costs the device.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decodeIfPresent(String.self, forKey: .name)
+        ip = try c.decodeIfPresent(String.self, forKey: .ip)
+        manufacturer = try c.decodeIfPresent(String.self, forKey: .manufacturer)
+        type = try c.decodeIfPresent(String.self, forKey: .type)
+        system = try? c.decode(String.self, forKey: .system)
+        model = try? c.decode(String.self, forKey: .model)
+        openPorts = try? c.decode([Int].self, forKey: .openPorts)
+        facts = (try? c.decode([SavedFact].self, forKey: .facts)).map(SavedFact.readable)
+        loginFacts = (try? c.decode([SavedFact].self, forKey: .loginFacts)).map(SavedFact.readable)
+        loginCheckedAt = try? c.decode(Date.self, forKey: .loginCheckedAt)
+    }
+
+    /// One element of a saved list, nil when this version cannot read it.
+    private struct SavedFact: Decodable {
+        let fact: DeviceFact?
+        init(from decoder: Decoder) throws { fact = try? DeviceFact(from: decoder) }
+
+        static func readable(_ list: [SavedFact]) -> [DeviceFact] {
+            let facts = list.compactMap(\.fact)
+            return facts + [DeviceFact.notKept(list.count - facts.count, in: .init(port: nil, source: .portBanner))].compactMap { $0 }
+        }
+    }
+
+    /// Takes what a scan received: everything when it asked the device, otherwise only a login check.
+    mutating func take(_ sent: LANLastObserved, probed: Bool) {
+        if probed { (system, model, openPorts, facts) = (sent.system, sent.model, sent.openPorts, sent.facts) }
+        guard let login = sent.loginFacts else { return }
+        // An answer without a host key adds to the one that is known.
+        let earlier = login.contains { $0.appLabel == "Host key" } ? [] : (loginFacts ?? []).filter { old in !login.contains { $0.hasSameQuestion(as: old) } }
+        (loginFacts, loginCheckedAt) = (earlier + login, sent.loginCheckedAt)
+    }
+
+    /// Takes the received values of a record that is merged into this one, where this one has none.
+    mutating func fill(from other: LANLastObserved) {
+        if facts == nil { (system, model, openPorts, facts) = (other.system, other.model, other.openPorts, other.facts) }
+        if loginFacts == nil { (loginFacts, loginCheckedAt) = (other.loginFacts, other.loginCheckedAt) }
     }
 }
 

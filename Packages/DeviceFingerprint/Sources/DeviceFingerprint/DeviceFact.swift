@@ -21,6 +21,7 @@ public struct DeviceFact: Equatable, Hashable, Codable, Sendable {
     /// Longer values are cut, with the full length in the text, so a hostile reply cannot fill the screen and the cut is visible.
     public static let maxValueLength = 4_096
     /// Limits against a reply made to fill memory. What they drop is counted in a "Not kept" fact.
+    public static let maxSaved = 200, maxSavedBytes = 64_000
     public static let maxPerDevice = 1_500, maxHeadersPerPort = 64, maxPagePerPort = 256, maxPerMainLabel = 8
 
     /// Labels that findings are derived from.
@@ -39,7 +40,7 @@ public struct DeviceFact: Equatable, Hashable, Codable, Sendable {
     ]
 
     /// Which limit counts the value.
-    public enum Part: Codable, Sendable { case other, header, page }
+    public enum Part: String, Codable, Sendable { case other, header, page }
 
     /// What is shown together: everything one port sent, or one answer of a protocol that has no port.
     public struct GroupID: Hashable, Sendable {
@@ -92,6 +93,46 @@ public struct DeviceFact: Equatable, Hashable, Codable, Sendable {
         self.isDeviceLabel = isDeviceLabel
     }
 
+    private enum CodingKeys: String, CodingKey { case label, value, source, port, origin, part, isDeviceLabel, isCut }
+
+    /// What is usual is left out of the file, so a fact may lack everything but its label, value and source.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        label = try c.decode(String.self, forKey: .label)
+        value = try c.decode(String.self, forKey: .value)
+        source = try c.decode(EnrichmentSource.self, forKey: .source)
+        port = try c.decodeIfPresent(Int.self, forKey: .port)
+        origin = try c.decodeIfPresent(String.self, forKey: .origin)
+        part = try c.decodeIfPresent(Part.self, forKey: .part) ?? .other
+        isDeviceLabel = try c.decodeIfPresent(Bool.self, forKey: .isDeviceLabel) ?? false
+        isCut = try c.decodeIfPresent(Bool.self, forKey: .isCut) ?? false
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(label, forKey: .label)
+        try c.encode(value, forKey: .value)
+        try c.encode(source, forKey: .source)
+        try c.encodeIfPresent(port, forKey: .port)
+        try c.encodeIfPresent(origin, forKey: .origin)
+        if part != .other { try c.encode(part, forKey: .part) }
+        if isDeviceLabel { try c.encode(true, forKey: .isDeviceLabel) }
+        if isCut { try c.encode(true, forKey: .isCut) }
+    }
+
+    /// Roughly what the fact takes in a saved file, where quotes, backslashes and slashes are escaped.
+    var savedSize: Int { [label, value, origin ?? ""].reduce(150) { $0 + $1.utf8.count + $1.utf8.count { [0x22, 0x2F, 0x5C].contains($0) } } }
+
+    /// The facts a saved device keeps. `notKept` is what the live list had already lost.
+    public static func forSaving(_ facts: [DeviceFact], notKept: [GroupID: Int]) -> [DeviceFact] {
+        FactLimits.apply(facts, notKept: notKept, maxFacts: maxSaved, maxBytes: maxSavedBytes).facts
+    }
+
+    /// Says how many values of a group are missing, nil for none.
+    public static func notKept(_ count: Int, in group: GroupID) -> DeviceFact? {
+        count > 0 ? DeviceFact(label: notKept, value: "\(grouped(count)) more \(count == 1 ? "value" : "values")", source: group.source ?? .portBanner, port: group.port, origin: group.origin) : nil
+    }
+
     /// "5,000", the same in every region like the rest of the app's English text.
     static func grouped(_ number: Int) -> String { number.formatted(.number.locale(Locale(identifier: "en_US"))) }
 
@@ -122,7 +163,8 @@ public struct SourcedValue: Hashable, Sendable {
 
 /// Applies the limits of `DeviceFact` and counts what they drop.
 enum FactLimits {
-    static func apply(_ facts: [DeviceFact], notKept earlier: [DeviceFact.GroupID: Int]) -> (facts: [DeviceFact], notKept: [DeviceFact.GroupID: Int]) {
+    static func apply(_ facts: [DeviceFact], notKept earlier: [DeviceFact.GroupID: Int], maxFacts: Int = DeviceFact.maxPerDevice,
+                      maxBytes: Int = .max) -> (facts: [DeviceFact], notKept: [DeviceFact.GroupID: Int]) {
         var notKept = earlier
         var perLabel: [DeviceFact.GroupID: [String: Int]] = [:], perPart: [DeviceFact.GroupID: [DeviceFact.Part: Int]] = [:]
         // The count fact is written again below.
@@ -140,25 +182,33 @@ enum FactLimits {
             if !isKept { notKept[group, default: 0] += 1 }
             return isKept
         }
-        if kept.count > DeviceFact.maxPerDevice { dropFolded(&kept, &notKept) }
-        for (group, count) in notKept.sorted(by: { DeviceFact.GroupID.isBefore($0.key, $1.key) }) where count > 0 {
-            guard let fact = DeviceFact(label: DeviceFact.notKept, value: "\(DeviceFact.grouped(count)) more \(count == 1 ? "value" : "values")",
-                                        source: group.source ?? .portBanner, port: group.port, origin: group.origin) else { continue }
-            kept.append(fact)
+        drop(&kept, &notKept, maxFacts, maxBytes)
+        for (group, count) in notKept.sorted(by: { DeviceFact.GroupID.isBefore($0.key, $1.key) }) {
+            if let fact = DeviceFact.notKept(count, in: group) { kept.append(fact) }
         }
         return (kept, notKept)
     }
 
-    /// Takes the last folded fact of the group that has the most, until the device fits.
-    private static func dropFolded(_ facts: inout [DeviceFact], _ notKept: inout [DeviceFact.GroupID: Int]) {
-        var folded: [DeviceFact.GroupID: [Int]] = [:]
+    /// Takes the last folded fact of the group that has the most, until the device fits. Main values go only when they alone are too
+    /// many bytes, the longest first.
+    private static func drop(_ facts: inout [DeviceFact], _ notKept: inout [DeviceFact.GroupID: Int], _ maxFacts: Int, _ maxBytes: Int) {
+        let sizes = maxBytes == .max ? [Int](repeating: 0, count: facts.count) : facts.map(\.savedSize)
+        var count = facts.count, bytes = sizes.reduce(0, +)
+        guard count > maxFacts || bytes > maxBytes else { return }
+        var folded: [DeviceFact.GroupID: [Int]] = [:], dropped = Set<Int>()
         for (index, fact) in facts.enumerated() where !fact.isMain { folded[fact.group, default: []].append(index) }
-        var dropped = Set<Int>()
-        while facts.count - dropped.count > DeviceFact.maxPerDevice,
+        func take(_ index: Int) {
+            dropped.insert(index)
+            notKept[facts[index].group, default: 0] += 1
+            count -= 1
+            bytes -= sizes[index]
+        }
+        while count > maxFacts || bytes > maxBytes,
               let largest = folded.max(by: { $0.value.count != $1.value.count ? $0.value.count < $1.value.count : DeviceFact.GroupID.isBefore($1.key, $0.key) })?.key,
-              let last = folded[largest]?.popLast() {
-            dropped.insert(last)
-            notKept[largest, default: 0] += 1
+              let last = folded[largest]?.popLast() { take(last) }
+        for index in facts.indices.filter({ facts[$0].isMain }).sorted(by: { (sizes[$0], $0) > (sizes[$1], $1) }) {
+            guard bytes > maxBytes else { break }
+            take(index)
         }
         facts = facts.enumerated().filter { !dropped.contains($0.offset) }.map(\.element)
     }

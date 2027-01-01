@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import DeviceFingerprint
 
@@ -92,5 +93,54 @@ struct DeviceFactLimitTests {
         #expect(try #require(DeviceFact(label: DeviceFact.loginPage, value: "x", source: .portBanner, port: 80)).isMain)
         // The same text under an app label is another fact.
         #expect(run([enrich(.portBanner, [fact, DeviceFact(label: DeviceFact.loginPage, value: "x", source: .portBanner, port: 80)])]).facts.count == 2)
+    }
+
+    // MARK: saving
+
+    private func counts(_ facts: [DeviceFact]) -> Int {
+        facts.filter { $0.appLabel == DeviceFact.notKept }.reduce(0) { $0 + (Int($1.value.filter(\.isNumber)) ?? 0) }
+    }
+
+    private func encodedSize(_ facts: [DeviceFact]) throws -> Int {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
+        return try encoder.encode(facts).count
+    }
+
+    @Test func aSavedListIsShorterAndItsCountsAddUp() {
+        let folded = (0..<250).compactMap { DeviceFact(label: "F\($0)", value: "x", source: .portBanner, port: $0 % 2 == 0 ? 80 : 81, isDeviceLabel: true) }
+        let title = [DeviceFact(label: "Title", value: "NAS", source: .portBanner, port: 80)].compactMap { $0 }
+        let saved = DeviceFact.forSaving(folded, notKept: [.init(port: 80, source: nil): 30])
+        #expect(saved.filter { $0.appLabel != DeviceFact.notKept }.count == 200 && counts(saved) == 80)
+        let withTitle = DeviceFact.forSaving(folded + title, notKept: [:])
+        #expect(withTitle.contains { $0.value == "NAS" } && counts(withTitle) == 51)
+        #expect(DeviceFact.forSaving(title, notKept: [:]) == title)
+    }
+
+    @Test func theLargestSavedListStaysSmall() throws {
+        // Slashes and quotes take two bytes in the file.
+        let page = (0..<1_500).compactMap { DeviceFact(label: "F\($0)", value: String(repeating: "/", count: 4_096), source: .portBanner, port: 80, origin: "o") }
+        let saved = DeviceFact.forSaving(page, notKept: [:])
+        #expect(try encodedSize(saved) < 80_000 && counts(saved) + saved.count - 1 == 1_500)
+        // Only when the main values alone are too long do the longest of them go.
+        let main = (1...40).flatMap { port in [("Title", 4_000), ("Server", 20)].compactMap { DeviceFact(label: $0, value: String(repeating: "\"", count: $1), source: .portBanner, port: port) } }
+        let kept = DeviceFact.forSaving(main + page, notKept: [:])
+        #expect(try encodedSize(kept) < 90_000 && kept.filter { $0.label == "Server" }.count == 40 && !kept.contains { $0.label.hasPrefix("F") })
+        #expect(counts(kept) + kept.filter { $0.appLabel != DeviceFact.notKept }.count == 1_580)
+    }
+
+    @Test func aFactOfEverySourceAndPartComesBackEqual() throws {
+        for source in EnrichmentSource.allCases {
+            for part in [DeviceFact.Part.other, .header, .page] {
+                let fact = try #require(DeviceFact(label: "L", value: String(repeating: "é", count: part == .page ? 5_000 : 3), source: source, port: part == .header ? 80 : nil,
+                                                   origin: part == .page ? "port 8200" : nil, part: part, isDeviceLabel: part == .header))
+                #expect(try JSONDecoder().decode(DeviceFact.self, from: JSONEncoder().encode(fact)) == fact)
+            }
+        }
+        // The names in the file must never change.
+        let names = try EnrichmentSource.allCases.map { try String(data: JSONEncoder().encode([$0]), encoding: .utf8) ?? "" }
+        #expect(names == ["ubiquitiDiscovery", "asusDiscovery", "jnapHnapDiscovery", "googleWifiDiscovery", "arpTableLookup", "ouiLookup", "netBIOS", "ssdpDescription",
+                          "ssdpReply", "portBanner", "reverseDNS", "ttlGuess", "samsungTV"].map { "[\"\($0)\"]" })
+        #expect(throws: (any Error).self) { try JSONDecoder().decode([EnrichmentSource].self, from: Data(#"["futureProbe"]"#.utf8)) }
     }
 }
