@@ -18,6 +18,7 @@ final class SSDPDescriptionFetcher {
 
     /// `reply` is nil when nothing answered, and `info` when the answer is no description.
     func fetch(locationURL: URL, timeout: TimeInterval) async -> (info: SSDPDescriptionInfo?, reply: LANReply?) {
+        let locationURL = locationURL.withCanonicalHost
         guard let host = locationURL.host, Self.isLANLocalAddress(host) else {
             logger.debug("SSDPDescriptionFetcher: refusing non-LAN-local LOCATION \(locationURL.absoluteString, privacy: .public)")
             return (nil, nil)

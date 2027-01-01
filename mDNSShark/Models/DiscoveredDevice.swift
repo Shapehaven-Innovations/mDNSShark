@@ -86,7 +86,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
     }
     /// The `LOCATION` headers this device sent that name another address.
     var ssdpLocations: [String] {
-        facts.filter { $0.source == .ssdpReply && $0.appLabel == "LOCATION" }.map(\.value).filter { URL(string: $0)?.host.map { !([ipAddress] + addresses).contains($0) } ?? false }
+        facts.filter { $0.source == .ssdpReply && $0.appLabel == "LOCATION" }.map(\.value).filter { URL(string: $0)?.withCanonicalHost.host.map { !([ipAddress] + addresses).contains($0) } ?? false }
     }
     /// The name the router's DNS gives for this address, as received.
     var routerName: String?

@@ -468,7 +468,7 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         row.usn = usn
         row.ssdpHead = head
         row.ssdpNotKept = dropped
-        let url = location.flatMap(URL.init(string:))
+        let url = location.flatMap(URL.init(string:))?.withCanonicalHost
         row.locationURL = url
         devices.append(row)
         logger.info("SSDP reply from \(sender)")

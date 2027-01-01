@@ -47,6 +47,13 @@ struct LANReply {
 }
 
 extension URL {
+    /// The same URL with an IP address written the system's way, so the address asked is the one that was checked.
+    var withCanonicalHost: URL {
+        guard let host, let address = LocalInterfaces.canonicalAddress(host), address != host, var parts = URLComponents(url: self, resolvingAgainstBaseURL: true) else { return self }
+        parts.percentEncodedHost = address.contains(":") ? "[\(address.replacingOccurrences(of: "%", with: "%25"))]" : address
+        return parts.url ?? self
+    }
+
     var servicePort: Int { port ?? (scheme?.lowercased() == "https" ? 443 : 80) }
 
     /// The path and query as sent, cut when a device made them longer than a title can be.

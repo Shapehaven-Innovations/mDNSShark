@@ -128,12 +128,38 @@ struct SSDPReplyTests {
         #expect(v6.fetches.count + v6.probed.count == 8)
     }
 
-    @Test(arguments: ["127.0.0.1", "127.9.9.9", "[::1]", "[0:0:0:0:0:0:0:1]", "10.10.30.5"]) func thisPhoneIsNeverAsked(host: String) async throws {
+    @Test(arguments: ["127.0.0.1", "127.9.9.9", "[::1]", "[0:0:0:0:0:0:0:1]", "10.10.30.5", "0127.0.0.1", "010.010.030.005", "[::ffff:127.0.0.1]", "[::ffff:10.10.30.5]"]) func thisPhoneIsNeverAsked(host: String) async throws {
         let log = Log(), vm = viewModel(log), url = "http://\(host):8080/d.xml"
         vm.apply(raw: await rows([(b, reply(location: url))]))
         #expect(log.fetches.isEmpty && log.probed.isEmpty && vm.devices.map(\.ipAddress) == [b])
         let sender = try device(vm, b)
         #expect(values(sender, DeviceFact.incomplete) == ["Not asked: the address is this phone's own"] && sender.ssdpLocations == [url])
+    }
+
+    /// Other parsers read these as 127.0.0.1, so they must never be sent, nor get a row of their own.
+    @Test(arguments: ["127.1", "2130706433", "0x7f.0.0.1", "0177.0.0.1"]) func anOddSpellingIsNeverAsked(host: String) async throws {
+        let log = Log(), vm = viewModel(log), url = "http://\(host)/d.xml"
+        vm.apply(raw: await rows([(b, reply(location: url))]))
+        let isDecimal = host == "0177.0.0.1"
+        #expect(log.probed.isEmpty && log.fetches == (isDecimal ? ["177.0.0.1 http://177.0.0.1/d.xml"] : []), "what is asked is the address that was checked")
+        #expect(vm.devices.map(\.ipAddress) == (isDecimal ? ["177.0.0.1", b] : [b]))
+        #expect(try values(device(vm, b), "LOCATION") == [url])
+        let refused = await SSDPDescriptionFetcher().fetch(locationURL: try #require(URL(string: url)), timeout: 1)
+        #expect(refused.reply == nil)
+    }
+
+    @Test func oneAddressIsOneRowHoweverItIsWritten() async throws {
+        let log = Log(), vm = viewModel(log)
+        let v4 = ["192.0.2.40", "192.000.002.040", "0192.0.2.40", "[::ffff:192.0.2.40]", "[::FFFF:c000:228]"], v6 = ["[fd12::1]", "[FD12:0:0::1]", "[fd12:0000::0001]"]
+        vm.apply(raw: await rows((v4 + v6).enumerated().flatMap { index, host in
+            (0..<4).map { (sender: b, data: reply(usn: "uuid:\(index)-\($0)", location: "http://\(host)/\($0).xml")) }
+        }))
+        #expect(vm.devices.map(\.ipAddress) == [a, b, "fd12::1"])
+        #expect(log.fetches.count + log.probed.count == 8 && log.fetches.allSatisfy { $0.contains("http://\(a)/") || $0.contains("http://[fd12::1]/") })
+        #expect(try values(device(vm, b), "LOCATION").count == 32 && device(vm, b).ssdpLocations.count == 32)
+        // A device that writes its own address oddly names itself.
+        vm.apply(raw: await rows([(b, reply(location: "http://192.0.2.041/d.xml"))]))
+        #expect(try vm.devices.count == 1 && device(vm, b).ssdpLocations.isEmpty)
     }
 
     @Test func aDescriptionIsStoredAtTheAddressItCameFrom() async throws {
@@ -214,7 +240,10 @@ struct SSDPReplyTests {
         listener.newConnectionHandler = { connection in
             connection.start(queue: .global())
             connection.receive(minimumIncompleteLength: 1, maximumLength: 4_096) { _, _, _, _ in
-                connection.send(content: reply, contentContext: .finalMessage, isComplete: closes, completion: .contentProcessed { _ in })
+                // URLSession can drop a body when the close comes together with it, so the close comes after.
+                connection.send(content: reply, completion: .contentProcessed { _ in
+                    DispatchQueue.global().asyncAfter(deadline: .now() + (closes ? 0.3 : 5)) { connection.cancel() }
+                })
             }
         }
         await withCheckedContinuation { ready in
