@@ -145,16 +145,21 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         let serviceName: String
         let serviceDomain: String
         let serviceType: String
-        /// `serviceType` with one trailing dot stripped, for ids and matching; the displayed type stays as received.
-        let serviceTypeKey: String
 
         @Published var resolvedIPAddress: String? = nil
         /// Every address a resolve has reported for this row, so the device lists all of them whatever order the callbacks arrive in.
         var resolvedAddresses: Set<String> = []
         @Published var friendlyName: String? = nil
-        @Published var model: String? = nil
         @Published var port: Int? = nil
         @Published var txtRecords: [String: String]? = nil
+        /// The TXT record of the browse result, and that of the resolve, which wins per key.
+        private(set) var browseTXT: [String: String]?
+        var resolvedTXT: [String: String]? { didSet { mergeTXT() } }
+        /// Browse values that differ from the resolved ones.
+        var changedTXT: [String: String] { (browseTXT ?? [:]).filter { key, value in resolvedTXT?[key].map { $0 != value } ?? false } }
+        var interfaces: [String] = []
+        /// When the service was withdrawn during this scan.
+        var removedAt: Date?
         @Published var locationURL: URL? = nil
         /// Host name as received (e.g. "Users-MacBook-Pro.local."), kept for display. Set by a Bonjour resolve, the fallback resolver or an SSDP DNS-named LOCATION.
         var hostName: String? {
@@ -182,6 +187,23 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         /// How this address answered the sweep's connection check, nil when it gave no answer or has not been asked.
         var sweepAnswer: SweepAnswer?
 
+        /// Takes what a browse result says; false when none of it is new.
+        @discardableResult
+        func noteBrowse(txt: Data?, interfaces names: [String]) -> Bool {
+            let txt = NetworkScanner.txtRecords(from: txt) ?? [:], added = names.filter { !interfaces.contains($0) }
+            let isNew = !txt.isEmpty && txt != browseTXT
+            guard isNew || !added.isEmpty || removedAt != nil else { return false }
+            interfaces = (interfaces + added).sorted()
+            removedAt = nil
+            if isNew { browseTXT = txt; mergeTXT() }
+            return true
+        }
+
+        private func mergeTXT() {
+            txtRecords = (browseTXT ?? [:]).merging(resolvedTXT ?? [:]) { $1 }
+            if let name = ["fn", "n"].lazy.compactMap({ self.txtRecords?[$0] }).first(where: { !$0.isEmpty }) { friendlyName = name }
+        }
+
         static func normalizedHostKey(_ host: String?) -> String? {
             guard let lowered = host?.lowercased(), !lowered.isEmpty else { return nil }
             let key = lowered.hasSuffix(".") ? String(lowered.dropLast()) : lowered
@@ -199,7 +221,6 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
             self.serviceName = serviceName
             self.serviceDomain = serviceDomain
             self.serviceType = serviceType
-            self.serviceTypeKey = serviceType.hasSuffix(".") ? String(serviceType.dropLast()) : serviceType
         }
     }
     
@@ -299,7 +320,7 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
     
     // MARK: - Bonjour Scanning
     private func createAndStartBrowser(for serviceType: String, token: Int) {
-        let descriptor = NWBrowser.Descriptor.bonjour(type: serviceType, domain: nil)
+        let descriptor = NWBrowser.Descriptor.bonjourWithTXTRecord(type: serviceType, domain: nil)
         let parameters: NWParameters = serviceType.contains("_udp") ? .udp : .tcp
         let browser = NWBrowser(for: descriptor, using: parameters)
         let capturedServiceType: String = serviceType
@@ -314,14 +335,18 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         
         browser.browseResultsChangedHandler = { [weak self] (results: Set<NWBrowser.Result>, changes: Set<NWBrowser.Result.Change>) -> Void in
             guard let self = self else { return }
-            self.processBrowseResults(results, token: token)
+            self.processBrowseResults(results, changes: changes, token: token)
         }
         
         browser.start(queue: bonjourQueue)
         bonjourBrowsers.append(browser)
     }
     
-    private func processBrowseResults(_ results: Set<NWBrowser.Result>, token: Int) {
+    private func processBrowseResults(_ results: Set<NWBrowser.Result>, changes: Set<NWBrowser.Result.Change>, token: Int) {
+        for case .removed(let gone) in changes where !results.contains(where: { $0.endpoint == gone.endpoint }) {
+            guard case .service(let name, let type, let domain, _) = gone.endpoint else { continue }
+            DispatchQueue.main.async { self.noteRemoved(name: name, type: type, domain: domain, token: token) }
+        }
         for result in results {
             switch result.endpoint {
             case .service(let name, let type, let domain, _):
@@ -330,8 +355,12 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
                 // The prefix check tolerates the type with or without a trailing dot (devices have reported it undotted).
                 guard !type.hasPrefix("_mdnssharklnp._tcp"),
                       !name.hasPrefix("_mdnssharklnp._tcp") else { continue }
-                DispatchQueue.main.async {
-                    self.appendBrowsedService(name: name, type: type, domain: domain, token: token)
+                // The record's own bytes: its dictionary keeps only the last of equal keys.
+                var txt: Data?
+                if case .bonjour(let record) = result.metadata { txt = record.data }
+                let interfaces = result.interfaces.map(\.name)
+                DispatchQueue.main.async { [txt] in
+                    self.appendBrowsedService(name: name, type: type, domain: domain, token: token, txt: txt, interfaces: interfaces)
                 }
             default:
                 break
@@ -339,11 +368,26 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         }
     }
 
-    /// Adds a browsed service once and starts its resolve. Main queue only.
-    func appendBrowsedService(name: String, type: String, domain: String, token: Int) {
+    private func row(name: String, type: String, domain: String) -> Device? {
+        devices.first { $0.serviceName == name && $0.serviceDomain == domain && $0.serviceType == type }
+    }
+
+    /// Dates a service its device withdrew; the row stays. Main queue only.
+    func noteRemoved(name: String, type: String, domain: String, token: Int, at date: Date = Date()) {
+        guard token == scanToken, isScanning, let device = row(name: name, type: type, domain: domain) else { return }
+        device.removedAt = date
+        republishDevices()
+    }
+
+    /// Adds a browsed service once and starts its resolve; a later result only updates what it said. Main queue only.
+    func appendBrowsedService(name: String, type: String, domain: String, token: Int, txt: Data? = nil, interfaces: [String] = []) {
         guard token == scanToken else { return }
-        guard !devices.contains(where: { $0.serviceName == name && $0.serviceDomain == domain && $0.serviceType == type }) else { return }
+        if let listed = row(name: name, type: type, domain: domain) {
+            if listed.noteBrowse(txt: txt, interfaces: interfaces) { republishDevices() }
+            return
+        }
         let device = Device(serviceName: name, serviceDomain: domain, serviceType: type)
+        device.noteBrowse(txt: txt, interfaces: interfaces)
         devices.append(device)
         logger.info("Bonjour discovered: \(name) in domain: \(domain) of type: \(type)")
         resolveService(name: name, type: type, domain: domain)
@@ -356,9 +400,7 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         // Must outlive this function's scope until a delegate callback
         // fires; see the activeNetServices doc comment above.
         activeNetServices[ObjectIdentifier(netService)] = netService
-        if let device = self.devices.first(where: { $0.serviceName == name &&
-                                                     $0.serviceDomain == domain &&
-                                                     $0.serviceType == type }) {
+        if let device = row(name: name, type: type, domain: domain) {
             serviceToDeviceId[ObjectIdentifier(netService)] = device.id
             // Backstop for a resolve whose fallback never calls back, so the row cannot stay hidden as pending forever.
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.resolveSettleTimeout) { [weak self] in
@@ -514,24 +556,23 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         }
         let parsed = (sender.addresses ?? []).compactMap { Self.ipAddress(fromSockaddr: $0) }
         logger.debug("Resolved service: name=\(sender.name) type=\(sender.type) hostName=\(sender.hostName ?? "nil") addresses=\(parsed)")
+        let txt = Self.txtRecords(from: sender.txtRecordData())
+        let hostName = sender.hostName
+        let port = sender.port
+        // Kept also when no address came with them.
+        DispatchQueue.main.async {
+            if let hostName { device.hostName = hostName }
+            if port > 0 { device.port = port }
+            if let txt, !txt.isEmpty { device.resolvedTXT = txt }
+        }
         // A host that also has a self-assigned 169.254 address answers with both IPv4s in no fixed order, so pick by preference rather than arrival.
         guard let foundIP = Self.preferredAddress(from: parsed) else {
             logger.warning("No valid IP parsed yet for \(sender.name)")
             startFallbackResolveIfNeeded(for: sender, device: device)
             return
         }
-        let txt = Self.txtRecords(from: sender.txtRecordData())
-        let hostName = sender.hostName
-        let port = sender.port
         DispatchQueue.main.async {
-            if let hostName { device.hostName = hostName }
             self.recordAddresses(parsed, for: device)
-            if port > 0 { device.port = port }
-            if let txt, !txt.isEmpty {
-                device.txtRecords = txt
-                if let friendly = txt["fn"] ?? txt["n"], !friendly.isEmpty { device.friendlyName = friendly }
-                if let model = txt["md"], !model.isEmpty { device.model = model }
-            }
             self.logger.info("Resolved \(sender.name) to IP: \(foundIP) on port: \(port) from \(parsed.count) address(es)")
             // Settled on the first address so the row shows promptly; later callbacks only refine and republish it.
             self.settleResolve(device, reason: "address")
@@ -589,14 +630,18 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         guard !fallbackStarted.contains(key) else { return }
         fallbackStarted.insert(key)
         logger.info("Attempting fallback resolution for \(sender.name)")
-        DNSServiceResolver.resolve(name: sender.name, type: sender.type, domain: sender.domain) { host, port in
+        DNSServiceResolver.resolve(name: sender.name, type: sender.type, domain: sender.domain) { answer in
             DispatchQueue.main.async {
+                if let answer {
+                    if device.resolvedTXT == nil, let txt = Self.txtRecords(from: answer.txt), !txt.isEmpty { device.resolvedTXT = txt }
+                    if let interface = answer.interface, !device.interfaces.contains(interface) { device.interfaces.append(interface) }
+                }
                 // A real address that arrived meanwhile wins; the fallback only ever names the host.
-                guard device.resolvedIPAddress == nil else { return }
-                if let host, let port {
-                    device.hostName = host
-                    device.port = Int(port)
-                    self.logger.info("Fallback resolved \(sender.name) to host: \(host) on port: \(port)")
+                guard device.resolvedIPAddress == nil else { return self.republishDevices() }
+                if let answer {
+                    device.hostName = answer.host
+                    device.port = Int(answer.port)
+                    self.logger.info("Fallback resolved \(sender.name) to host: \(answer.host) on port: \(answer.port)")
                     self.settleResolve(device, reason: "fallback host")
                 } else {
                     self.logger.error("Fallback resolution failed for \(sender.name)")
@@ -606,8 +651,8 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         }
     }
 
-    /// The entries of a TXT record (RFC 6763, 6.4), the first of equal keys. A key without "=" gets an empty value, and one whose
-    /// value is not text is "key (hex)". Read here because NetService crashes on a missing value and NWTXTRecord keeps the last key.
+    /// The entries of a TXT record (RFC 6763, 6.4), the first of equal keys under its name and a later one as "key (2)".
+    /// A key without "=" gets an empty value, and one whose value is not text is "key (hex)". Read here because NetService crashes on a missing value and NWTXTRecord keeps the last key.
     static func txtRecords(from data: Data?) -> [String: String]? {
         guard let data else { return nil }
         var records: [String: String] = [:], seen = Set<String>()
@@ -618,8 +663,9 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
             rest = rest.dropFirst(Int(length))
             guard !entry.isEmpty else { continue }
             let name = entry.prefix { $0 != UInt8(ascii: "=") }, value = entry.dropFirst(name.count + 1)
-            let key = String(data: name, encoding: .utf8) ?? HTTPBannerParser.hex(name)
-            guard seen.insert(key.lowercased()).inserted else { continue }
+            let received = String(data: name, encoding: .utf8) ?? HTTPBannerParser.hex(name)
+            var key = received, count = 1
+            while !seen.insert(key.lowercased()).inserted { count += 1; key = "\(received) (\(count))" }
             if let text = String(data: value, encoding: .utf8) { records[key] = text } else { records[key + " (hex)"] = HTTPBannerParser.hex(value) }
         }
         return records

@@ -3,7 +3,12 @@
 import Foundation
 import os
 
-public typealias DNSResolveCompletion = (String?, UInt16?) -> Void
+/// What a resolve said about a service.
+public struct DNSResolvedHost: Sendable {
+    public let host: String, port: UInt16, txt: Data, interface: String?
+}
+
+public typealias DNSResolveCompletion = (DNSResolvedHost?) -> Void
 
 private let dnsLogger = Logger(subsystem: "com.mDNSShark", category: "DNSServiceResolver")
 
@@ -47,10 +52,12 @@ private let dnsServiceResolveCallback: MyDNSServiceResolveReply = {
     if errorCode == kDNSServiceErr_NoError, let hosttarget = hosttarget {
         let portValue = UInt16(port.bigEndian)
         let host = String(cString: hosttarget)
-        dnsContext.completion(host, portValue)
+        var name = [CChar](repeating: 0, count: Int(IF_NAMESIZE))
+        let interface = if_indextoname(interfaceIndex, &name).map { String(cString: $0) }
+        dnsContext.completion(DNSResolvedHost(host: host, port: portValue, txt: txtRecord.map { Data(bytes: $0, count: Int(txtLen)) } ?? Data(), interface: interface))
     } else {
         dnsLogger.error("DNSServiceResolve callback error: \(errorCode, privacy: .public)")
-        dnsContext.completion(nil, nil)
+        dnsContext.completion(nil)
     }
     Unmanaged<DNSResolveContext>.fromOpaque(context).release()
 }
@@ -113,7 +120,7 @@ public class DNSServiceResolver {
         if result != kDNSServiceErr_NoError {
             dnsLogger.error("DNSServiceResolve error: \(result, privacy: .public) for service \(name, privacy: .public)")
             Unmanaged<DNSResolveContext>.fromOpaque(context).release()
-            completion(nil, nil)
+            completion(nil)
             return
         }
 
@@ -130,11 +137,11 @@ public class DNSServiceResolver {
                 source.resume()
             } else {
                 dnsLogger.error("Failed to get valid file descriptor for DNSServiceRef for service \(name, privacy: .public)")
-                completion(nil, nil)
+                completion(nil)
             }
         } else {
             dnsLogger.error("DNSServiceResolve did not return a valid DNSServiceRef for service \(name, privacy: .public)")
-            completion(nil, nil)
+            completion(nil)
         }
     }
 }

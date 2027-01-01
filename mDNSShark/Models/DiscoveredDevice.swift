@@ -88,6 +88,10 @@ struct DiscoveredDevice: Identifiable, Equatable {
     var ssdpLocations: [String] {
         facts.filter { $0.source == .ssdpReply && $0.appLabel == "LOCATION" }.map(\.value).filter { URL(string: $0)?.withCanonicalHost.host.map { !([ipAddress] + addresses).contains($0) } ?? false }
     }
+    /// The model the device's services name, the smallest when they differ.
+    var model: String? { bonjourServices.compactMap { $0.txtRecords["md"] }.filter { !$0.isEmpty }.min() }
+    /// Further host names its services gave, beside `hostname`.
+    var otherNames: [String] = []
     /// The name the router's DNS gives for this address, as received.
     var routerName: String?
     /// Seconds until the fastest answer to this scan's connection attempts.
@@ -145,7 +149,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
             && l.probeRefused == r.probeRefused
             && l.sweepOpenPorts == r.sweepOpenPorts && l.sweepRefusedPorts == r.sweepRefusedPorts
             && l.heardSSDP == r.heardSSDP && l.isAssumedGateway == r.isAssumedGateway && l.saved == r.saved
-            && l.ownModel == r.ownModel && l.routerName == r.routerName && l.replyTime == r.replyTime && l.portStates == r.portStates
+            && l.ownModel == r.ownModel && l.routerName == r.routerName && l.otherNames == r.otherNames && l.replyTime == r.replyTime && l.portStates == r.portStates
             && l.chipMaker == r.chipMaker && l.macs == r.macs && l.manufacturers == r.manufacturers && l.systems == r.systems
     }
 
@@ -325,7 +329,8 @@ struct DiscoveredDevice: Identifiable, Equatable {
         }
         // A device without a name carries its address there.
         if hostname != ipAddress { evidence.add(.hostName, hostname) }
-        evidence.add(.hostName, routerName)
+        for name in otherNames + [routerName].compactMap({ $0 }) { evidence.add(.hostName, name) }
+        evidence.add(.productName, model)
         evidence.add(.manufacturer, manufacturer)
         evidence.add(.manufacturer, chipMaker)
         for port in Set(openPorts).union(sweepOpenPorts).sorted() { evidence.add(.openPort, String(port)) }
