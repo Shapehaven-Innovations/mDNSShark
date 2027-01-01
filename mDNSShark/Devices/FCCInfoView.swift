@@ -53,7 +53,7 @@ struct FCCInfoView: View {
     private func feature(_ symbol: String, _ title: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: symbol).font(.title2).foregroundStyle(AppColors.info)
-                .frame(width: 32).accessibilityHidden(true)
+                .frame(width: 36).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.body.bold())
                 Text(text).font(.body).foregroundStyle(.secondary)

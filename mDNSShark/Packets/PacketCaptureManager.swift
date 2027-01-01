@@ -155,16 +155,6 @@ final class PacketCaptureManager: ObservableObject {
         hasCapture = false
     }
 
-    /// Deletes exchanges.log when its capture is over seven days old. A capture can outlive the app, so the system is asked
-    /// whether the tunnel runs, not only this object. `tunnelActive` replaces that question in tests.
-    func purgeExpiredExchangesIfIdle(tunnelActive: (() async -> Bool)? = nil) async {
-        guard isTunnelDisconnected, !isCapturing, FileManager.default.fileExists(atPath: exchangesLogURL.path) else { return }
-        let isActive = if let tunnelActive { await tunnelActive() } else { await isTunnelActive() }
-        // Checked again, because a capture can start while the system answers.
-        guard !isActive, isTunnelDisconnected, !isCapturing else { return }
-        if CaptureFileProtection.purgeExpiredExchanges(in: container) { exchanges.clear() }
-    }
-
     /// Authoritative check for whether the capture tunnel is (or is about
     /// to be) routing this device's traffic. `isCapturing` alone isn't
     /// enough: it's only flipped by the VPN status observer that

@@ -141,6 +141,11 @@ enum SharedSettings {
 
     static let allProtocols: Set<String> = ["DNS", "mDNS", "HTTPS", "HTTP", "TCP", "UDP", "ICMP"]
 
+    /// With every protocol on, packets of protocols without a switch, such as ESP, are recorded too.
+    static func records(_ protocolName: String, filter: Set<String>) -> Bool {
+        filter.isSuperset(of: allProtocols) || filter.contains(protocolName)
+    }
+
     /// Last status of the extension's mDNS multicast listener, written at tunnel start and on failure, read by the Packets empty state and Settings.
     static var mdnsListenerStatus: String {
         get { suite.string(forKey: "mdnsListenerStatus") ?? "" }

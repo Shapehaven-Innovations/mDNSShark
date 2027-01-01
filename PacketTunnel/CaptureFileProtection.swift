@@ -37,8 +37,6 @@ enum CaptureFileProtection {
 
     // MARK: - exchanges.log
 
-    static let exchangesRetention: TimeInterval = 7 * 24 * 3600
-
     static func exchangesLogURL(in container: URL) -> URL {
         container.appendingPathComponent("exchanges.log")
     }
@@ -53,15 +51,6 @@ enum CaptureFileProtection {
             return start
         }
         return firstExchangeDate(in: container)
-    }
-
-    /// Deletes exchanges.log when its capture started longer ago than the retention; the other capture files never expire.
-    @discardableResult
-    static func purgeExpiredExchanges(in container: URL, now: Date = Date()) -> Bool {
-        let url = exchangesLogURL(in: container)
-        guard FileManager.default.fileExists(atPath: url.path), let start = captureStart(in: container),
-              now.timeIntervalSince(start) > exchangesRetention else { return false }
-        return (try? FileManager.default.removeItem(at: url)) != nil
     }
 
     private static func firstExchangeDate(in container: URL) -> Date? {

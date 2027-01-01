@@ -97,7 +97,7 @@ struct BluetoothCardView: View {
         VStack(alignment: .leading, spacing: 2) {
             DetailRow(label: detail.label, value: detail.value, literal: true)
             if let raw = detail.raw {
-                Text(verbatim: "Bytes: \(raw)").font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(verbatim: "Bytes: \(raw)").font(.body.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
             }
         }
     }
