@@ -224,7 +224,8 @@ struct CertificateCards: View {
                     rows(certificate)
                     if !ReceivedDetails.more(certificate).isEmpty || !certificate.chain.isEmpty {
                         DisclosureGroup {
-                            LazyVStack(alignment: .leading, spacing: 10) {
+                            // Not lazy: a lazy stack mixes up the rows of the certificates, which are numbered alike.
+                            VStack(alignment: .leading, spacing: 10) {
                                 more(certificate)
                                 ForEach(Array(certificate.chain.enumerated()), id: \.offset) { index, issuer in
                                     Text("Chain \(index + 2)").font(.body.weight(.semibold)).accessibilityAddTraits(.isHeader)
