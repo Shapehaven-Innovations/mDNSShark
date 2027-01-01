@@ -2715,7 +2715,6 @@
 2920	Quha oy
 2921	Addaday
 2922	Dymo
-2923	Samsara Networks, Inc
 2924	Sensitech, Inc.
 2925	SOLUM CO., LTD
 2926	React Mobile
@@ -3185,7 +3184,6 @@
 3423	SiChuan Homme Intelligent Technology co.,Ltd.
 3424	Smart Products Connection, S.A.
 3425	F.I.P. FORMATURA INIEZIONE POLIMERI - S.P.A.
-3426	MEBSTER s.r.o.
 3427	SKF France
 3428	Southco
 3429	Molnlycke Health Care AB
@@ -3307,7 +3305,6 @@
 3550	SHENZHEN DNS INDUSTRIES CO., LTD.
 3551	Shenzhen Lunci Technology Co., Ltd
 3552	KNOG PTY. LTD.
-3553	Outshiny India Private Limited
 3554	TAMADIC Co., Ltd.
 3555	Shenzhen MODSEMI Co., Ltd
 3556	EMBEINT INC
@@ -3436,7 +3433,6 @@
 3681	Queclink Wireless Solutions Co., Ltd.
 3682	GOKI PTY LTD
 3683	LAST LOCK INC.
-3684	HuiTong intelligence Company Limited
 3685	Daikin Industries, LTD
 3686	Shenzhen Baseus Technology Co., Ltd.
 3687	NEXT DEVICES LTDA
@@ -3574,7 +3570,6 @@
 3829	LS ELECTRIC Co., Ltd.
 3830	Shenzhen Cyber Innovation Technology Co., Ltd.
 3831	Trackonomy Systems, Inc.
-3832	IoT Solutions Malta Limited
 3833	Aseptico, Inc.
 3834	Sensear Pty Ltd
 3835	BLUEPROVIDERZ LLC
@@ -3591,7 +3586,6 @@
 3846	SHENZHEN POWEROAK NEWENER CO., LTD
 3847	Tech OVN Private Limited
 3848	Lezyne USA Inc.
-3849	ANC CHINA LIMITED
 3850	LION GROUP, INC.
 3851	Brightway Innovation Intelligent Technology (Suzhou) Co., Ltd.
 3852	Hitachi Industrial Equipment Systems Co.,Ltd.
@@ -3648,7 +3642,6 @@
 3903	Landig + Lava GmbH & Co. KG
 3904	Health Data Insight C.I.C.
 3905	BONX INC.
-3906	LINKEDCHIP TECHNOLOGY INC
 3907	12mm Health Technology (Hainan) Co., Ltd.
 3908	MAVERICK ENERGY SOLUTIONS INTERNATIONAL,INC
 3909	Tactica Defense LLC
@@ -3904,7 +3897,6 @@
 4257	flexlog GmbH
 4258	Audio Research Corporation
 4259	BQT Solutions (NZ) Limited
-4260	RAPIDISE TECHNOLOGY PRIVATE LIMITED
 4261	Cebreo Medical A/S
 4262	Lightnovo ApS
 4263	Pedigree Technologies, LLC
@@ -3935,7 +3927,6 @@
 4288	Minda Corporation Ltd
 4289	Shenzhen ECO-NEWLEAF CO., LTD
 4290	SainStore Technology Co., Ltd.
-4291	TECH FASS s.r.o.
 4292	OPICA GmbH
 4293	Cardinal Scale Mfg
 4294	Piscisea Tech Inc
@@ -4086,3 +4077,10 @@
 4439	Springs Window Fashions, LLC
 4440	Rosenberger Hochfrequenztechnik GmbH & Co. KG
 4441	Unmatched
+4442	Shanghai Landing Site Information Technology Co., Ltd.
+4443	Mijo Connected, Inc.
+4444	Onera B.V.
+4445	livetec Engineering office GmbH
+4446	Nirva Labs, Inc.
+4447	ATCOR MEDICAL PTY LTD
+4448	ĀMUA INNOVATION LIMITED

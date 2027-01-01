@@ -1,3 +1,9 @@
+FC13	OpenBikeControl UG
+FC14	Senti Technologies Private Limited
+FC15	SpartanLync Technologies Corp.
+FC16	Onera B.V.
+FC17	Spotify Europe Ab
+FC18	Apple Inc.
 FC19	Shenzhen Deltron Intelligent Innovation Technology Co., Ltd.
 FC1A	Hitachi Industrial Equipment Systems Co.,Ltd.
 FC1B	InVue Security Products Inc
@@ -94,7 +100,6 @@ FC76	Weber-Stephen Products LLC
 FC77	SING SUN TECHNOLOGY (INTERNATIONAL) LIMITED
 FC78	DHL
 FC79	LG Electronics Inc.
-FC7A	Outshiny India Private Limited
 FC7B	Testo SE & Co. KGaA
 FC7C	Motorola Mobility, LLC
 FC7D	MML US, Inc
@@ -106,8 +111,6 @@ FC82	Zwift, Inc.
 FC83	iHealth Labs, Inc.
 FC84	NINGBO FOTILE KITCHENWARE CO., LTD.
 FC85	Zhejiang Huanfu Technology Co., LTD
-FC86	Samsara Networks, Inc
-FC87	Samsara Networks, Inc
 FC88	CCC del Uruguay
 FC89	Intel Corporation
 FC8A	Intel Corporation
@@ -198,8 +201,6 @@ FCE0	Akciju sabiedriba \"SAF TEHNIKA\"
 FCE1	Sony Group Corporation
 FCE2	Baracoda Daily Healthtech
 FCE3	Smith & Nephew Medical Limited
-FCE4	Samsara Networks, Inc
-FCE5	Samsara Networks, Inc
 FCE6	Guard RFID Solutions Inc.
 FCE7	TKH Security B.V.
 FCE8	ITT Industries
@@ -632,7 +633,6 @@ FE97	Tesla Motors Inc.
 FE98	Currant Inc
 FE99	Currant Inc
 FE9A	Estimote
-FE9B	Samsara Networks, Inc
 FE9C	GSI Laboratories, Inc.
 FE9D	Mobiquity Networks Inc
 FE9E	Renesas Design Netherlands B.V.
