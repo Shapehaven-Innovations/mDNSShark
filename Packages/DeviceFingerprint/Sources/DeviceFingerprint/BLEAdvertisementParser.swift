@@ -39,6 +39,8 @@ public struct BLEParsedAdvertisement: Equatable, Sendable {
     public var hint: BLEFrameHint? = nil
     public var sensor: BLESensorReading?
     public var earbudBattery: EarbudBattery?
+    /// Values decoded from single frames, each with its source.
+    public var details: [BLEDetail] = []
 
     /// An identifier the device itself sends and keeps when its Bluetooth address rotates. In memory only, never written to disk.
     public var stableAddress: String?

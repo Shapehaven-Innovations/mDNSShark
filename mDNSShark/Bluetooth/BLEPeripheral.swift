@@ -197,6 +197,15 @@ struct BLEPeripheral: Identifiable, Equatable {
     }
     var fingerprint: BLEFingerprint? { BLEFingerprint(parsed: parsed) }
 
+    /// The decoded values with the time their element was last heard, which moves without a new parse.
+    var details: [BLEDetail] {
+        parsed.details.map { detail in
+            var detail = detail
+            detail.heardAt = detail.source.flatMap { allHeard.elements[$0]?.at }
+            return detail
+        }
+    }
+
     /// True when a fingerprint and the companies heard with it may be this device's.
     func matches(_ other: BLEFingerprint, companies: [UInt16]) -> Bool {
         fingerprint?.matches(other, companies: parsed.companies.map(\.id), otherCompanies: companies) ?? false

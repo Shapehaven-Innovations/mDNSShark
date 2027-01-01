@@ -15,7 +15,7 @@ struct ReceivedDetailsTests {
     private func fact(_ label: String, _ value: String = "v", port: Int? = 80, source: EnrichmentSource = .portBanner, origin: String? = nil, device: Bool = false) -> DeviceFact? {
         DeviceFact(label: label, value: value, source: source, port: port, origin: origin, isDeviceLabel: device)
     }
-    private func groups(_ facts: [DeviceFact?]) -> [ReceivedDetails.Group] { ReceivedDetails.groups(facts.compactMap { $0 }) }
+    private func groups(_ facts: [DeviceFact?]) -> [ReceivedDetails.Group<DeviceFact>] { ReceivedDetails.groups(facts.compactMap { $0 }) }
     private func extras(_ count: Int) -> [DeviceFact?] { (0..<count).map { fact("X-\($0)", device: true) } }
 
     @Test func portsComeFirstInOrderAndEachSourceHasItsGroup() {

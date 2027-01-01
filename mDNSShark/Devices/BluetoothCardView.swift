@@ -20,7 +20,10 @@ struct BluetoothCardView: View {
                 .accessibilityAddTraits(.isHeader)
                 Divider()
                 broadcast(peripheral)
-                facts(peripheral)
+                // Redrawn now and then, because a value becomes old without a new frame.
+                TimelineView(.periodic(from: .now, by: 10)) { context in
+                    VStack(alignment: .leading, spacing: 10) { facts(peripheral, now: context.date) }
+                }
                 Divider()
                 inferred(peripheral)
                 Divider()
@@ -52,31 +55,41 @@ struct BluetoothCardView: View {
 
     // MARK: Facts
 
-    @ViewBuilder private func facts(_ p: BLEPeripheral) -> some View {
-        DetailRow(label: "Advertised name", value: p.parsed.displayName ?? "None")
-        DetailRow(label: "Advertised company", value: Self.companyText(p.parsed))
-        if !p.parsed.serviceUUIDs.isEmpty {
-            DetailRow(label: "Services", value: p.parsed.serviceUUIDs.map { uuid in
-                p.parsed.serviceNames[uuid].map { "\($0) (\(uuid))" } ?? uuid
-            }.joined(separator: "\n"), selectable: true)
-        }
-        DetailRow(label: "Connectable", value: p.fields.isConnectable.map { $0 ? "Yes" : "No" } ?? "Unknown")
-        if let tx = p.fields.txPower { DetailRow(label: "TX power", value: "\(tx) dBm") }
+    @ViewBuilder private func facts(_ p: BLEPeripheral, now: Date) -> some View {
+        rows(BluetoothCardRows.facts(p, now: now))
         DetailRow(label: "RSSI", value: "\(p.rssi) dBm")
         RSSISparkline(samples: p.rssiHistory.samples)
-        if let data = p.fields.manufacturerData, !data.isEmpty {
-            DetailRow(label: "Manufacturer data", value: Self.hex(data), selectable: true)
-        }
-        ForEach(p.fields.serviceData.keys.sorted(), id: \.self) { key in
-            if let data = p.fields.serviceData[key] {
-                DetailRow(label: "Service data \(BLEServiceNameTable.shortForm(key))", value: Self.hex(data), selectable: true)
+        ForEach(BluetoothCardRows.groups(p.details, now: now)) { group in
+            ReceivedGroup(group: group) { detailRow($0) }
+            if (group.main + group.more).contains(where: { $0.basis == .observed }) {
+                Text(Self.inferredCaption).font(.body).foregroundColor(.secondary)
             }
         }
-        DetailRow(label: "Fingerprint", value: p.fingerprint == nil && p.parsed.stableAddress != nil ? "The address the device sends in its frames"
-                  : Self.fingerprintText(p.fingerprint), selectable: true)
-        DetailRow(label: "Identifiers", value: Self.identifiersText(p), selectable: true)
+        fold("Raw data", BluetoothCardRows.raw(p, now: now))
+        fold("Identifiers", [
+            .init(label: "Fingerprint", value: p.fingerprint == nil && p.parsed.stableAddress != nil ? "The address the device sends in its frames" : Self.fingerprintText(p.fingerprint)),
+            .init(label: "Identifiers", value: Self.identifiersText(p))
+        ])
         DetailRow(label: "First seen", value: p.firstSeen.formatted(date: .omitted, time: .standard))
         DetailRow(label: "Last seen", value: p.lastSeen.formatted(date: .omitted, time: .standard))
+    }
+
+    private func rows(_ rows: [BluetoothCardRows.Row]) -> some View {
+        ForEach(Array(rows.enumerated()), id: \.offset) { DetailRow(label: $1.label, value: $1.value, literal: true) }
+    }
+
+    /// One line takes no more room than its fold, so it is shown instead.
+    @ViewBuilder private func fold(_ title: String, _ lines: [BluetoothCardRows.Row]) -> some View {
+        if lines.count > 1 { ReceivedFold(title: "\(title): \(lines.count)") { rows(lines) } } else { rows(lines) }
+    }
+
+    private func detailRow(_ detail: BLEDetail) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            DetailRow(label: detail.label, value: detail.value, literal: true)
+            if let raw = detail.raw {
+                Text(verbatim: "Bytes: \(raw)").font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+        }
     }
 
     // MARK: Inferred
@@ -162,14 +175,6 @@ struct BluetoothCardView: View {
             "\(id.uuidString.prefix(8)) joined \(trace.joinedAt.formatted(date: .omitted, time: .standard)), \(trace.lastRSSI) dBm"
         }.joined(separator: "\n")
     }
-
-    static func companyText(_ parsed: BLEParsedAdvertisement) -> String {
-        guard let id = parsed.companyID else { return "None" }
-        let hexID = String(format: "0x%04X", id)
-        return parsed.companyName.map { "\($0) (\(hexID))" } ?? "Unknown (\(hexID))"
-    }
-
-    static func hex(_ data: Data) -> String { HexFormatting.hex(data) }
 
     /// A cancelled read also arrives as `.timedOut`, so that text does not claim a timeout.
     static func failureText(_ error: BLEReadError) -> String {
