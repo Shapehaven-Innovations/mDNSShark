@@ -42,18 +42,28 @@ public enum AppleContinuity {
 
     /// Walks type, length, payload records; a truncated record ends the walk.
     public static func messages(in manufacturerPayload: Data) -> [AppleContinuityMessage] {
-        let b = Array(manufacturerPayload)
-        var result: [AppleContinuityMessage] = []
+        walk(Array(manufacturerPayload)).messages.map { AppleContinuityMessage(rawType: $0[0], type: AppleContinuityType(rawValue: $0[0]), payload: Data($0.dropFirst(2))) }
+    }
+
+    /// The same messages as whole records, and the bytes at the end that form none.
+    static func records(in manufacturerPayload: Data) -> (messages: [(type: UInt8, bytes: Data)], rest: Data) {
+        var (messages, rest) = walk(Array(manufacturerPayload))
+        // A cut HomeKit record would take in whatever follows it, so it is kept with the rest.
+        if let last = messages.last, last[0] == AppleContinuityType.homeKit.rawValue, last.count < 15 { rest = messages.removeLast() + rest }
+        return (messages.map { ($0[0], Data($0)) }, Data(rest))
+    }
+
+    private static func walk(_ b: [UInt8]) -> (messages: [[UInt8]], rest: [UInt8]) {
+        var result: [[UInt8]] = []
         var i = 0
         while i + 2 <= b.count {
-            let type = b[i]
             // HomeKit packs a subtype into the top three bits; its record has at least 13 bytes and comes last.
-            let length = type == AppleContinuityType.homeKit.rawValue ? min(max(Int(b[i + 1] & 0x1F), 13), b.count - i - 2) : Int(b[i + 1])
+            let length = b[i] == AppleContinuityType.homeKit.rawValue ? min(max(Int(b[i + 1] & 0x1F), 13), b.count - i - 2) : Int(b[i + 1])
             guard i + 2 + length <= b.count else { break }
-            result.append(AppleContinuityMessage(rawType: type, type: AppleContinuityType(rawValue: type), payload: Data(b[(i + 2)..<(i + 2 + length)])))
+            result.append(Array(b[i..<(i + 2 + length)]))
             i += 2 + length
         }
-        return result
+        return (result, Array(b[i...]))
     }
 
     /// Model hints from public observation of Proximity Pairing codes; each value is a model hint, checked on device in the Task 15 checklist.

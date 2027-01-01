@@ -49,10 +49,10 @@ public struct BLEMatcherTable: Sendable {
     }
 
     /// The first matcher whose every condition holds; the file lists the most specific matchers first.
-    public func match(companyID: UInt16?, manufacturerPayload: [UInt8], keys: Set<String>, serviceDataKeys: Set<String>) -> (label: String, kind: BLEKind)? {
+    public func match(companies: [(id: UInt16, payload: [UInt8])], keys: Set<String>, serviceDataKeys: Set<String>) -> (label: String, kind: BLEKind)? {
         for m in matchers {
-            if let company = m.company, company != companyID { continue }
-            if !m.start.isEmpty, !manufacturerPayload.starts(with: m.start) { continue }
+            if m.company != nil || !m.start.isEmpty,
+               !companies.contains(where: { (m.company == nil || m.company == $0.id) && $0.payload.starts(with: m.start) }) { continue }
             if let service = m.service, !keys.contains(service) { continue }
             if let data = m.serviceData, !serviceDataKeys.contains(data) { continue }
             return (m.label, m.kind)

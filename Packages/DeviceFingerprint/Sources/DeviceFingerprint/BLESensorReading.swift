@@ -187,6 +187,28 @@ public enum BLESensorDecoder {
         return reading
     }
 
+    /// The IDs of the objects in a frame, "02,03", so frames that alternate can be told apart. Nil for other data.
+    static func btHomeShape(_ b: [UInt8]) -> String? {
+        guard let info = b.first, info >> 5 == 2 else { return nil }
+        guard info & 0x01 == 0 else { return "encrypted" }
+        var ids: [UInt8] = []
+        var i = 1
+        while i < b.count {
+            let id = b[i]
+            ids.append(id)
+            i += 1
+            if id == 0x53 || id == 0x54 {
+                guard i < b.count else { break }
+                i += 1 + Int(b[i])
+            } else if let size = btHomeNumbers[id]?.size ?? btHomeSkipped[id] ?? (btHomeStates[id] != nil || id == 0x3A ? 1 : nil) {
+                i += size
+            } else {
+                break
+            }
+        }
+        return ids.map { String(format: "%02X", $0) }.joined(separator: ",")
+    }
+
     // MARK: SwitchBot (https://github.com/OpenWonderLabs/SwitchBotAPI-BLE)
 
     /// Lower and upper case letters are the normal and the pairing form of one product.
@@ -261,6 +283,22 @@ public enum BLESensorDecoder {
             i = end
         }
         return reading
+    }
+
+    /// Like `btHomeShape`, with the two byte object IDs of MiBeacon.
+    static func xiaomiShape(_ b: [UInt8]) -> String? {
+        guard b.count >= 5 else { return nil }
+        let control = UInt16(b[0]) | UInt16(b[1]) << 8
+        if control & 0x08 != 0 { return "encrypted" }
+        var i = control & 0x10 != 0 ? 11 : 5
+        if control & 0x20 != 0, i < b.count { i += b[i] & 0x20 != 0 ? 2 : 1 }
+        guard control & 0x40 != 0 else { return nil }
+        var ids: [String] = []
+        while i + 3 <= b.count {
+            ids.append(String(format: "%02X%02X", b[i + 1], b[i]))
+            i += 3 + Int(b[i + 2])
+        }
+        return ids.isEmpty ? nil : ids.joined(separator: ",")
     }
 
     // MARK: Ruuvi data format 5 (https://docs.ruuvi.com/communication/bluetooth-advertisements/data-format-5-rawv2)

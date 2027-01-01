@@ -1,13 +1,28 @@
 import Foundation
 
+public struct BLECompany: Equatable, Hashable, Sendable {
+    public var id: UInt16
+    /// Nil when the ID is not in the Bluetooth SIG list.
+    public var name: String?
+
+    public init(id: UInt16, name: String?) {
+        self.id = id
+        self.name = name
+    }
+}
+
 public struct BLEParsedAdvertisement: Equatable, Sendable {
     public var displayName: String?
+    /// Every company whose data was heard, the first one first.
+    public var companies: [BLECompany]
+    /// The company that says most about the product, one of `companies`.
     public var companyID: UInt16?
     public var companyName: String?
     public var serviceUUIDs: [String]
     public var serviceNames: [String: String]
     public var matter: MatterBLEAdvertisement?
-    public var eddystone: EddystoneFrame?
+    /// One per kind of frame, newest first.
+    public var eddystone: [EddystoneFrame]
     public var fastPair: FastPairAdvertisement?
     public var swiftPair: SwiftPairAdvertisement?
     public var continuity: [AppleContinuityMessage]
@@ -24,6 +39,19 @@ public struct BLEParsedAdvertisement: Equatable, Sendable {
     public var stableAddress: String?
 }
 
+/// Everything a kind may be decided from.
+public struct BLEClassifierInput: Sendable {
+    public var names: [String]
+    public var companies: [(id: UInt16, payload: [UInt8])]
+    /// Advertised services and the UUIDs of service data, in short form.
+    public var services, solicited: Set<String>
+    public var serviceData: [(uuid: String, data: Data)]
+    public var matter: MatterBLEAdvertisement?
+    public var eddystone: [EddystoneFrame]
+    public var continuity: [AppleContinuityMessage]
+    public var homeKit: HomeKitBLEAdvertisement?
+}
+
 /// Turns one advertisement into decoded frames and an inferred kind. Pure apart from the bundled tables.
 public struct BLEAdvertisementParser: Sendable {
     private let companies: BLECompanyTable
@@ -36,58 +64,65 @@ public struct BLEAdvertisementParser: Sendable {
         self.services = services
     }
 
-    public func parse(_ fields: BLEAdvertisementFields) -> BLEParsedAdvertisement {
+    /// One frame on its own.
+    public func parse(_ fields: BLEAdvertisementFields) -> BLEParsedAdvertisement { parse(fields, companyIDs: [fields.companyID].compactMap { $0 }) }
+
+    /// Everything held of a device. The type does not depend on the order the frames came in.
+    public func parse(_ heard: BLEHeardElements) -> BLEParsedAdvertisement { parse(heard.fields, companyIDs: heard.companyIDs) }
+
+    private func parse(_ fields: BLEAdvertisementFields, companyIDs: [UInt16]) -> BLEParsedAdvertisement {
         let uuids = Array(Set(fields.serviceUUIDs.map(BLEServiceNameTable.shortForm))).sorted()
         var names: [String: String] = [:]
         for uuid in uuids { if let n = services.name(forUUID: uuid) ?? members.name(forUUID: uuid) { names[uuid] = n } }
 
         var data: [String: Data] = [:]
         for (key, value) in fields.serviceData { data[BLEServiceNameTable.shortForm(key)] = value }
-        let matter = data[MatterBLEAdvertisement.serviceUUID].flatMap { MatterBLEAdvertisement.parse(serviceData: $0) }
-        let eddystone = data[EddystoneFrame.serviceUUID].flatMap { EddystoneFrame.parse(serviceData: $0) }
-        let fastPair = data[FastPairAdvertisement.serviceUUID].flatMap { FastPairAdvertisement.parse(serviceData: $0) }
+        func values(_ uuid: String) -> [Data] { [data[uuid]].compactMap { $0 } + fields.otherServiceData.filter { $0.uuid == uuid }.map(\.data) }
+        let matter = values(MatterBLEAdvertisement.serviceUUID).lazy.compactMap { MatterBLEAdvertisement.parse(serviceData: $0) }.first
+        let eddystone = values(EddystoneFrame.serviceUUID).compactMap { EddystoneFrame.parse(serviceData: $0) }
+        let fastPairs = values(FastPairAdvertisement.serviceUUID).compactMap { FastPairAdvertisement.parse(serviceData: $0) }
+        let fastPair = fastPairs.first { $0.modelID != nil } ?? fastPairs.first
 
-        var continuity: [AppleContinuityMessage] = []
-        var swiftPair: SwiftPairAdvertisement?
-        var cdp: CDPBeacon?
-        let companyID = fields.companyID
-        if let payload = fields.manufacturerPayload {
-            if companyID == AppleContinuity.companyID { continuity = AppleContinuity.messages(in: payload) }
-            else if companyID == SwiftPairAdvertisement.companyID { swiftPair = SwiftPairAdvertisement.parse(manufacturerPayload: payload)
-                cdp = CDPBeacon.parse(manufacturerPayload: payload)
-            }
-        }
+        let makers = ([fields.manufacturerData].compactMap { $0 } + fields.otherManufacturerData).compactMap(BLEAdvertisementFields.split)
+        func payloads(_ company: UInt16) -> [Data] { makers.filter { $0.company == company }.map(\.payload) }
+        let continuity = payloads(AppleContinuity.companyID).flatMap { AppleContinuity.messages(in: $0) }
+        let swiftPair = payloads(SwiftPairAdvertisement.companyID).lazy.compactMap { SwiftPairAdvertisement.parse(manufacturerPayload: $0) }.first
+        let cdp = payloads(SwiftPairAdvertisement.companyID).lazy.compactMap { CDPBeacon.parse(manufacturerPayload: $0) }.first
         let homeKit = continuity.first { $0.type == .homeKit }.flatMap { HomeKitBLEAdvertisement.parse(continuityPayload: $0.payload) }
         let hint = continuity.first { $0.type == .proximityPairing }.flatMap { AppleContinuity.proximityPairingModelHint($0.payload) }
 
-        let sensor = BLESensorDecoder.reading(serviceData: data, companyID: companyID, manufacturerPayload: fields.manufacturerPayload,
-                                              localName: fields.localName ?? fields.cachedName)
-        let battery = data[FastPairAdvertisement.serviceUUID].flatMap { EarbudBattery.fastPair(serviceData: $0) }
+        let sensor = sensor(data, others: fields.otherServiceData, makers: makers, name: fields.localName ?? fields.cachedName)
+        let battery = values(FastPairAdvertisement.serviceUUID).lazy.compactMap { EarbudBattery.fastPair(serviceData: $0) }.first
             ?? continuity.first { $0.type == .proximityPairing }.flatMap { EarbudBattery.appleProximity($0.payload) }
 
+        let companyPayloads = makers.map { (id: $0.company, payload: Array($0.payload)) }
+        let solicited = Set(fields.solicitedServiceUUIDs.map(BLEServiceNameTable.shortForm))
         // Service data keys count as advertised services for classification; the shown list stays literal.
-        var frameHint = BLEFrameHint.hint(keys: Set(uuids + data.keys), serviceData: data, solicited: Set(fields.solicitedServiceUUIDs.map(BLEServiceNameTable.shortForm)),
-                                       companyID: companyID, manufacturerPayload: Array(fields.manufacturerPayload ?? Data()),
-                                       memberOwner: { self.members.name(forUUID: $0) })
+        let keys = Set(uuids + data.keys)
+        var frameHint = BLEFrameHint.hint(keys: keys, serviceData: data, solicited: solicited, companies: companyPayloads,
+                                          memberOwner: { self.members.name(forUUID: $0) })
         if let product = sensor?.product {
             frameHint = BLEFrameHint(label: product, kind: .smartHome, reason: "Sends a \(sensor?.format ?? "") frame for this product")
         } else if frameHint == nil, let sensor {
             frameHint = BLEFrameHint(label: "\(sensor.format) device", kind: .smartHome, reason: "Sends a \(sensor.format) frame")
         } else if frameHint?.label ?? "Google device" == "Google device", fastPair != nil, fastPair?.modelID == nil {
             // Google owns the service ID, not the device, so a known maker names it better.
-            let isMakerKnown = companyID.map { companies.name(for: $0) != nil && !BLEFrameHint.chipVendorCompanyIDs.contains($0) } ?? false
+            let isMakerKnown = companyIDs.contains { companies.name(for: $0) != nil && !BLEFrameHint.chipVendorCompanyIDs.contains($0) }
             frameHint = isMakerKnown ? nil : BLEFrameHint(label: "Fast Pair device", kind: .unknown, reason: "Sends a Google Fast Pair frame while not in pairing mode")
         }
-        var (kind, reason) = Self.classify(serviceUUIDs: uuids + data.keys.sorted(), matter: matter, eddystone: eddystone,
-                                           continuity: continuity, homeKit: homeKit)
-        if kind == .findMy, let status = continuity.first(where: { $0.type == .findMy })?.payload.first {
-            // Status bits 4 and 5 give the device class (AirGuard). Inferred from open source, not Apple documentation.
+        let otherData = fields.otherServiceData.map { (uuid: $0.uuid, data: $0.data) }
+        var (kind, reason) = Self.classify(BLEClassifierInput(
+            names: [fields.localName, swiftPair?.displayName, fields.cachedName].compactMap { $0 }, companies: companyPayloads, services: keys, solicited: solicited,
+            serviceData: data.map { (uuid: $0.key, data: $0.value) } + otherData, matter: matter, eddystone: eddystone, continuity: continuity, homeKit: homeKit))
+        if kind == .findMy, let status = Self.findMyClass(continuity) {
             let classes = ["an Apple device", "an AirTag", "a third party accessory", "AirPods"]
-            reason = "Sends an Apple Find My message; its status byte suggests \(classes[Int((status >> 4) & 0x03)]) (inferred)"
+            reason = "Sends an Apple Find My message; its status byte suggests \(classes[status]) (inferred)"
         }
         if kind == .unknown, let frameHint { (kind, reason) = (frameHint.kind, frameHint.reason) }
+        let companyID = BLEHeardElements.mainCompany(companyIDs)
         return BLEParsedAdvertisement(
             displayName: BLEDisplayName.sanitized(fields.localName) ?? swiftPair?.displayName ?? BLEDisplayName.sanitized(fields.cachedName),
+            companies: companyIDs.map { BLECompany(id: $0, name: companies.name(for: $0)) },
             companyID: companyID, companyName: companyID.flatMap { companies.name(for: $0) },
             serviceUUIDs: uuids, serviceNames: names, matter: matter, eddystone: eddystone, fastPair: fastPair,
             swiftPair: swiftPair, continuity: continuity, continuityModelHint: hint, homeKit: homeKit,
@@ -95,8 +130,28 @@ public struct BLEAdvertisementParser: Sendable {
             stableAddress: sensor?.hardwareAddress ?? homeKit?.deviceID)
     }
 
+    /// The newest data of each kind first, then the older frames a device alternates with.
+    private func sensor(_ data: [String: Data], others: [BLEServiceDataItem], makers: [(company: UInt16, payload: Data)], name: String?) -> BLESensorReading? {
+        func read(_ data: [String: Data], _ maker: (company: UInt16, payload: Data)?) -> BLESensorReading? {
+            BLESensorDecoder.reading(serviceData: data, companyID: maker?.company, manufacturerPayload: maker?.payload, localName: name)
+        }
+        // A maker's data can complete a service data frame, so a reading with an address is the better one.
+        let readings = makers.isEmpty ? [read(data, nil)].compactMap { $0 } : makers.compactMap { read(data, $0) }
+        if let best = readings.first(where: { $0.hardwareAddress != nil }) ?? readings.first { return best }
+        for other in others {
+            if let reading = read(data.merging([other.uuid: other.data]) { $1 }, nil) { return reading }
+        }
+        return nil
+    }
+
+    /// Bits 4 and 5 of the status give the device class (AirGuard). Inferred from open source, not Apple documentation.
+    private static func findMyClass(_ continuity: [AppleContinuityMessage]) -> Int? {
+        continuity.first { $0.type == .findMy }?.payload.first.map { Int(($0 >> 4) & 0x03) }
+    }
+
     /// First hit wins; `.unknown` carries no reason. Only evidence that names one product category sets a kind.
-    public static func classify(serviceUUIDs: [String], matter: MatterBLEAdvertisement?, eddystone: EddystoneFrame?, continuity: [AppleContinuityMessage], homeKit: HomeKitBLEAdvertisement?) -> (kind: BLEKind, reason: String?) {
+    public static func classify(_ input: BLEClassifierInput) -> (kind: BLEKind, reason: String?) {
+        let matter = input.matter, homeKit = input.homeKit, uuids = input.services
         if matter != nil { return (.smartHome, "Advertises a Matter commissioning service") }
         if let homeKit {
             switch homeKit.categoryKind {
@@ -106,17 +161,15 @@ public struct BLEAdvertisementParser: Sendable {
             default: return (.smartHome, "Advertises a HomeKit accessory")
             }
         }
-        let types = Set(continuity.compactMap(\.type))
+        let types = Set(input.continuity.compactMap(\.type))
         if types.contains(.proximityPairing) { return (.earbuds, "Sends Apple Proximity Pairing data") }
         if types.contains(.magicSwitch) { return (.wearable, "Sends Apple Magic Switch data") }
-        if types.contains(.findMy) { return (.findMy, "Sends an Apple Find My message") }
+        // A Mac or iPhone can send a Find My frame between its usual ones, and it stays what it is.
+        let isAppleDevice = findMyClass(input.continuity) == 0 && input.continuity.contains { $0.type != .findMy }
+        if types.contains(.findMy), !isAppleDevice { return (.findMy, "Sends an Apple Find My message") }
         if types.contains(.iBeacon) { return (.beacon, "Sends an iBeacon frame") }
-        switch eddystone {
-        case .findHub?: return (.tracker, "Sends a Google Find Hub frame")
-        case .uid?, .url?, .tlm?, .eid?: return (.beacon, "Sends an Eddystone frame")
-        case .unknown?, nil: break
-        }
-        let uuids = Set(serviceUUIDs.map(BLEServiceNameTable.shortForm))
+        if input.eddystone.contains(where: { if case .findHub = $0 { true } else { false } }) { return (.tracker, "Sends a Google Find Hub frame") }
+        if input.eddystone.contains(where: { if case .unknown = $0 { false } else { true } }) { return (.beacon, "Sends an Eddystone frame") }
         if uuids.contains("1812") { return (.inputDevice, "Advertises the Human Interface Device service") }
         if uuids.contains("180D") { return (.health, "Advertises the Heart Rate service") }
         if uuids.contains("1809") { return (.health, "Advertises the Health Thermometer service") }
