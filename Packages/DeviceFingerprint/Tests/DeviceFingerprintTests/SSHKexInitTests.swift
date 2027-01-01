@@ -8,9 +8,9 @@ struct SSHKexInitTests {
     private let lists = ["curve25519-sha256,ecdh-sha2-nistp256,diffie-hellman-group14-sha256,kex-strict-s-v00@openssh.com", "ssh-ed25519,rsa-sha2-256,ssh-rsa",
                          "chacha20-poly1305@openssh.com,aes128-ctr", "chacha20-poly1305@openssh.com,aes256-ctr", "hmac-sha2-256", "hmac-sha2-256", "none", "none", "", ""]
 
-    private func message(_ lists: [String], version: String = "SSH-2.0-dropbear\r\n", type: UInt8 = 20) -> Data {
+    private func message(_ lists: [String], version: String = "SSH-2.0-dropbear\r\n", type: UInt8 = 20, follows: UInt8 = 0) -> Data {
         func number(_ n: Int) -> [UInt8] { [UInt8(n >> 24 & 255), UInt8(n >> 16 & 255), UInt8(n >> 8 & 255), UInt8(n & 255)] }
-        let body = [type] + [UInt8](repeating: 7, count: 16) + lists.flatMap { number($0.utf8.count) + Array($0.utf8) } + [0, 0, 0, 0, 0]
+        let body = [type] + [UInt8](repeating: 7, count: 16) + lists.flatMap { number($0.utf8.count) + Array($0.utf8) } + [follows, 0, 0, 0, 0]
         return Data(Array(version.utf8) + number(body.count + 1 + 6) + [6] + body + [UInt8](repeating: 0, count: 6))
     }
 
@@ -26,6 +26,17 @@ struct SSHKexInitTests {
         #expect(SSHKexInit.parse(message(lists, version: "Welcome\r\nSSH-2.0-OpenSSH_9.6\r\n"))?.versionLine == "SSH-2.0-OpenSSH_9.6")
         #expect(SSHKexInit.versionLine(in: Data("SSH-2.0-x\r\n".utf8)) == "SSH-2.0-x")
         #expect(SSHKexInit.versionLine(in: Data("SSH-2.0-x".utf8)) == nil && SSHKexInit.versionLine(in: Data()) == nil)
+    }
+
+    @Test func everyListAndTheTextBeforeTheVersionAreKept() throws {
+        let plain = try #require(SSHKexInit.parse(message(lists)))
+        #expect(plain.preamble.isEmpty && plain.compression == ["none"] && plain.languages.isEmpty && !plain.firstPacketFollows)
+        #expect(plain.ciphersToServer == ["chacha20-poly1305@openssh.com", "aes128-ctr"] && plain.ciphersToClient == ["chacha20-poly1305@openssh.com", "aes256-ctr"])
+        let other = Array(lists.prefix(5)) + ["hmac-sha1", "none", "zlib@openssh.com", "en,de", "de,fr"]
+        let full = try #require(SSHKexInit.parse(message(other, version: "Welcome\r\n\r\nLine 2\r\nSSH-2.0-dropbear\r\n", follows: 1)))
+        #expect(full.preamble == ["Welcome", "Line 2"] && full.macsToServer == ["hmac-sha2-256"] && full.macsToClient == ["hmac-sha1"])
+        #expect(full.macs == ["hmac-sha2-256", "hmac-sha1"] && full.compressionToClient == ["zlib@openssh.com"])
+        #expect(full.languages == ["en", "de", "fr"] && full.firstPacketFollows)
     }
 
     @Test("no cut or changed message crashes or gives lists")

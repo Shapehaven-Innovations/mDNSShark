@@ -342,11 +342,19 @@ final class DeviceEnrichmentCoordinator {
             fact("TLS version", p.tls?.version)
             fact("Cipher", p.tls?.cipher)
             fact("ALPN", p.tls?.alpn)
+            fact("Text before version", p.preamble.joined(separator: "\n"))
             if let ssh = p.ssh {
+                func both(_ label: String, _ toServer: [String], _ toClient: [String]) {
+                    fact(label, toServer.joined(separator: ", "))
+                    if toClient != toServer { fact("\(label) to client", toClient.isEmpty ? "(empty)" : toClient.joined(separator: ", ")) }
+                }
                 fact("Key exchange", ssh.keyExchange.joined(separator: ", "))
                 fact("Host keys", ssh.hostKeys.joined(separator: ", "))
-                fact("Ciphers", ssh.ciphers.joined(separator: ", "))
-                fact("MACs", ssh.macs.joined(separator: ", "))
+                both("Ciphers", ssh.ciphersToServer, ssh.ciphersToClient)
+                both("MACs", ssh.macsToServer, ssh.macsToClient)
+                both("Compression", ssh.compression, ssh.compressionToClient)
+                fact("Languages", ssh.languages.joined(separator: ", "))
+                fact("First packet follows", ssh.firstPacketFollows ? "yes" : nil)
                 fact(DeviceFact.legacySSH, SSHKexInit.legacy(in: ssh.keyExchange + ssh.hostKeys + ssh.ciphers + ssh.macs).joined(separator: ", "))
             }
         }

@@ -483,6 +483,36 @@ struct DeviceHostMergeTests {
         #expect(devices[0].openPorts == [22])
     }
 
+    @Test("what a login check received stays on the row until the next answer or another MAC")
+    func loginCheckFactsStay() {
+        let vm = viewModel(), ip = "192.168.8.50", sweep = sweepRow("192.168.8.50")
+        func key(_ value: String) -> SSHLoginMethods.Received {
+            var received = SSHLoginMethods.Received()
+            (received.hostKeyType, received.hostKeySHA256) = ("ssh-ed25519", value)
+            return received
+        }
+        func rescan(mac: String) -> [String] {
+            vm.resetForNewScan()
+            vm.apply(raw: [sweep])
+            vm.ingestEnrichment(ip: ip, enrichments: [ports([22]), DeviceEnrichment(mac: mac, manufacturer: nil, inferredOS: nil, openPorts: [], source: .arpTableLookup)])
+            return vm.devices.first?.facts.map { "\($0.label): \($0.value)" } ?? []
+        }
+        #expect(rescan(mac: "02:00:00:00:00:01").isEmpty)
+        vm.noteLoginCheck(key("AAA"), of: vm.devices[0])
+        #expect(vm.devices[0].facts.map(\.port) == [22] && vm.devices[0].facts.first?.label == "Host key")
+        #expect(rescan(mac: "02:00:00:00:00:01") == ["Host key: ssh-ed25519 SHA256:AAA"])
+        vm.noteLoginCheck(SSHLoginMethods.Received(), of: vm.devices[0])
+        #expect(vm.devices[0].facts.count == 1)
+        // A server that hangs up first names its reason and leaves the key that is known.
+        var refused = SSHLoginMethods.Received()
+        refused.disconnect = "12: Too many connections"
+        vm.noteLoginCheck(refused, of: vm.devices[0])
+        #expect(Set(vm.devices[0].facts.map(\.label)) == ["Host key", "Disconnect"])
+        vm.noteLoginCheck(key("BBB"), of: vm.devices[0])
+        #expect(vm.devices[0].facts.map(\.value) == ["ssh-ed25519 SHA256:BBB"])
+        #expect(rescan(mac: "02:00:00:00:00:02").isEmpty && rescan(mac: "02:00:00:00:00:01").isEmpty)
+    }
+
     @Test("the previous scan's enrichment is carried until this scan's probe of the address answers")
     func enrichmentCarriedAcrossScanUntilFreshResult() {
         // A LAN address is probed, so its carried result is real; a non-LAN address settles at once with no ports.

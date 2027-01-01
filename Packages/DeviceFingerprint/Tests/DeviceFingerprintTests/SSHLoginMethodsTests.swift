@@ -45,6 +45,40 @@ struct SSHLoginMethodsTests {
         #expect(session.receive(Data("SSH-2.0-old\r\n".utf8) + Data(packet)).outcome == .unsupported)
     }
 
+    private func string(_ bytes: [UInt8]) -> [UInt8] { [0, 0, UInt8(bytes.count >> 8), UInt8(bytes.count & 255)] + bytes }
+    private func string(_ text: String) -> [UInt8] { string(Array(text.utf8)) }
+
+    /// The blob of a made-up key; `ssh-keygen -lf` prints this fingerprint for it.
+    @Test func theHostKeyHasTheFingerprintOpenSSHPrints() throws {
+        let blob = try #require(Data(base64Encoded: "AAAAC3NzaC1lZDI1NTE5AAAAIPq7E7ETNxPlLoqSFoAvAcaGy+MmIiVvYKykV2IQ+KIK"))
+        var received = SSHLoginMethods.Received()
+        received.read([31] + string(Array(blob)) + string("point"))
+        #expect(received.hostKeyType == "ssh-ed25519" && received.hostKeySHA256 == "Wmw5SAAgyZqxpxXkWdfYbmOmNtrn1prkJn70LRuRcH8")
+    }
+
+    @Test func whatTheServerSaysOnTheWayIsKept() {
+        var received = SSHLoginMethods.Received()
+        received.read([7, 0, 0, 0, 2] + string("server-sig-algs") + string("ssh-ed25519") + string("raw") + string([0xFF, 1]))
+        received.read([53] + string("Staff only\n") + string(""))
+        received.read([53] + string("Logged") + string(""))
+        #expect(received.banner == "Staff only\nLogged" && received.extensions == ["server-sig-algs": "ssh-ed25519", "raw": "ff 01"])
+        received.read([51] + string("publickey") + [0])
+        #expect(!received.partialSuccess)
+        received.read([51] + string("publickey") + [1])
+        #expect(received.partialSuccess && received.disconnect == nil)
+        for cut in [[7, 0, 0, 0, 9], [53, 0, 0], [1, 0], [31], [51], []] as [[UInt8]] { received.read(cut) }
+        #expect(received.banner == "Staff only\nLogged")
+    }
+
+    @Test func aServerThatHangsUpSaysWhy() {
+        let body: [UInt8] = [1, 0, 0, 0, 12] + string("Too many connections") + string("")
+        let padding = 16 - (body.count + 5) % 8
+        let packet = [0, 0, 0, UInt8(body.count + padding + 1), UInt8(padding)] + body + [UInt8](repeating: 0, count: padding)
+        var session = SSHLoginMethods()
+        #expect(session.receive(Data("SSH-2.0-x\r\n".utf8) + Data(packet)).outcome == .failed("The server ended the connection"))
+        #expect(session.received.disconnect == "12: Too many connections")
+    }
+
     @Test("random bytes at any step never crash")
     func randomBytes() {
         for length in [1, 7, 8, 15, 16, 17, 100, 2_000] {

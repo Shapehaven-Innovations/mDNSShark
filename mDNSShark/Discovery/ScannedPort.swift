@@ -34,6 +34,8 @@ struct ScannedPort: Identifiable {
     var certificate: TLSCertificateSummary?
     var tls: TLSSession?
     var ssh: SSHKexInit?
+    /// The text an SSH server sent before its version line.
+    var preamble: [String] = []
     /// Why the answer was not read to its end.
     var incomplete: String?
     /// Why the TLS handshake failed on a port that accepted the connection.
@@ -171,7 +173,7 @@ class PortScanner {
         func result(port: Int, end: HTTPReplyReader.End) -> ScannedPort {
             let reader = queue.sync { self.reader }
             let line = reader.versionLine ?? PortScanner.displayBanner(Data(reader.data.prefix(256)))
-            return ScannedPort(port: port, banner: line, rawBanner: line, ssh: reader.algorithms, incomplete: reader.incomplete(end),
+            return ScannedPort(port: port, banner: line, rawBanner: line, ssh: reader.algorithms, preamble: SSHKexInit.preamble(in: reader.data), incomplete: reader.incomplete(end),
                                bannerHex: reader.versionLine == nil ? PortScanner.hexBanner(reader.data) : nil)
         }
     }

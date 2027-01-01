@@ -5,9 +5,11 @@ import Network
 
 /// Runs `SSHLoginMethods` over one connection. Only a tap starts it, never a scan.
 enum SSHLoginCheck {
-    static func run(ip: String, port: Int = 22, timeout: TimeInterval = 10) async -> SSHLoginMethods.Outcome {
+    typealias Answer = (outcome: SSHLoginMethods.Outcome, received: SSHLoginMethods.Received)
+
+    static func run(ip: String, port: Int = 22, timeout: TimeInterval = 10) async -> Answer {
         guard SSDPDescriptionFetcher.isLANLocalAddress(ip), let number = UInt16(exactly: port), let endpoint = NWEndpoint.Port(rawValue: number) else {
-            return .failed("Not an address on the local network")
+            return (.failed("Not an address on the local network"), .init())
         }
         let parameters = NWParameters.tcp
         let probe = ScanTrafficLedger.shared.record(ip: ip, port: port, isDirect: ScanRoute.shared.apply(to: parameters))
@@ -22,9 +24,9 @@ enum SSHLoginCheck {
         private let connection: NWConnection
         private let probe: Int?
         private var session = SSHLoginMethods()
-        private var report: ((SSHLoginMethods.Outcome) -> Void)?
+        private var report: ((Answer) -> Void)?
 
-        init(_ connection: NWConnection, probe: Int?, report: @escaping (SSHLoginMethods.Outcome) -> Void) {
+        init(_ connection: NWConnection, probe: Int?, report: @escaping (Answer) -> Void) {
             self.connection = connection
             self.probe = probe
             self.report = report
@@ -56,8 +58,20 @@ enum SSHLoginCheck {
             self.report = nil
             connection.stateUpdateHandler = nil
             connection.cancel()
-            report(outcome)
+            report((outcome, session.received))
         }
+    }
+}
+
+extension SSHLoginMethods.Received {
+    /// The values as facts of the port that was asked.
+    func facts(port: Int = 22) -> [DeviceFact] {
+        func fact(_ label: String, _ value: String?, isDeviceLabel: Bool = false) -> DeviceFact? {
+            DeviceFact(label: label, value: value, source: .portBanner, port: port, origin: "login check", part: isDeviceLabel ? .header : .other, isDeviceLabel: isDeviceLabel)
+        }
+        let named = [fact("Host key", hostKeySHA256.map { "\(hostKeyType ?? "") SHA256:\($0)" }), fact("Login banner", banner), fact("Disconnect", disconnect),
+                     fact("Partial success", partialSuccess ? "yes" : nil)]
+        return (named + extensions.sorted { $0.key < $1.key }.map { fact($0.key, $0.value.isEmpty ? "(empty)" : $0.value, isDeviceLabel: true) }).compactMap { $0 }
     }
 }
 

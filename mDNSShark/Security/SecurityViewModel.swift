@@ -185,15 +185,18 @@ final class SecurityViewModel: ObservableObject {
     }
 
     /// Asks the device's SSH server which login methods it accepts. Only a tap starts it.
+    /// Returns what the server said, nil when nothing of it counts.
+    @discardableResult
     func checkLoginMethods(of device: DiscoveredDevice,
-                           run: (String) async -> SSHLoginMethods.Outcome = { await SSHLoginCheck.run(ip: $0) }) async {
-        guard checkingLogin.insert(device.id).inserted else { return }
-        let scan = scannedAt, outcome = await run(device.ipAddress)
+                           run: (String) async -> SSHLoginCheck.Answer = { await SSHLoginCheck.run(ip: $0) }) async -> SSHLoginMethods.Received? {
+        guard checkingLogin.insert(device.id).inserted else { return nil }
+        let scan = scannedAt, (outcome, received) = await run(device.ipAddress)
         checkingLogin.remove(device.id)
         // A scan that began meanwhile may have given the address to another device.
-        guard scan == scannedAt else { return }
+        guard scan == scannedAt else { return nil }
         loginMethods[device.id] = outcome
         assess(devices: lastAssessedDevices)
+        return received
     }
 
     /// Moves a finding to Accepted, or back with nil. A finding without a key cannot be accepted.

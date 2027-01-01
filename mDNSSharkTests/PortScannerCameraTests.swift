@@ -300,8 +300,17 @@ struct PortScannerCameraTests {
         #expect(found.first?.rawBanner == "SSH-2.0-OpenSSH_9.6" && found.first?.ssh?.hostKeys == ["ssh-ed25519", "ssh-rsa"])
         #expect(waits.bytes == SSHKexInit.clientVersionLine)
         let facts = await DeviceEnrichmentCoordinator.facts(ports: found).facts
-        #expect(facts.map(\.label) == ["Banner", "Key exchange", "Host keys", "Ciphers", "MACs", "Legacy algorithms"])
+        #expect(facts.map(\.label) == ["Banner", "Key exchange", "Host keys", "Ciphers", "MACs", "Compression", "Legacy algorithms"])
         #expect(facts.last?.value == "ssh-rsa")
+
+        let other = ["curve25519-sha256", "ssh-ed25519", "aes128-ctr", "aes256-ctr", "hmac-sha2-256", "hmac-sha2-512", "none", "zlib@openssh.com", "en", ""]
+        let reply = Data("Staff only\r\nSSH-2.0-x\r\n".utf8) + kexInit(other)
+        let port22 = ScannedPort(port: 22, banner: nil, ssh: SSHKexInit.parse(reply), preamble: SSHKexInit.preamble(in: reply))
+        let lines = await DeviceEnrichmentCoordinator.facts(ports: [port22]).facts.map { "\($0.label): \($0.value)" }
+        #expect(lines == [
+            "Text before version: Staff only", "Key exchange: curve25519-sha256", "Host keys: ssh-ed25519", "Ciphers: aes128-ctr", "Ciphers to client: aes256-ctr",
+            "MACs: hmac-sha2-256", "MACs to client: hmac-sha2-512", "Compression: none", "Compression to client: zlib@openssh.com", "Languages: en"
+        ])
 
         let silent = try #require(LoopbackListener(greeting: Data("SSH-2.0-dropbear\r\n".utf8)))
         let silentPort = try #require(await silent.start())
