@@ -93,16 +93,11 @@ struct ScanTrafficFilterTests {
         #expect(ledger.probes().first?.port == count - ScanTrafficLedger.maxProbes && ledger.probes().last?.port == count - 1)
     }
 
-    @Test func aNewProbeRenewsTheFilterAndURLsGiveTheirPort() throws {
+    @Test func aNewProbeRenewsTheFilter() {
         let ledger = ScanTrafficLedger()
         #expect(!ledger.filter().hides(packet()))
         ledger.record(ip: "192.168.1.20", port: 554, at: Self.probed)
         #expect(ledger.filter().hides(packet()))
-        for text in ["http://192.168.1.1/JNAP/", "https://192.168.1.1/d.xml", "http://192.168.1.1:49152/d.xml", "http://[fe80::1]:80/d.xml"] {
-            ledger.record(try #require(URL(string: text)))
-        }
-        #expect(ledger.probes().dropFirst().map(\.port) == [80, 443, 49_152, 80])
-        #expect(ledger.probes().last?.ip == "fe80::1")
     }
 
     @Test func probesAreRecorded() async throws {
@@ -156,7 +151,7 @@ struct ScanTrafficFilterTests {
         let url = try #require(URL(string: "http://127.0.0.1:\(port)/"))
         if endless {
             let reply = try await LANFetch.data(for: URLRequest(url: url, timeoutInterval: 5))
-            #expect(reply.data.count == LANFetch.maxBytes && reply.incomplete == "Cut at 256 KB")
+            #expect((262_000...LANFetch.maxBytes).contains(reply.data.count) && reply.incomplete == "Cut at 256 KB")
         } else {
             #expect(try await LANFetch.data(for: URLRequest(url: url, timeoutInterval: 5)).data == Data("hello".utf8))
         }

@@ -11,7 +11,7 @@ import os
 /// at a public-internet host, which would conflict with this app's "no
 /// external servers involved" privacy claim. Before fetching we require the
 /// URL's host to be a literal private/link-local/loopback IP address, and we
-/// block HTTP redirects so a LAN-local starting URL can't redirect the
+/// follow no HTTP redirect, so a LAN-local starting URL can't redirect the
 /// request somewhere external.
 final class SSDPDescriptionFetcher {
     private let logger = Logger(subsystem: "com.mDNSShark", category: "SSDPDescriptionFetcher")

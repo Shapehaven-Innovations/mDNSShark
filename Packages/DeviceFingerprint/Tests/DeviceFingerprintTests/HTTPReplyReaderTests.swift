@@ -108,6 +108,27 @@ struct HTTPReplyReaderTests {
         }
     }
 
+    @Test func theLimitAndTheSplitReply() {
+        var reader = HTTPReplyReader(maxBytes: 262_144)
+        #expect(reader.add(Data((head("Content-Length: 300000") + String(repeating: "a", count: 300_000)).utf8), isComplete: false) == .done)
+        #expect(reader.data.count == 262_144 && reader.incomplete == "Cut at 256 KB of 292 KB")
+        var chunked = HTTPReplyReader()
+        #expect(chunked.add(Data((head("Transfer-Encoding: chunked") + "5\r\nhello\r\n0\r\n\r\n").utf8), isComplete: false) == .done)
+        #expect(chunked.reply.head.statusLine == "HTTP/1.1 200 OK" && chunked.reply.body == Data("hello".utf8))
+        var bare = HTTPReplyReader()
+        #expect(bare.add(Data("hello".utf8), isComplete: true) == .done && bare.reply.head.statusCode == nil && bare.reply.body == Data("hello".utf8))
+    }
+
+    @Test func anInterimReplyIsNotTheAnswer() {
+        for size in [1, 7, 500] {
+            let reply = read(Data((head(status: "100 Continue") + head("Content-Length: 5") + "hello").utf8), by: size)
+            #expect(reply.need == .done && reply.expected == 5 && reply.incomplete == nil)
+        }
+        var reader = HTTPReplyReader()
+        #expect(reader.add(Data((head(status: "100 Continue") + head("Content-Length: 5") + "hello").utf8), isComplete: false) == .done)
+        #expect(reader.reply.head.statusCode == 200 && reader.reply.body == Data("hello".utf8))
+    }
+
     @Test func anRTSPReplyEndsWithItsHeadersOrItsLength() {
         let head = "RTSP/1.0 200 OK\r\nCSeq: 1\r\n"
         #expect(needs([head]) == [.more])

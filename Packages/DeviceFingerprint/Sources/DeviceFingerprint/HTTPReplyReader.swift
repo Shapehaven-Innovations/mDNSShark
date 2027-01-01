@@ -85,6 +85,7 @@ struct ChunkDecoder {
 /// Every byte is looked at a fixed number of times, however small the pieces are.
 public struct HTTPReplyReader: Sendable {
     public static let maxBytes = 65_536
+    private let limit: Int
     /// Silence that ends a reply which does not say how long it is.
     public static let quiet: TimeInterval = 0.5
 
@@ -112,13 +113,19 @@ public struct HTTPReplyReader: Sendable {
     private var headAt = 0, pageAt = 0
     private var hasPageStart = false
 
-    public init() {}
+    public init(maxBytes: Int = HTTPReplyReader.maxBytes) { limit = maxBytes }
+
+    /// The headers, and the body with its chunks joined.
+    public var reply: (head: HTTPBannerParser.Head, body: Data) {
+        let parts = HTTPReplyParts(data), head = HTTPBannerParser.Head(parts.head), body = parts.body ?? Data()
+        return (head, head.isChunked ? HTTPReplyParts.joined(body)?.data ?? body : body)
+    }
 
     public mutating func add(_ chunk: Data, isComplete: Bool) -> Need {
-        let room = Self.maxBytes - data.count, start = data.count
+        let room = limit - data.count, start = data.count
         data.append(chunk.prefix(room))
         let need = self.need(from: start)
-        if need == .done { end = .complete } else if chunk.count > room || data.count == Self.maxBytes { end = .cut } else if isComplete {
+        if need == .done { end = .complete } else if chunk.count > room || data.count == limit { end = .cut } else if isComplete {
             end = need == .more && isReply && (expectedBytes != nil || body == nil || chunks != nil) ? .closedEarly : .complete
         } else { return need }
         return .done
@@ -129,12 +136,13 @@ public struct HTTPReplyReader: Sendable {
 
     /// `start` is where the new bytes begin.
     private mutating func need(from start: Int) -> Need {
-        if body == nil { readHead() }
+        let isHeadNew = body == nil
+        if isHeadNew { readHead() }
         guard let body else { return isReply ? .more : .moreOrQuiet }
         guard body.hasHeaders else { return .moreOrQuiet }
         if body.isEmpty { return .done }
         if chunks != nil {
-            let new = data[max(start, body.start)...]
+            let new = data[(isHeadNew ? body.start : start)...]
             examinedBytes += new.count
             chunks?.add(new)
             if chunks?.isBroken == true { chunks = nil } else { return chunks?.isEnded == true ? .done : .more }
@@ -156,6 +164,12 @@ public struct HTTPReplyReader: Sendable {
             let length = data[at - 1] == 0x0A ? 2 : data[...at].suffix(4).elementsEqual([0x0D, 0x0A, 0x0D, 0x0A]) ? 4 : 0
             guard length > 0 else { continue }
             let headers = Data(data[..<(headAt - length)]), head = HTTPBannerParser.Head(headers), isRTSP = headers.starts(with: Data("RTSP/".utf8))
+            // "100 Continue" comes before the answer itself.
+            if let code = head.statusCode, code < 200, code != 101 {
+                data = Data(data[headAt...])
+                headAt = 0
+                continue
+            }
             expectedBytes = head.isChunked ? nil : head.contentLength
             body = Body(start: headAt, hasHeaders: !headers.isEmpty, isRTSP: isRTSP, isEmpty: head.statusCode == 204 || head.statusCode == 304, isHTML: head.isHTML, length: expectedBytes)
             if head.isChunked { chunks = ChunkDecoder() }
@@ -190,7 +204,7 @@ public struct HTTPReplyReader: Sendable {
         case .quiet: return "Ended after 0.5 s of silence"
         case .timedOut: return "Ended at the timeout" + count
         case .closedEarly: return "Closed early" + count
-        case .cut: return "Cut at 64 KB" + (expectedBytes.map { " of \(DeviceFact.grouped($0 / 1_024)) KB" } ?? "")
+        case .cut: return "Cut at \(limit / 1_024) KB" + (expectedBytes.map { " of \(DeviceFact.grouped($0 / 1_024)) KB" } ?? "")
         }
     }
 }
