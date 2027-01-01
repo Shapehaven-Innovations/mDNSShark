@@ -99,6 +99,11 @@ enum BluetoothCardRows {
         return "\(value), last heard \(heardAt.formatted(date: .omitted, time: .standard))"
     }
 
+    /// Said only when the graph leaves readings out.
+    static func historyNote(_ history: RSSIRingBuffer) -> String? {
+        history.total > history.samples.count ? "Last \(history.samples.count) of \(grouped(history.total)) readings" : nil
+    }
+
     /// "1,310", the same in every region like the rest of the app's English text.
     static func grouped(_ number: Int) -> String { number.formatted(.number.locale(Locale(identifier: "en_US"))) }
 }

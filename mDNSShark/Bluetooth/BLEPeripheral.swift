@@ -82,13 +82,18 @@ enum BLELifecycle: Equatable {
 }
 
 struct RSSIRingBuffer: Equatable {
-    static let capacity = 32
+    static let capacity = 120
     private(set) var samples: [Int]
+    /// Readings taken, those no longer held included.
+    private(set) var total = 0
+    /// What sorting uses, so the order follows a device that moves.
+    var recent: ArraySlice<Int> { samples.suffix(32) }
 
     init() { samples = [] }
 
     mutating func append(_ value: Int) {
         samples.append(value)
+        total += 1
         if samples.count > Self.capacity { samples.removeFirst(samples.count - Self.capacity) }
     }
 }
@@ -214,7 +219,7 @@ struct BLEPeripheral: Identifiable, Equatable {
 
     /// Mean of the recent readings, so the closest-first order does not jump on every advertisement; a row with no reading uses its floor value.
     var smoothedRSSI: Double {
-        let samples = rssiHistory.samples
+        let samples = rssiHistory.recent
         return samples.isEmpty ? Double(rssi) : Double(samples.reduce(0, +)) / Double(samples.count)
     }
     /// The advertised kind, or the kind of an Apple model read from the device when the advertisement named none.

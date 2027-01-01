@@ -16,6 +16,11 @@ struct BLEAdvertisementRecord: Identifiable, Equatable, Codable {
     let isConnectable: Bool?
     let manufacturerDataHex: String?
     let serviceDataHex: [String: String]
+    /// The advertised name and the one iOS saved, both as received.
+    let localName: String?
+    let cachedName: String?
+    let solicitedServiceUUIDs: [String]
+    let overflowServiceUUIDs: [String]
 
     init(sighting: BLESighting, parsed: BLEParsedAdvertisement, peripheralID: UUID) {
         id = UUID()
@@ -32,6 +37,26 @@ struct BLEAdvertisementRecord: Identifiable, Equatable, Codable {
         var data: [String: String] = [:]
         for (key, value) in sighting.fields.serviceData { data[BLEServiceNameTable.shortForm(key)] = HexFormatting.hex(value) }
         serviceDataHex = data
+        localName = sighting.fields.localName
+        cachedName = sighting.fields.cachedName
+        solicitedServiceUUIDs = parsed.solicited
+        overflowServiceUUIDs = parsed.overflow
+    }
+}
+
+extension BLEAdvertisementRecord {
+    /// What the frame held beside its name, company and services, one line each. Bytes are never shortened.
+    var lines: [String] {
+        let saved = BLEDisplayName.sanitized(cachedName).flatMap { $0 == name ? nil : "Name saved by iOS: \($0)" }
+        let facts = [txPower.map { "TX power \($0) dBm" }, isConnectable.map { $0 ? "connectable" : "not connectable" }].compactMap { $0 }.joined(separator: ", ")
+        return [saved, facts.isEmpty ? nil : facts.prefix(1).uppercased() + facts.dropFirst(),
+                solicitedServiceUUIDs.isEmpty ? nil : "Asks for \(solicitedServiceUUIDs.joined(separator: ", "))",
+                overflowServiceUUIDs.isEmpty ? nil : "Overflow services \(overflowServiceUUIDs.joined(separator: ", "))"].compactMap { $0 }
+    }
+
+    /// "Manufacturer data: 4C 00 10 05" and "FCD2: 40 01 5D".
+    var dataLines: [String] {
+        (manufacturerDataHex.map { ["Manufacturer data: \($0)"] } ?? []) + serviceDataHex.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }
     }
 }
 

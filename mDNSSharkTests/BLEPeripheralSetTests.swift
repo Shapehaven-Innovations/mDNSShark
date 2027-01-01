@@ -640,11 +640,17 @@ struct BLEPeripheralSetTests {
         #expect(set.peripherals[0].lastSeen == t0)
     }
 
-    @Test func ringBufferCapsAt32() {
+    @Test func historyKeeps120ReadingsAndCountsTheRest() {
         var ring = RSSIRingBuffer()
-        for i in 0..<40 { ring.append(i) }
-        #expect(ring.samples.count == 32)
-        #expect(ring.samples.first == 8)
+        for i in 0..<130 { ring.append(i) }
+        #expect(ring.samples.count == 120 && ring.samples.first == 10 && ring.total == 130)
+    }
+
+    @Test func sortingUsesTheLast32Readings() {
+        var set = BLEPeripheralSet()
+        let id = UUID()
+        for i in 0..<120 { ingest(&set, sighting(id, rssi: i < 88 ? -90 : -50, at: t0 + Double(i))) }
+        #expect(set.peripherals[0].smoothedRSSI == -50)
     }
 
     @Test func distanceBuckets() {

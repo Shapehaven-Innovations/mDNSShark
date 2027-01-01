@@ -23,6 +23,8 @@ final class BluetoothViewModel: ObservableObject {
     @Published private(set) var lastScanSummary: BluetoothSummary?
     @Published private(set) var saved: [BLESavedDevice] = []
     @Published private(set) var log: [BLEAdvertisementRecord] = []
+    /// Older frames the log had no room for. Set before `log`, which publishes both.
+    private(set) var logNotKept = 0
     private(set) var hasScannedThisSession = false
 
     /// Rows with a sighting this session whose lifecycle is not `.expired`.
@@ -317,7 +319,9 @@ final class BluetoothViewModel: ObservableObject {
         if !pendingRecords.isEmpty {
             var next = log
             next.append(contentsOf: pendingRecords)
-            if next.count > Self.logCapacity { next.removeFirst(next.count - Self.logCapacity) }
+            let excess = max(0, next.count - Self.logCapacity)
+            next.removeFirst(excess)
+            logNotKept += excess
             pendingRecords = []
             log = next
         }
@@ -426,6 +430,7 @@ final class BluetoothViewModel: ObservableObject {
 
     func clearLog() {
         pendingRecords = []
+        logNotKept = 0
         log = []
     }
 

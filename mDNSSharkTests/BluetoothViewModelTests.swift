@@ -654,17 +654,19 @@ enum BLEVMHarness {
         vm.startScanIfAuthorized()
         let identifier = UUID()
         let base = Date()
-        let total = BluetoothViewModel.logCapacity + 7
+        let total = BluetoothViewModel.logCapacity + 210
         for i in 0..<total {
             factory.fake.subject.send(.sighting(H.sighting(identifier, rssi: -50 - i % 30, at: base.addingTimeInterval(Double(i) / 1000))))
         }
         try await H.settle(vm)
         #expect(vm.log.count == BluetoothViewModel.logCapacity)
-        #expect(vm.log.first?.at == base.addingTimeInterval(7.0 / 1000))
+        #expect(vm.log.first?.at == base.addingTimeInterval(210.0 / 1000))
+        #expect(vm.logNotKept == 210)
+        #expect(BLEAdvertisementLogExport.csv(vm.log, notKept: vm.logNotKept).hasSuffix(",210\r\n"))
         #expect(vm.log.last?.at == base.addingTimeInterval(Double(total - 1) / 1000))
         #expect(vm.log.allSatisfy { $0.peripheralID == vm.peripherals.first?.id })
         vm.clearLog()
-        #expect(vm.log.isEmpty)
+        #expect(vm.log.isEmpty && vm.logNotKept == 0)
     }
 
     @Test func nearbyCountSkipsExpiredRows() async throws {

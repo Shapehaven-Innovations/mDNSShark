@@ -59,6 +59,7 @@ struct BluetoothCardView: View {
         rows(BluetoothCardRows.facts(p, now: now))
         DetailRow(label: "RSSI", value: "\(p.rssi) dBm")
         RSSISparkline(samples: p.rssiHistory.samples)
+        if let note = BluetoothCardRows.historyNote(p.rssiHistory) { Text(note).font(.body).foregroundColor(.secondary) }
         ForEach(BluetoothCardRows.groups(p.details, now: now)) { group in
             ReceivedGroup(group: group) { detailRow($0) }
             if (group.main + group.more).contains(where: { $0.basis == .observed }) {
