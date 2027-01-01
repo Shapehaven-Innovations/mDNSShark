@@ -26,12 +26,11 @@ struct BLEFingerprint: Hashable {
 
     let key: Key
 
-    /// Equal keys match; a name key with no company also matches the same name with any company, because one device
-    /// advertises the company only in some frames (Bose: manufacturer data under one identifier, Fast Pair under another).
-    func matches(_ other: BLEFingerprint) -> Bool {
-        if key == other.key { return true }
-        if case let .name(a, ca) = key, case let .name(b, cb) = other.key { return a == b && (ca == nil || cb == nil) }
-        return false
+    /// Equal keys match. Equal names match when they share a company or one side has none, because a device
+    /// sends its companies in different frames (Bose: manufacturer data under one identifier, Fast Pair under another).
+    func matches(_ other: BLEFingerprint, companies: [UInt16], otherCompanies: [UInt16]) -> Bool {
+        guard case let .name(a, _) = key, case let .name(b, _) = other.key else { return key == other.key }
+        return a == b && (companies.isEmpty || otherCompanies.isEmpty || companies.contains(where: otherCompanies.contains))
     }
 
     /// Matter IDs with the discriminator first, then a Fast Pair model, then the sanitized name; nil when none exists.
@@ -136,7 +135,9 @@ struct BLEPeripheral: Identifiable, Equatable {
     /// Session-local row id; CoreBluetooth identifiers live in `identifierTraces`.
     let id: UUID
     var identifierTraces: [UUID: IdentifierTrace]
+    /// Read from `allHeard`, with the sensor values and battery level that are recent.
     var parsed: BLEParsedAdvertisement
+    /// Everything in `allHeard` as one advertisement.
     var fields: BLEAdvertisementFields
     var rssi: Int
     var rssiHistory: RSSIRingBuffer
@@ -156,6 +157,10 @@ struct BLEPeripheral: Identifiable, Equatable {
     /// When each sensor value was last heard, by label, because one frame may carry only some of them.
     var valuesAt: [String: Date] = [:]
     var batteryAt: Date?
+    /// What each identifier sent, so a split gives every device its own.
+    var heard: [UUID: BLEHeardElements] = [:]
+    /// All of `heard` together, which is what the row shows.
+    var allHeard = BLEHeardElements()
 
     var identifiers: Set<UUID> { Set(identifierTraces.keys) }
     /// The identifier that joined last, the one a rotation would have moved to.
@@ -191,6 +196,11 @@ struct BLEPeripheral: Identifiable, Equatable {
         return "Bluetooth device \(suffix)".trimmingCharacters(in: .whitespaces)
     }
     var fingerprint: BLEFingerprint? { BLEFingerprint(parsed: parsed) }
+
+    /// True when a fingerprint and the companies heard with it may be this device's.
+    func matches(_ other: BLEFingerprint, companies: [UInt16]) -> Bool {
+        fingerprint?.matches(other, companies: parsed.companies.map(\.id), otherCompanies: companies) ?? false
+    }
     var distance: BLEDistance { BLEDistance.from(rssi: rssi) }
 
     /// Mean of the recent readings, so the closest-first order does not jump on every advertisement; a row with no reading uses its floor value.
@@ -224,9 +234,12 @@ extension BLEPeripheral {
          rssiHistory: RSSIRingBuffer, firstSeen: Date, lastSeen: Date, markedStale: Bool, savedID: UUID?,
          deviceInfo: BLEDeviceInfo?, readState: BLEReadState) {
         let trace = IdentifierTrace(joinedAt: firstSeen, lastSeen: lastSeen, lastRSSI: rssi)
+        var heard = BLEHeardElements()
+        heard.add(fields, at: lastSeen)
         self.init(id: id, identifierTraces: Dictionary(uniqueKeysWithValues: identifiers.map { ($0, trace) }),
                   parsed: parsed, fields: fields, rssi: rssi, rssiHistory: rssiHistory, firstSeen: firstSeen,
                   lastSeen: lastSeen, agingAnchor: lastSeen, markedStale: markedStale, savedID: savedID,
-                  deviceInfo: deviceInfo, readState: readState)
+                  deviceInfo: deviceInfo, readState: readState,
+                  heard: Dictionary(uniqueKeysWithValues: identifiers.map { ($0, heard) }), allHeard: heard)
     }
 }

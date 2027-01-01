@@ -49,7 +49,7 @@ final class BluetoothViewModel: ObservableObject {
     private var central: (any BLECentral)?
     private var eventsSubscription: AnyCancellable?
     /// The working set; sightings land here at once and reach `peripherals` on the next tick.
-    private var rows = BLEPeripheralSet()
+    private var rows: BLEPeripheralSet
     private var pendingRecords: [BLEAdvertisementRecord] = []
     private var tickTask: Task<Void, Never>?
     private var timeoutTask: Task<Void, Never>?
@@ -77,6 +77,7 @@ final class BluetoothViewModel: ObservableObject {
         self.readAuthorization = authorization
         self.store = store
         self.parser = parser
+        self.rows = BLEPeripheralSet(parser: parser)
         self.now = now
         self.interval = publishInterval
         self.authorization = authorization()
@@ -270,10 +271,10 @@ final class BluetoothViewModel: ObservableObject {
     private func reattachSaved(_ rowID: UUID) {
         guard !saved.isEmpty,
               let row = rows.peripherals.first(where: { $0.id == rowID }), row.savedID == nil,
-              let fingerprint = row.fingerprint else { return }
-        let hits = saved.filter { $0.fingerprint == fingerprint }
+              row.fingerprint != nil else { return }
+        let hits = saved.filter { $0.matches(row) }
         guard hits.count == 1, var entry = hits.first,
-              rows.peripherals.filter({ $0.fingerprint == fingerprint }).count == 1,
+              rows.peripherals.filter(entry.matches).count == 1,
               !rows.peripherals.contains(where: { $0.savedID == entry.id }) else { return }
         rows.setSavedID(entry.id, for: rowID)
         entry.lastSeenAt = now()

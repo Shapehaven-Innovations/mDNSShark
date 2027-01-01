@@ -316,6 +316,25 @@ enum BLEVMHarness {
         #expect(!plan.sections.flatMap(\.rows).contains(.saved(try #require(both.saved.first))))
     }
 
+    @Test func aSavedDeviceAttachesByAnyCompanyItSent() async throws {
+        let store = H.tempStore()
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        let (first, firstFactory, _) = H.makeVM(store: store, now: { t0 })
+        first.startScanIfAuthorized()
+        firstFactory.fake.subject.send(.sighting(H.sighting(name: "Lamp", company: H.sonos, at: t0)))
+        try await H.settle(first)
+        first.addToDevices(try #require(first.peripherals.first).id)
+
+        let (vm, factory, _) = H.makeVM(store: store, now: { t0 + 101 })
+        vm.startScanIfAuthorized()
+        let id = UUID()
+        factory.fake.subject.send(.sighting(H.sighting(id, name: "Lamp", company: H.apple, at: t0 + 100)))
+        #expect(vm.peripherals.first?.savedID == nil)
+        factory.fake.subject.send(.sighting(H.sighting(id, name: "Lamp", company: H.sonos, at: t0 + 101)))
+        try await H.settle(vm)
+        #expect(vm.peripherals.count == 1 && vm.peripherals.first?.savedID == first.saved.first?.id)
+    }
+
     @Test func quietRowAbsorbsSuccessorOnTick() async throws {
         let t0 = Date(timeIntervalSince1970: 1_800_000_000)
         let clock = Box(t0 + 3.5)

@@ -45,6 +45,11 @@ struct BLESavedDevice: Codable, Identifiable, Equatable {
         return nil
     }
 
+    /// The rule live rows join by: a saved company may be any of those the row has sent.
+    func matches(_ row: BLEPeripheral) -> Bool {
+        fingerprint.map { row.matches($0, companies: [companyID].compactMap { $0 }) } ?? false
+    }
+
     var displayName: String {
         if let name { return name }
         return BLEDisplayName.fallbackTitle(company: companyName, typeLabel: typeLabel, isTyped: kind != .unknown)
