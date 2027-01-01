@@ -20,6 +20,8 @@ struct BLEPeripheralSet: Equatable {
         var absorbed: UUID?
         /// The identifiers the removed row held.
         var absorbedIdentifiers: Set<UUID> = []
+        /// A row the system told about, removed because its device turned out to be `rowID`.
+        var absorbedSystem: UUID?
     }
 
     /// CoreBluetooth reports 127 when no RSSI is available; anything above this is no reading.
@@ -36,6 +38,12 @@ struct BLEPeripheralSet: Equatable {
     /// `parsed` is this frame on its own; it alone decides which row the sighting belongs to.
     @discardableResult
     mutating func ingest(_ sighting: BLESighting, parsed: BLEParsedAdvertisement) -> IngestResult {
+        var result = place(sighting, parsed: parsed)
+        result.absorbedSystem = adoptSystemRow(into: result.rowID)
+        return result
+    }
+
+    private mutating func place(_ sighting: BLESighting, parsed: BLEParsedAdvertisement) -> IngestResult {
         if let index = peripherals.firstIndex(where: { $0.identifierTraces[sighting.identifier] != nil }) {
             return updateHeldRow(at: index, sighting, parsed: parsed)
         }
@@ -45,7 +53,7 @@ struct BLEPeripheralSet: Equatable {
         }
         if let fingerprint = BLEFingerprint(parsed: parsed) {
             let same = peripherals.indices.filter {
-                peripherals[$0].matches(fingerprint, companies: parsed.companies.map(\.id)) && !Self.areDifferent(peripherals[$0].parsed, parsed)
+                !peripherals[$0].isSystemOnly && peripherals[$0].matches(fingerprint, companies: parsed.companies.map(\.id)) && !Self.areDifferent(peripherals[$0].parsed, parsed)
             }
             if same.count == 1 {
                 apply(sighting, parsed: parsed, to: &peripherals[same[0]])
@@ -59,11 +67,13 @@ struct BLEPeripheralSet: Equatable {
         var heard = BLEHeardElements()
         heard.add(sighting.fields, at: sighting.at)
         let row = BLEPeripheral(id: UUID(),
-                                identifierTraces: [sighting.identifier: IdentifierTrace(joinedAt: sighting.at, lastSeen: sighting.at, lastRSSI: rssi, hadCompany: parsed.companyID != nil, address: parsed.stableAddress)],
+                                identifierTraces: [sighting.identifier: IdentifierTrace(joinedAt: sighting.at, lastSeen: sighting.at, lastRSSI: rssi, hadCompany: parsed.companyID != nil, address: parsed.stableAddress,
+                                                                                          connectedAt: sighting.isConnected ? sighting.at : nil, hasAdvertised: !sighting.isConnected)],
                                 parsed: parsed, fields: heard.fields, rssi: rssi, rssiHistory: history,
                                 firstSeen: sighting.at, lastSeen: sighting.at, agingAnchor: sighting.at,
                                 markedStale: false, savedID: nil, deviceInfo: nil, readState: .idle,
-                                heard: [sighting.identifier: heard], allHeard: heard)
+                                heard: [sighting.identifier: heard], allHeard: heard,
+                                connectedAt: sighting.isConnected ? sighting.at : nil, signalAt: valid ? sighting.at : nil)
         peripherals.append(row)
         Self.noteReadings(parsed, at: sighting.at, on: &peripherals[peripherals.count - 1])
         return IngestResult(rowID: row.id)
@@ -91,14 +101,16 @@ struct BLEPeripheralSet: Equatable {
            // One address under two identifiers is one device.
            address == nil || address != trace.address,
            // Identifiers whose frames differ on carrying a company ID are two frame types of one device, not two devices.
-           row.identifierTraces[sighting.identifier]?.hadCompany == trace.hadCompany {
+           // One that only iOS listed has sent no frame to compare.
+           !trace.hasAdvertised || row.identifierTraces[sighting.identifier]?.hadCompany == trace.hadCompany {
             var history = RSSIRingBuffer()
             if trace.lastRSSI != Self.noReadingFloor { history.append(trace.lastRSSI) }
             let heard = row.heard[newest] ?? BLEHeardElements()
             var off = BLEPeripheral(id: UUID(), identifierTraces: [newest: trace], parsed: row.parsed, fields: row.fields,
                                     rssi: trace.lastRSSI, rssiHistory: history, firstSeen: trace.joinedAt,
                                     lastSeen: trace.lastSeen, agingAnchor: trace.lastSeen, markedStale: row.markedStale,
-                                    savedID: nil, deviceInfo: nil, readState: .idle, heard: [newest: heard])
+                                    savedID: nil, deviceInfo: nil, readState: .idle, heard: [newest: heard],
+                                    signalAt: trace.hasAdvertised ? trace.lastSeen : nil)
             peripherals[index].identifierTraces[newest] = nil
             peripherals[index].heard[newest] = nil
             rebuild(&off)
@@ -113,7 +125,7 @@ struct BLEPeripheralSet: Equatable {
         var others = peripherals.indices.filter { $0 != index && held.stableAddress != nil && peripherals[$0].parsed.stableAddress == held.stableAddress }
         if others.isEmpty, before == nil, let after = peripherals[index].fingerprint {
             others = peripherals.indices.filter {
-                $0 != index && peripherals[$0].matches(after, companies: held.companies.map(\.id)) && !Self.areDifferent(peripherals[$0].parsed, held)
+                $0 != index && !peripherals[$0].isSystemOnly && peripherals[$0].matches(after, companies: held.companies.map(\.id)) && !Self.areDifferent(peripherals[$0].parsed, held)
             }
         }
         guard others.count == 1 else { return IngestResult(rowID: rowID, splitOff: splitOff) }
@@ -132,13 +144,13 @@ struct BLEPeripheralSet: Equatable {
         var i = 0
         while i < peripherals.count {
             let quietRow = peripherals[i]
-            guard let fingerprint = quietRow.fingerprint, now.timeIntervalSince(quietRow.lastSeen) >= quiet else {
+            guard !quietRow.isSystemOnly, let fingerprint = quietRow.fingerprint, now.timeIntervalSince(quietRow.lastSeen) >= quiet else {
                 i += 1
                 continue
             }
             let bornAfter = quietRow.lastSeen.addingTimeInterval(-Self.splitGrace)
             let successors = peripherals.indices.filter {
-                $0 != i && peripherals[$0].matches(fingerprint, companies: quietRow.parsed.companies.map(\.id)) && peripherals[$0].firstSeen >= bornAfter
+                $0 != i && !peripherals[$0].isSystemOnly && peripherals[$0].matches(fingerprint, companies: quietRow.parsed.companies.map(\.id)) && peripherals[$0].firstSeen >= bornAfter
                     && !Self.areDifferent(peripherals[$0].parsed, quietRow.parsed)
             }
             guard let j = successors.min(by: { peripherals[$0].firstSeen < peripherals[$1].firstSeen }) else {
@@ -186,6 +198,10 @@ struct BLEPeripheralSet: Equatable {
         survivor.batteryAt = [survivor.batteryAt, donor.batteryAt].compactMap { $0 }.max()
         survivor.valuesAt.merge(donor.valuesAt, uniquingKeysWith: max)
         survivor.markedStale = donor.markedStale
+        survivor.connectedAt = [survivor.connectedAt, donor.connectedAt].compactMap { $0 }.max()
+        survivor.signalAt = [survivor.signalAt, donor.signalAt].compactMap { $0 }.max()
+        survivor.system += donor.system.filter { !survivor.system.contains($0) }
+        survivor.systemAt = survivor.systemAt ?? donor.systemAt
         survivor.savedID = survivor.savedID ?? donor.savedID
         survivor.deviceInfo = survivor.deviceInfo ?? donor.deviceInfo
         // A read running on the donor still finishes onto this row, so the row keeps showing it.
@@ -199,6 +215,7 @@ struct BLEPeripheralSet: Equatable {
         row.parsed = parser.parse(row.allHeard)
         // The values may be the other device's; the next frame brings its own.
         (row.parsed.sensor, row.parsed.earbudBattery) = (nil, nil)
+        row.connectedAt = row.identifierTraces.values.compactMap(\.connectedAt).max()
     }
 
     private static func union(_ row: BLEPeripheral) -> BLEHeardElements {
@@ -228,18 +245,22 @@ struct BLEPeripheralSet: Equatable {
             if valid { trace.lastRSSI = sighting.rssi }
             trace.hadCompany = trace.hadCompany || frameHasCompany
             trace.address = frame.stableAddress ?? trace.address
+            if sighting.isConnected { trace.connectedAt = sighting.at } else { trace.hasAdvertised = true }
             row.identifierTraces[sighting.identifier] = trace
         } else {
             row.identifierTraces[sighting.identifier] = IdentifierTrace(joinedAt: sighting.at, lastSeen: sighting.at,
-                                                                        lastRSSI: valid ? sighting.rssi : row.rssi,
-                                                                        hadCompany: frameHasCompany, address: frame.stableAddress)
+                                                                        lastRSSI: valid ? sighting.rssi : sighting.isConnected ? Self.noReadingFloor : row.rssi,
+                                                                        hadCompany: frameHasCompany, address: frame.stableAddress,
+                                                                        connectedAt: sighting.isConnected ? sighting.at : nil, hasAdvertised: !sighting.isConnected)
             row.lastJoined = sighting.identifier
         }
         row.parsed = parsed
         if valid {
             row.rssi = sighting.rssi
             row.rssiHistory.append(sighting.rssi)
+            row.signalAt = sighting.at
         }
+        if sighting.isConnected { row.connectedAt = sighting.at }
         row.lastSeen = sighting.at
         row.agingAnchor = sighting.at
         row.markedStale = false
@@ -254,6 +275,75 @@ struct BLEPeripheralSet: Equatable {
             parsed.sensor = parsed.sensor?.merged(over: old) ?? old
         }
         if parsed.earbudBattery == nil, isRecent(row.batteryAt) { parsed.earbudBattery = row.parsed.earbudBattery }
+    }
+
+    // MARK: Connections
+
+    /// Forgets which devices were connected, so one that left is not called connected, and dims every row.
+    mutating func beginScan() {
+        markAllStale()
+        for i in peripherals.indices where peripherals[i].connectedAt != nil {
+            peripherals[i].connectedAt = nil
+            for (id, trace) in peripherals[i].identifierTraces where trace.connectedAt != nil { peripherals[i].identifierTraces[id]?.connectedAt = nil }
+        }
+    }
+
+    /// Replaces what the system told before. A device with the name of one row heard in this scan joins it, any other has its own row.
+    mutating func setSystemConnections(_ connections: [SystemConnection], at date: Date) -> (held: [UUID], removed: [UUID]) {
+        for i in peripherals.indices where !peripherals[i].isSystemOnly { (peripherals[i].system, peripherals[i].systemAt) = ([], nil) }
+        // One headset has a route for each profile; two controllers of one name are two devices.
+        var groups: [[SystemConnection]] = []
+        for connection in connections {
+            if connection.kind == .audio, let i = groups.firstIndex(where: { $0[0].kind == .audio && Self.isSameName($0[0].name, connection.name) }) {
+                if !groups[i].contains(connection) { groups[i].append(connection) }
+            } else {
+                groups.append([connection])
+            }
+        }
+        var held: [UUID] = []
+        for group in groups {
+            let rows = heardRows(named: group[0].name).filter { peripherals[$0].system.isEmpty }
+            let own = peripherals.firstIndex { $0.isSystemOnly && !held.contains($0.id) && $0.system.first?.kind == group[0].kind && Self.isSameName($0.parsed.displayName, group[0].name) }
+            let index = rows.count == 1 ? rows[0] : own ?? appendSystemRow(named: group[0].name, at: date)
+            (peripherals[index].system, peripherals[index].systemAt) = (group, date)
+            if peripherals[index].isSystemOnly {
+                (peripherals[index].lastSeen, peripherals[index].agingAnchor, peripherals[index].markedStale) = (date, date, false)
+                peripherals[index].allHeard.add(BLEAdvertisementFields(cachedName: group[0].name), at: date)
+            }
+            held.append(peripherals[index].id)
+        }
+        let removed = peripherals.filter { $0.isSystemOnly && !held.contains($0.id) }.map(\.id)
+        peripherals.removeAll { removed.contains($0.id) }
+        return (held, removed)
+    }
+
+    private static func isSameName(_ a: String?, _ b: String) -> Bool { a?.caseInsensitiveCompare(BLEDisplayName.sanitized(b) ?? b) == .orderedSame }
+
+    /// The Low Energy rows of that name heard or listed since the scan began.
+    private func heardRows(named name: String) -> [Int] {
+        peripherals.indices.filter { !peripherals[$0].isSystemOnly && !peripherals[$0].markedStale && Self.isSameName(peripherals[$0].parsed.displayName, name) }
+    }
+
+    private mutating func appendSystemRow(named name: String, at date: Date) -> Int {
+        var heard = BLEHeardElements()
+        heard.add(BLEAdvertisementFields(cachedName: name), at: date)
+        peripherals.append(BLEPeripheral(id: UUID(), identifierTraces: [:], parsed: parser.parse(heard), fields: heard.fields, rssi: Self.noReadingFloor, rssiHistory: RSSIRingBuffer(),
+                                         firstSeen: date, lastSeen: date, agingAnchor: date, markedStale: false, savedID: nil, deviceInfo: nil, readState: .idle, allHeard: heard))
+        return peripherals.count - 1
+    }
+
+    /// An audio device or controller that now advertises is one row with its advertisement.
+    private mutating func adoptSystemRow(into id: UUID) -> UUID? {
+        guard peripherals.contains(where: \.isSystemOnly), let index = peripherals.firstIndex(where: { $0.id == id }), let name = peripherals[index].parsed.displayName,
+              heardRows(named: name).count == 1 else { return nil }
+        let own = peripherals.indices.filter { peripherals[$0].isSystemOnly && Self.isSameName(peripherals[$0].parsed.displayName, name) }
+        guard own.count == 1 else { return nil }
+        let donor = peripherals[own[0]]
+        peripherals[index].system += donor.system
+        peripherals[index].systemAt = donor.systemAt
+        peripherals[index].savedID = peripherals[index].savedID ?? donor.savedID
+        peripherals.remove(at: own[0])
+        return donor.id
     }
 
     mutating func markAllStale() {

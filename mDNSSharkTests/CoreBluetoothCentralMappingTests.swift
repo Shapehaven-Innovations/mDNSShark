@@ -39,6 +39,21 @@ import DeviceFingerprint
         #expect(s.fields.serviceUUIDs.isEmpty && s.fields.serviceData.isEmpty)
     }
 
+    @Test func connectedDevicesAreAskedForOnceWhenThereAreNone() {
+        var asked: [[String]] = []
+        #expect(CoreBluetoothCentral.connected(at: Date()) { asked.append($0); return [] }.isEmpty)
+        #expect(asked.count == 1 && asked[0].contains("180D") && asked[0].contains("FE2C"))
+    }
+
+    @Test func connectedDevicesSayWhichServicesTheyHave() {
+        let band = UUID(), other = UUID()
+        let found = CoreBluetoothCentral.connected(at: Date()) { services in
+            services.count > 1 ? [(band, "Band 5"), (other, nil)] : ["180D", "180F"].contains(services[0]) ? [(band, "Band 5")] : []
+        }
+        #expect(found.map(\.identifier) == [band, other] && found.allSatisfy { $0.isConnected && $0.rssi == 127 })
+        #expect(found[0].fields.cachedName == "Band 5" && found[0].fields.connectedServiceUUIDs == ["180D", "180F"] && found[1].fields.connectedServiceUUIDs.isEmpty)
+    }
+
     @Test func hexFormatting() {
         #expect(HexFormatting.hex(Data([0x4C, 0x00, 0x10])) == "4C 00 10")
         #expect(HexFormatting.hex(Data([0x4C, 0x00, 0x10, 0x05])) == "4C 00 10 05")

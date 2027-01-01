@@ -14,9 +14,10 @@ enum BluetoothCardRows {
 
     /// `network` is the device on the network that shares an identity, `maker` finds the owner of a hardware address.
     static func facts(_ p: BLEPeripheral, now: Date, network: String? = nil, maker: (String) -> String? = { _ in nil }) -> [Row] {
-        names(p, now) + companies(p, now) + identities(p, now, maker)
+        names(p, now) + connections(p) + companies(p, now) + identities(p, now, maker)
             + (network.map { [Row(label: "On this network", value: $0)] } ?? [])
             + services(p.parsed.serviceUUIDs, "Services", p, now) { .service($0) }
+            + services(p.parsed.connectedServices, "Services on the connected device", p, now) { .connectedService($0) }
             + services(p.parsed.solicited, "Asks for services", p, now) { .solicited($0) }
             + services(p.parsed.overflow, "Overflow services", p, now) { .overflow($0) }
             + [Row(label: "Connectable", value: aged(p.fields.isConnectable.map { $0 ? "Yes" : "No" } ?? "Unknown", .connectable, p, now))]
@@ -63,6 +64,26 @@ enum BluetoothCardRows {
         if let name = names.cached, name != names.advertised { rows.append(Row(label: "Name saved by iOS", value: aged(name, .cachedName, p, now))) }
         if let name = names.swiftPair, name != names.advertised { rows.append(Row(label: "Swift Pair name", value: name)) }
         return rows
+    }
+
+    private static func connections(_ p: BLEPeripheral) -> [Row] {
+        guard let checked = [p.connectedAt, p.systemAt].compactMap({ $0 }).max() else { return [] }
+        return [Row(label: "Connection", value: (p.connectionTexts + ["Checked \(checked.formatted(date: .omitted, time: .standard))"]).joined(separator: "\n"))]
+    }
+
+    /// What the system says about an audio device or controller.
+    static func systemDetails(_ p: BLEPeripheral, maker: (String) -> String?) -> [BLEDetail] {
+        p.system.flatMap { connection -> [BLEDetail] in
+            let frame = connection.kind == .audio ? "Audio connection" : "Game controller"
+            func line(_ label: String, _ value: String?) -> [BLEDetail] { value.map { [BLEDetail(frame: frame, label: label, value: $0, isMain: true)] } ?? [] }
+            var lines = line("Profile", connection.portType) + line("Route ID", connection.uid) + line("Product category", connection.productCategory)
+            // Printed routes show an address here, which Apple does not document.
+            if let start = connection.uid?.prefix(17), start.count(where: { $0 == ":" }) == 5, let address = BLELANLink.globalAddress(String(start)), let owner = maker(address) {
+                lines.append(BLEDetail(frame: frame, label: "Maker of the route address", value: "\(owner), the route ID is not documented as an address",
+                                       raw: address.uppercased().replacingOccurrences(of: ":", with: " "), basis: .observed, isMain: true))
+            }
+            return lines
+        }
     }
 
     private static func companies(_ p: BLEPeripheral, _ now: Date) -> [Row] {

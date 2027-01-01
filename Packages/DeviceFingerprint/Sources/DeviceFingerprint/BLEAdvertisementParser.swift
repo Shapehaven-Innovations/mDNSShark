@@ -36,7 +36,9 @@ public struct BLEParsedAdvertisement: Equatable, Sendable {
     /// Services the device asks for, and those iOS lists as overflow. They never decide the type.
     public var solicited: [String]
     public var overflow: [String]
-    /// Names of the services in the three lists, where one is known.
+    /// What iOS lists for a device this phone is connected to. These count for the type like advertised ones.
+    public var connectedServices: [String]
+    /// Names of the services in the four lists, where one is known.
     public var serviceNames: [String: String]
     public var matter: MatterBLEAdvertisement?
     /// One per kind of frame, newest first.
@@ -96,8 +98,9 @@ public struct BLEAdvertisementParser: Sendable {
         let uuids = Array(Set(fields.serviceUUIDs.map(BLEServiceNameTable.shortForm))).sorted()
         let solicited = Array(Set(fields.solicitedServiceUUIDs.map(BLEServiceNameTable.shortForm))).sorted()
         let overflow = Array(Set(fields.overflowServiceUUIDs.map(BLEServiceNameTable.shortForm))).sorted()
+        let connected = Array(Set(fields.connectedServiceUUIDs.map(BLEServiceNameTable.shortForm))).sorted()
         var names: [String: String] = [:]
-        for uuid in uuids + solicited + overflow { if let n = services.name(forUUID: uuid) ?? members.name(forUUID: uuid) { names[uuid] = n } }
+        for uuid in uuids + solicited + overflow + connected { if let n = services.name(forUUID: uuid) ?? members.name(forUUID: uuid) { names[uuid] = n } }
 
         var data: [String: Data] = [:]
         for (key, value) in fields.serviceData { data[BLEServiceNameTable.shortForm(key)] = value }
@@ -124,7 +127,7 @@ public struct BLEAdvertisementParser: Sendable {
 
         let companyPayloads = makers.map { (id: $0.company, payload: Array($0.payload)) }
         // Service data keys count as advertised services for classification; the shown list stays literal.
-        let keys = Set(uuids + data.keys)
+        let keys = Set(uuids + data.keys + connected)
         var frameHint = BLEFrameHint.hint(keys: keys, serviceData: data, solicited: Set(solicited), companies: companyPayloads,
                                           memberOwner: { self.members.name(forUUID: $0) })
         if let product = sensor?.product {
@@ -145,12 +148,14 @@ public struct BLEAdvertisementParser: Sendable {
             reason = "Sends an Apple Find My message; its status byte suggests \(classes[status]) (inferred)"
         }
         if kind == .unknown, let frameHint { (kind, reason) = (frameHint.kind, frameHint.reason) }
+        // The reasons speak of advertising, which a connected device may not do.
+        if !connected.isEmpty, uuids.isEmpty, data.isEmpty, let text = reason, text.hasPrefix("Advertises") { reason = "Offers" + text.dropFirst("Advertises".count) }
         let companyID = BLEHeardElements.mainCompany(companyIDs)
         return BLEParsedAdvertisement(
             names: BLENames(advertised: BLEDisplayName.sanitized(fields.localName), cached: BLEDisplayName.sanitized(fields.cachedName), swiftPair: swiftPair?.displayName),
             companies: companyIDs.map { BLECompany(id: $0, name: companies.name(for: $0)) },
             companyID: companyID, companyName: companyID.flatMap { companies.name(for: $0) },
-            serviceUUIDs: uuids, solicited: solicited, overflow: overflow, serviceNames: names, matter: matter, eddystone: eddystone, fastPair: fastPair,
+            serviceUUIDs: uuids, solicited: solicited, overflow: overflow, connectedServices: connected, serviceNames: names, matter: matter, eddystone: eddystone, fastPair: fastPair,
             swiftPair: swiftPair, continuity: continuity, continuityModelHint: hint, homeKit: homeKit,
             kind: kind, kindReason: reason, cdp: cdp, hint: frameHint, sensor: sensor, earbudBattery: battery,
             stableAddress: sensor?.hardwareAddress ?? homeKit?.deviceID,

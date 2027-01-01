@@ -29,7 +29,7 @@ struct BLESavedDevice: Codable, Identifiable, Equatable {
         matterProductID = parsed.matter?.productID
         matterDiscriminator = parsed.matter?.discriminator
         fastPairModelID = parsed.fastPair?.modelID
-        kind = parsed.kind
+        kind = parsed.kind == .unknown && !peripheral.system.isEmpty ? peripheral.kind : parsed.kind
         notes = ""
         addedAt = now
         lastSeenAt = now

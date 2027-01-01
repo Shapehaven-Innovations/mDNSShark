@@ -6,7 +6,7 @@ public struct BLEHeardElements: Equatable, Sendable {
     public enum Key: Hashable, Sendable {
         case localName, cachedName, txPower, connectable
         /// UUIDs are in short form.
-        case service(String), solicited(String), overflow(String)
+        case service(String), solicited(String), overflow(String), connectedService(String)
         case serviceData(String, shape: String?)
         case manufacturer(company: UInt16, type: UInt8?)
         /// Manufacturer data too short to hold a company ID.
@@ -120,6 +120,7 @@ extension BLEHeardElements.Key {
         case .service(let uuid): return "4 \(uuid)"
         case .solicited(let uuid): return "5 \(uuid)"
         case .overflow(let uuid): return "6 \(uuid)"
+        case .connectedService(let uuid): return "6c \(uuid)"
         case let .serviceData(uuid, shape): return "7 \(uuid) \(shape ?? "")"
         case let .manufacturer(company, type): return String(format: "8 %04X %02X", company, type.map(Int.init) ?? 0x100)
         case .shortManufacturerData: return "9"
@@ -143,6 +144,7 @@ extension BLEHeardElements {
         list(fields.serviceUUIDs, Key.service)
         list(fields.solicitedServiceUUIDs, Key.solicited)
         list(fields.overflowServiceUUIDs, Key.overflow)
+        list(fields.connectedServiceUUIDs, Key.connectedService)
         for (uuid, data) in fields.serviceData {
             let short = BLEServiceNameTable.shortForm(uuid)
             result.append((.serviceData(short, shape: shape(of: data, service: short)), data))
@@ -195,7 +197,7 @@ extension BLEHeardElements {
     /// Everything held as one advertisement. Further values of a company or UUID go to the `other` lists, newest first.
     public var fields: BLEAdvertisementFields {
         var fields = BLEAdvertisementFields()
-        var services: [String] = [], solicited: [String] = [], overflow: [String] = []
+        var services: [String] = [], solicited: [String] = [], overflow: [String] = [], connected: [String] = []
         var makers: [UInt16: [(type: UInt8?, value: Data)]] = [:]
         for (key, heard) in elements.sorted(by: { $0.value.at != $1.value.at ? $0.value.at > $1.value.at : $0.key.order < $1.key.order }) {
             switch key {
@@ -206,6 +208,7 @@ extension BLEHeardElements {
             case .service(let uuid): services.append(uuid)
             case .solicited(let uuid): solicited.append(uuid)
             case .overflow(let uuid): overflow.append(uuid)
+            case .connectedService(let uuid): connected.append(uuid)
             case .serviceData(let uuid, _):
                 if fields.serviceData[uuid] == nil { fields.serviceData[uuid] = heard.value } else { fields.otherServiceData.append(.init(uuid: uuid, data: heard.value)) }
             case let .manufacturer(company, type): makers[company, default: []].append((type, heard.value))
@@ -213,6 +216,7 @@ extension BLEHeardElements {
             }
         }
         (fields.serviceUUIDs, fields.solicitedServiceUUIDs, fields.overflowServiceUUIDs) = (services.sorted(), solicited.sorted(), overflow.sorted())
+        fields.connectedServiceUUIDs = connected.sorted()
         let ids = companyIDs, main = Self.mainCompany(ids)
         var data = ([main].compactMap { $0 } + ids.filter { $0 != main }).flatMap { Self.payloads(makers[$0] ?? [], company: $0) }
         if let short = elements[.shortManufacturerData] { data.append(short.value) }

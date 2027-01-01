@@ -99,10 +99,15 @@ struct RSSIRingBuffer: Equatable {
 }
 
 struct BLESighting: Equatable {
+    /// What CoreBluetooth reports when it has no signal strength.
+    static let noReading = 127
+
     var identifier: UUID
     var fields: BLEAdvertisementFields
     var rssi: Int
     var at: Date
+    /// True for a device iOS is connected to, which was listed and not heard.
+    var isConnected = false
 }
 
 /// What a user-initiated GATT read returned. Every field is optional.
@@ -134,6 +139,10 @@ struct IdentifierTrace: Equatable {
     var hadCompany: Bool = false
     /// The device's own address as last sent under this identifier; in memory only.
     var address: String?
+    /// When iOS last listed it as connected in this scan.
+    var connectedAt: Date?
+    /// False while the identifier is known only from a connection.
+    var hasAdvertised = true
 }
 
 struct BLEPeripheral: Identifiable, Equatable {
@@ -166,6 +175,27 @@ struct BLEPeripheral: Identifiable, Equatable {
     var heard: [UUID: BLEHeardElements] = [:]
     /// All of `heard` together, which is what the row shows.
     var allHeard = BLEHeardElements()
+    /// The latest `connectedAt` of its identifiers.
+    var connectedAt: Date?
+    /// The audio route or controller this device is, and when that was read.
+    var system: [SystemConnection] = []
+    var systemAt: Date?
+    /// When a signal strength was last measured.
+    var signalAt: Date?
+
+    /// True for an audio device or controller that only the system told about.
+    var isSystemOnly: Bool { identifierTraces.isEmpty }
+    /// False when iOS lists the device as connected and it was not heard in this scan.
+    var hasSignal: Bool {
+        guard let listed = [connectedAt, systemAt].compactMap({ $0 }).min() else { return true }
+        return signalAt.map { $0 >= listed } ?? false
+    }
+    /// "Connected to this iPhone" and the like, in place of a signal strength the device does not send.
+    var connectionTexts: [String] {
+        let base = "Connected to this iPhone"
+        return (connectedAt == nil ? [] : [base]) + (system.contains { $0.kind == .audio } ? ["\(base) (audio)"] : [])
+            + (system.contains { $0.kind == .controller } ? ["\(base) (game controller)"] : [])
+    }
 
     var identifiers: Set<UUID> { Set(identifierTraces.keys) }
     /// The identifier that joined last, the one a rotation would have moved to.
@@ -226,6 +256,7 @@ struct BLEPeripheral: Identifiable, Equatable {
     var kind: BLEKind {
         if [.unknown, .phone].contains(parsed.kind), let name = parsed.displayName, TVHint.isTV(name) { return .tv }
         if parsed.kind != .unknown { return parsed.kind }
+        if let first = system.first { return first.kind == .audio ? .audio : .inputDevice }
         let model = deviceInfo?.model ?? ""
         if model.hasPrefix("iPhone") || model.hasPrefix("iPad") { return .phone }
         if model.hasPrefix("Mac") { return .computer }
@@ -233,6 +264,11 @@ struct BLEPeripheral: Identifiable, Equatable {
         if model.hasPrefix("AppleTV") { return .tv }
         if model.hasPrefix("AudioAccessory") { return .audio }
         return .unknown
+    }
+    /// Why the row has its kind, when that is known.
+    var kindReason: String? {
+        if let reason = parsed.kindReason { return reason }
+        return parsed.kind == .unknown ? system.first.map { $0.kind == .audio ? "Your iPhone uses it for audio" : "Your iPhone uses it as a game controller" } : nil
     }
     var icon: String { kind.deviceType?.symbol ?? kind.symbol }
     var typeLabel: String { kind.deviceType?.label ?? kind.label }

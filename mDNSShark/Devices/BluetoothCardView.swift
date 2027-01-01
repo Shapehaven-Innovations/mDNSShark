@@ -27,8 +27,10 @@ struct BluetoothCardView: View {
                     VStack(alignment: .leading, spacing: 10) { facts(peripheral, now: context.date) }
                 }
                 Divider()
-                inferred(peripheral)
-                Divider()
+                if peripheral.hasSignal || peripheral.kind != .unknown {
+                    inferred(peripheral)
+                    Divider()
+                }
                 deviceInformation(peripheral)
             }
         }
@@ -59,10 +61,12 @@ struct BluetoothCardView: View {
 
     @ViewBuilder private func facts(_ p: BLEPeripheral, now: Date) -> some View {
         rows(BluetoothCardRows.facts(p, now: now, network: network, maker: OUIDatabase.shared.manufacturer(for:)))
-        DetailRow(label: "RSSI", value: "\(p.rssi) dBm")
-        RSSISparkline(samples: p.rssiHistory.samples)
-        if let note = BluetoothCardRows.historyNote(p.rssiHistory) { Text(note).font(.body).foregroundColor(.secondary) }
-        ForEach(BluetoothCardRows.groups(p.details, now: now)) { group in
+        if p.hasSignal {
+            DetailRow(label: "RSSI", value: "\(p.rssi) dBm")
+            RSSISparkline(samples: p.rssiHistory.samples)
+            if let note = BluetoothCardRows.historyNote(p.rssiHistory) { Text(note).font(.body).foregroundColor(.secondary) }
+        }
+        ForEach(BluetoothCardRows.groups(p.details + BluetoothCardRows.systemDetails(p, maker: OUIDatabase.shared.manufacturer(for:)), now: now)) { group in
             ReceivedGroup(group: group) { detailRow($0) }
             if (group.main + group.more).contains(where: { $0.basis == .observed }) {
                 Text(Self.inferredCaption).font(.body).foregroundColor(.secondary)
@@ -99,7 +103,7 @@ struct BluetoothCardView: View {
 
     @ViewBuilder private func inferred(_ p: BLEPeripheral) -> some View {
         Text("Inferred").font(.body.weight(.semibold)).accessibilityAddTraits(.isHeader)
-        if p.kind != .unknown { inferredRow("Type guess: \(p.typeLabel)", detail: p.parsed.kindReason) }
+        if p.kind != .unknown { inferredRow("Type guess: \(p.typeLabel)", detail: p.kindReason) }
         if !p.parsed.continuity.isEmpty {
             let labels = p.parsed.continuity.map { $0.type?.label ?? String(format: "Type 0x%02X", $0.rawType) }
             inferredRow("Apple Continuity: \(labels.joined(separator: ", "))", detail: nil)
@@ -113,7 +117,7 @@ struct BluetoothCardView: View {
         if let m = p.parsed.matter {
             inferredRow(String(format: "Matter vendor 0x%04X, product 0x%04X, discriminator %d", m.vendorID, m.productID, m.discriminator), detail: nil)
         }
-        inferredRow("Distance: \(p.distance.label)", detail: nil)
+        if p.hasSignal { inferredRow("Distance: \(p.distance.label)", detail: nil) }
     }
 
     private func inferredRow(_ title: String, detail: String?) -> some View {
@@ -138,6 +142,8 @@ struct BluetoothCardView: View {
             if let v = info.firmware { DetailRow(label: "Firmware", value: v, selectable: true) }
             if let v = info.batteryPercent { DetailRow(label: "Battery", value: "\(v)%") }
             if let v = info.heartRateBPM { DetailRow(label: "Heart rate", value: "\(v) bpm") }
+        } else if p.isSystemOnly {
+            Text("Read device info is offered only for Bluetooth Low Energy devices.").font(.body).foregroundColor(.secondary)
         } else if !p.parsed.kind.offersDeviceInfoRead {
             Text("Read device info is not offered for trackers or Find My beacons.").font(.body).foregroundColor(.secondary)
         } else if p.fields.isConnectable != false, let onReadInfo {

@@ -16,7 +16,7 @@ final class BluetoothViewModel: ObservableObject {
     static let readTimeout: Duration = .seconds(5)
     static let logCapacity = 5000
 
-    /// Closest first by smoothed signal strength, then first seen, display name and id.
+    /// Closest first by smoothed signal strength, connected devices without one last, then first seen, display name and id.
     @Published private(set) var peripherals: [BLEPeripheral] = []
     @Published private(set) var isScanning = false
     @Published private(set) var authorization: BLEAuthorization
@@ -186,16 +186,28 @@ final class BluetoothViewModel: ObservableObject {
     private func beginScan(_ central: any BLECentral, duration: TimeInterval) {
         seenThisScan = []
         scanStartedAt = now()
-        rows.markAllStale()
+        rows.beginScan()
         central.startScan(allowDuplicates: true)
         hasScannedThisSession = true
         isScanning = true
+        listConnections(central)
         publishNow()
         timeoutTask?.cancel()
         timeoutTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(duration))
             guard !Task.isCancelled else { return }
             self?.stopScan(reason: .timeout)
+        }
+    }
+
+    /// Adds what iOS is connected to already, because such a device often stops advertising.
+    private func listConnections(_ central: any BLECentral) {
+        for sighting in central.connectedPeripherals() { ingest(sighting) }
+        let (held, removed) = rows.setSystemConnections(central.systemConnections(), at: now())
+        forgetRemoved(removed)
+        for id in held {
+            seenThisScan.insert(id)
+            reattachSaved(id)
         }
     }
 
@@ -243,6 +255,7 @@ final class BluetoothViewModel: ObservableObject {
         let result = rows.ingest(sighting, parsed: parsed)
         let rowID = result.rowID
         if let absorbed = result.absorbed { moveBookkeeping(from: absorbed, to: rowID, identifiers: result.absorbedIdentifiers) }
+        if let system = result.absorbedSystem { moveBookkeeping(from: system, to: rowID, identifiers: []) }
         latestIdentifier[rowID] = sighting.identifier
         if let split = result.splitOff {
             latestIdentifier[split.rowID] = split.identifier
@@ -255,7 +268,8 @@ final class BluetoothViewModel: ObservableObject {
         }
         if isScanning { seenThisScan.insert(rowID) }
         reattachSaved(rowID)
-        pendingRecords.append(BLEAdvertisementRecord(sighting: sighting, parsed: parsed, peripheralID: rowID))
+        // A device that was only listed sent no advertisement.
+        if !sighting.isConnected { pendingRecords.append(BLEAdvertisementRecord(sighting: sighting, parsed: parsed, peripheralID: rowID)) }
         scheduleTick()
     }
 
@@ -343,6 +357,7 @@ final class BluetoothViewModel: ObservableObject {
     }
 
     nonisolated static func displayOrder(_ a: BLEPeripheral, _ b: BLEPeripheral) -> Bool {
+        if a.hasSignal != b.hasSignal { return a.hasSignal }
         if a.smoothedRSSI != b.smoothedRSSI { return a.smoothedRSSI > b.smoothedRSSI }
         if a.firstSeen != b.firstSeen { return a.firstSeen < b.firstSeen }
         let order = a.displayName.localizedStandardCompare(b.displayName)

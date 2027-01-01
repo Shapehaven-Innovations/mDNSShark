@@ -86,4 +86,25 @@ import DeviceFingerprint
         let shown = BluetoothCardRows.groups(all, now: t0).flatMap { $0.main + $0.more }
         #expect(shown.count == all.count && Set(shown) == Set(all))
     }
+
+    @Test func theRouteIDIsShownAsItIs() {
+        func details(_ uid: String) -> [BLEDetail] {
+            var set = BLEPeripheralSet(parser: parser)
+            _ = set.setSystemConnections([SystemConnection(kind: .audio, name: "JBL Flip 5", uid: uid, portType: "A2DP")], at: t0)
+            return BluetoothCardRows.systemDetails(set.peripherals[0]) { _ in "Acme" }
+        }
+        let withAddress = details("00:21:3C:65:41:CE-tacl")
+        #expect(withAddress.map(\.label) == ["Profile", "Route ID", "Maker of the route address"] && withAddress[1].value == "00:21:3C:65:41:CE-tacl")
+        #expect(withAddress[2].basis == .observed && withAddress[2].raw == "00 21 3C 65 41 CE" && withAddress[2].value == "Acme, the route ID is not documented as an address")
+        #expect(details("Speaker-7").map(\.label) == ["Profile", "Route ID"])
+    }
+
+    @Test func aConnectionSaysWhenItWasChecked() {
+        var set = BLEPeripheralSet(parser: parser)
+        var fields = BLEAdvertisementFields(cachedName: "Band 5")
+        fields.connectedServiceUUIDs = ["180D"]
+        set.ingest(BLESighting(identifier: id, fields: fields, rssi: BLESighting.noReading, at: t0, isConnected: true), parsed: parser.parse(fields))
+        #expect(values("Connection", set.peripherals[0]) == ["Connected to this iPhone\nChecked \(time(0))"])
+        #expect(values("Services on the connected device", set.peripherals[0]) == ["Heart Rate (180D)"] && values("Services", set.peripherals[0]).isEmpty)
+    }
 }

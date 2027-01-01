@@ -25,6 +25,8 @@ public struct BLEAdvertisementFields: Equatable, Sendable {
     public var solicitedServiceUUIDs: [String]
     /// Services iOS lists apart because the advertisement had no room for them. Apple calls the list best effort.
     public var overflowServiceUUIDs: [String] = []
+    /// Services of a device this phone is connected to, as iOS lists them. The device need not advertise them.
+    public var connectedServiceUUIDs: [String] = []
     /// Further values of fields put together from several frames, newest first; empty for a single frame.
     public var otherManufacturerData: [Data] = []
     public var otherServiceData: [BLEServiceDataItem] = []

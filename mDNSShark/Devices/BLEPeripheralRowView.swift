@@ -26,7 +26,7 @@ struct BLEPeripheralRowView: View {
                             .accessibilityLabel("Bluetooth")
                     }
                     Text(Self.detailLine(company: peripheral.parsed.companyName, typeLabel: peripheral.typeLabel, readings: peripheral.parsed.sensor?.summary ?? [],
-                                         rssi: peripheral.rssi, distance: peripheral.distance.label,
+                                         connection: peripheral.connectionTexts, rssi: peripheral.hasSignal ? peripheral.rssi : nil, distance: peripheral.distance.label,
                                          lastSeenSeconds: dim ? max(0, Int(now.timeIntervalSince(peripheral.lastSeen))) : nil))
                         .font(.body).foregroundColor(.secondary)
                 }
@@ -50,9 +50,10 @@ struct BLEPeripheralRowView: View {
     static let dimmedIconOpacity = 0.4
 
     /// "<company> · <type> · <readings> · -86 dBm · Far", with "Last seen" replacing the proximity when the row is dimmed.
-    static func detailLine(company: String?, typeLabel: String, readings: [String] = [], rssi: Int, distance: String, lastSeenSeconds: Int?) -> String {
-        let tail = lastSeenSeconds.map { "Last seen \($0)s ago" } ?? distance
-        return ([companyLine(company: company, typeLabel: typeLabel)].filter { !$0.isEmpty } + readings + ["\(rssi) dBm", tail]).joined(separator: " · ")
+    /// A connected device says so, and has no signal strength unless it was heard.
+    static func detailLine(company: String?, typeLabel: String, readings: [String] = [], connection: [String] = [], rssi: Int?, distance: String, lastSeenSeconds: Int?) -> String {
+        let tail = lastSeenSeconds.map { "Last seen \($0)s ago" } ?? (rssi == nil ? nil : distance)
+        return ([companyLine(company: company, typeLabel: typeLabel)].filter { !$0.isEmpty } + readings + connection + [rssi.map { "\($0) dBm" }, tail].compactMap { $0 }).joined(separator: " · ")
     }
 
     /// "<company> · <type>"; a type that is not known is left out.
