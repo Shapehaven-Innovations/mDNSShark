@@ -24,7 +24,7 @@ public struct Leaves: Equatable, Sendable {
 
     /// Why values are missing, nil when none are.
     public var incomplete: String? {
-        let parts = [more > 0 ? "\(Self.limit) fields kept, \(DeviceFact.grouped(more)) more" : nil, isComplete ? nil : "Ends early"].compactMap { $0 }
+        let parts = [more > 0 ? "\(kept.count) fields kept, \(DeviceFact.grouped(more)) more" : nil, isComplete ? nil : "Ends early"].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 
@@ -46,26 +46,36 @@ extension [Leaf] {
 public enum JSONLeaves {
     public static func read(_ json: Data) -> Leaves? {
         guard let root = try? JSONSerialization.jsonObject(with: json) else { return nil }
-        var leaves = Leaves()
-        leaves.isDotted = true
-        add(root, at: [], to: &leaves)
-        return leaves
+        return walk(root)
     }
 
-    private static func add(_ value: Any, at path: [String], to leaves: inout Leaves) {
-        if let object = value as? [String: Any], !object.isEmpty {
-            for (key, value) in object.sorted(by: { $0.key < $1.key }) { add(value, at: path + [key], to: &leaves) }
-        } else if let list = value as? [Any], !list.isEmpty {
-            for (index, value) in list.enumerated() { add(value, at: path.dropLast() + ["\(path.last ?? "")[\(index)]"], to: &leaves) }
-        } else {
-            let text = switch value {
-            case let text as String: text
-            case let number as NSNumber: CFGetTypeID(number) == CFBooleanGetTypeID() ? String(number.boolValue) : number.stringValue
-            case is NSNull: "null"
-            default: ""
+    /// Values nested deeper are only counted.
+    static let maxDepth = 256
+
+    /// Without recursion, so a deep reply cannot overflow the stack.
+    static func walk(_ root: Any) -> Leaves {
+        var leaves = Leaves()
+        leaves.isDotted = true
+        var open: [(value: Any, path: [String], depth: Int)] = [(root, [], 0)]
+        while let (value, path, depth) = open.popLast() {
+            let isShown = depth < maxDepth
+            if let object = value as? [String: Any], !object.isEmpty {
+                open += object.sorted { $0.key > $1.key }.map { ($0.value, isShown ? path + [$0.key] : path, depth + 1) }
+            } else if let list = value as? [Any], !list.isEmpty {
+                open += list.enumerated().reversed().map { ($1, isShown ? path.dropLast() + ["\(path.last ?? "")[\($0)]"] : path, depth + 1) }
+            } else if depth > maxDepth {
+                leaves.more += 1
+            } else {
+                let text = switch value {
+                case let text as String: text
+                case let number as NSNumber: CFGetTypeID(number) == CFBooleanGetTypeID() ? String(number.boolValue) : number.stringValue
+                case is NSNull: "null"
+                default: ""
+                }
+                leaves.add(text) { path }
             }
-            leaves.add(text) { path }
         }
+        return leaves
     }
 }
 

@@ -104,5 +104,7 @@ struct ReceivedDetailsTests {
         let rows = ReceivedDetails.more(device)
         #expect(rows.map(\.label) == ["Serial", "Key", "Signature", "Country", "1.3.6.1.4.1.99999.1", "Issuer: Organization", "Extensions"] && rows.first?.value == "0a1b2c")
         #expect(ReceivedDetails.more(TLSCertificateSummary(sha256: "aa", isSelfSigned: true)).isEmpty)
+        device.serial = ""
+        #expect(ReceivedDetails.more(device).first?.value == "(empty)")
     }
 }

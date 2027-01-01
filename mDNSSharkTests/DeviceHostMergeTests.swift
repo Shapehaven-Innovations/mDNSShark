@@ -548,6 +548,9 @@ struct DeviceHostMergeTests {
         vm.noteLoginCheck(key("AAA"), of: vm.devices[0])
         #expect(vm.devices[0].facts.map(\.port) == [22] && vm.devices[0].facts.first?.label == "Host key")
         #expect(rescan(mac: "02:00:00:00:00:01") == ["Host key: ssh-ed25519 SHA256:AAA"])
+        var unnamed = key("AAA")
+        unnamed.hostKeyType = nil
+        #expect(unnamed.facts().map(\.value) == ["SHA256:AAA"])
         vm.noteLoginCheck(SSHLoginMethods.Received(), of: vm.devices[0])
         #expect(vm.devices[0].facts.count == 1)
         // A server that hangs up first names its reason and leaves the key that is known.

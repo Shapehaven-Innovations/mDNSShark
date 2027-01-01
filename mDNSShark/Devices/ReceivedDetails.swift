@@ -93,7 +93,7 @@ enum ReceivedDetails {
             let first = fields.firstIndex { $0.label == "Common name" }
             return fields.enumerated().filter { $0.offset != first && !shown.contains($0.element.label) }.map { (prefix + $0.element.label, $0.element.value) }
         }
-        let key = [("Serial", c.serial), ("Key", c.publicKey), ("Signature", c.signatureAlgorithm)].compactMap { label, value in value.map { (label: label, value: $0) } }
+        let key = [("Serial", c.serial), ("Key", c.publicKey), ("Signature", c.signatureAlgorithm)].compactMap { label, value in value.map { (label: label, value: $0.isEmpty ? "(empty)" : $0) } }
         let extensions = c.extensions.isEmpty ? [] : [(label: "Extensions", value: c.extensions.joined(separator: ", "))]
         return key + rest(c.subject, without: ["Organization", "Unit"]) + rest(c.issuer, without: [], "Issuer: ") + extensions
     }

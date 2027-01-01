@@ -62,6 +62,29 @@ struct LeavesTests {
         #expect(json(#"["a",["b"]]"#)?.kept.map(\.path) == [["[0]"], ["[1][0]"]])
     }
 
+    /// Runs on a thread with a small stack, which is what a deep reply would overflow.
+    private func onSmallStack(_ work: @escaping @Sendable () -> Leaves) -> Leaves {
+        nonisolated(unsafe) var result = Leaves()
+        let done = DispatchSemaphore(value: 0), thread = Thread { result = work(); done.signal() }
+        thread.stackSize = 512 << 10
+        thread.start()
+        done.wait()
+        return result
+    }
+
+    private static func nested(_ depth: Int) -> [Any] { (1..<depth).reduce(["in", "side"] as [Any]) { inner, _ in [inner, "beside"] } }
+    /// Static, so they are never freed: freeing nested arrays is recursive too.
+    nonisolated(unsafe) private static let far = nested(5_000), near = nested(JSONLeaves.maxDepth)
+
+    @Test func deepRepliesNeedNoDeepStack() {
+        let deep = onSmallStack { JSONLeaves.walk(Self.far) }, edge = onSmallStack { JSONLeaves.walk(Self.near) }
+        #expect(deep.kept.count + deep.more == 5_001 && deep.more == 5_001 - JSONLeaves.maxDepth)
+        #expect(deep.incomplete == "\(JSONLeaves.maxDepth) fields kept, \(DeviceFact.grouped(deep.more)) more" && deep.kept.last?.value == "beside")
+        #expect(edge.more == 0 && edge.kept.count == JSONLeaves.maxDepth + 1)
+        let xml = String(repeating: "<a>", count: 5_000) + "x"
+        #expect(!onSmallStack { XMLLeaves.read(Data(xml.utf8)) }.isComplete)
+    }
+
     @Test func jsonIsLimitedAndWhatIsNoneGivesNil() {
         let many = json("{" + (0..<301).map { "\"k\($0)\":\($0)" }.joined(separator: ",") + "}")
         #expect(many?.kept.count == 300 && many?.incomplete == "300 fields kept, 1 more")
