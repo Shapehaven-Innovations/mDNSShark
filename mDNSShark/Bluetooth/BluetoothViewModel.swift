@@ -7,7 +7,8 @@ enum BLEScanEndReason: Equatable {
     case user, timeout, sceneInactive, powerLost
 }
 
-/// App-scoped owner of Bluetooth scanning. Bluetooth rows never flow into `DiscoveredDevice` and are never matched to LAN devices.
+/// App-scoped owner of Bluetooth scanning. A Bluetooth device is linked to a device on the network only when it broadcasts the same
+/// hardware address or HomeKit ID (`BLELANLink`); the two rows stay separate.
 @MainActor
 final class BluetoothViewModel: ObservableObject {
     nonisolated static let scanDuration: TimeInterval = 25

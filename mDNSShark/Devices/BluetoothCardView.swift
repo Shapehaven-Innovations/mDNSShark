@@ -5,6 +5,8 @@ import DeviceFingerprint
 /// The Bluetooth card on the peripheral detail screen: advertised facts, inferences and the on-request device information.
 struct BluetoothCardView: View {
     let peripheral: BLEPeripheral
+    /// The device on the network that shares an address or HomeKit ID with this one.
+    var network: String?
     var onReadInfo: (() -> Void)? = nil
 
     static let inferredCaption = "inferred, not confirmed"
@@ -56,7 +58,7 @@ struct BluetoothCardView: View {
     // MARK: Facts
 
     @ViewBuilder private func facts(_ p: BLEPeripheral, now: Date) -> some View {
-        rows(BluetoothCardRows.facts(p, now: now))
+        rows(BluetoothCardRows.facts(p, now: now, network: network, maker: OUIDatabase.shared.manufacturer(for:)))
         DetailRow(label: "RSSI", value: "\(p.rssi) dBm")
         RSSISparkline(samples: p.rssiHistory.samples)
         if let note = BluetoothCardRows.historyNote(p.rssiHistory) { Text(note).font(.body).foregroundColor(.secondary) }

@@ -12,8 +12,10 @@ enum BluetoothCardRows {
     /// A value heard longer ago than this says when.
     static let oldAfter: TimeInterval = 60
 
-    static func facts(_ p: BLEPeripheral, now: Date) -> [Row] {
-        names(p, now) + companies(p, now)
+    /// `network` is the device on the network that shares an identity, `maker` finds the owner of a hardware address.
+    static func facts(_ p: BLEPeripheral, now: Date, network: String? = nil, maker: (String) -> String? = { _ in nil }) -> [Row] {
+        names(p, now) + companies(p, now) + identities(p, now, maker)
+            + (network.map { [Row(label: "On this network", value: $0)] } ?? [])
             + services(p.parsed.serviceUUIDs, "Services", p, now) { .service($0) }
             + services(p.parsed.solicited, "Asks for services", p, now) { .solicited($0) }
             + services(p.parsed.overflow, "Overflow services", p, now) { .overflow($0) }
@@ -77,6 +79,27 @@ enum BluetoothCardRows {
     static func companyText(_ company: BLECompany) -> String {
         let id = String(format: "0x%04X", company.id)
         return company.name.map { "\($0) (\(id))" } ?? "Unknown (\(id))"
+    }
+
+    /// The maker may be that of the radio chip, so it stays a line of its own and never names the device.
+    private static func identities(_ p: BLEPeripheral, _ now: Date, _ maker: (String) -> String?) -> [Row] {
+        p.parsed.frameIdentities.flatMap { identity -> [Row] in
+            let value = aged(identity.value, heardAt: heardAt(identity.kind, p), now)
+            if identity.kind == .homeKitID { return [Row(label: "HomeKit device ID", value: value)] }
+            let owner = BLELANLink.globalAddress(identity.value).flatMap(maker)
+            return [Row(label: "Address in its frames", value: value)] + (owner.map { [Row(label: "Maker of the address", value: $0)] } ?? [])
+        }
+    }
+
+    /// The elements that can carry the identity: HomeKit, or the Ruuvi, Shelly, SwitchBot and Xiaomi frames.
+    private static func heardAt(_ kind: BLEFrameIdentity.Kind, _ p: BLEPeripheral) -> Date? {
+        p.allHeard.elements.compactMap { key, heard -> Date? in
+            switch key {
+            case .manufacturer(0x004C, 0x06): return kind == .homeKitID ? heard.at : nil
+            case .manufacturer(0x0499, _), .manufacturer(0x0BA9, _), .manufacturer(0x0969, _), .serviceData("FE95", _): return kind == .hardwareAddress ? heard.at : nil
+            default: return nil
+            }
+        }.max()
     }
 
     private static func services(_ uuids: [String], _ label: String, _ p: BLEPeripheral, _ now: Date, key: (String) -> BLEHeardElements.Key) -> [Row] {

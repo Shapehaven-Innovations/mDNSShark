@@ -11,6 +11,19 @@ public struct BLECompany: Equatable, Hashable, Sendable {
     }
 }
 
+/// An identity a device sends in its frames, which stays when its Bluetooth address rotates.
+public struct BLEFrameIdentity: Hashable, Sendable {
+    /// A HomeKit device ID looks like a hardware address but is random, so no maker can be read from it.
+    public enum Kind: Sendable { case hardwareAddress, homeKitID }
+    public var kind: Kind
+    public var value: String
+
+    public init(kind: Kind, value: String) {
+        self.kind = kind
+        self.value = value
+    }
+}
+
 public struct BLEParsedAdvertisement: Equatable, Sendable {
     public var names: BLENames
     public var displayName: String? { names.shown }
@@ -44,6 +57,8 @@ public struct BLEParsedAdvertisement: Equatable, Sendable {
 
     /// An identifier the device itself sends and keeps when its Bluetooth address rotates. In memory only, never written to disk.
     public var stableAddress: String?
+    /// The same identities with their kind, each one sent.
+    public var frameIdentities: [BLEFrameIdentity] = []
 }
 
 /// Everything a kind may be decided from.
@@ -100,7 +115,10 @@ public struct BLEAdvertisementParser: Sendable {
         let homeKit = continuity.first { $0.type == .homeKit }.flatMap { HomeKitBLEAdvertisement.parse(continuityPayload: $0.payload) }
         let hint = continuity.first { $0.type == .proximityPairing }.flatMap { AppleContinuity.proximityPairingModelHint($0.payload) }
 
-        let sensor = sensor(data, others: fields.otherServiceData, makers: makers, name: fields.localName ?? fields.cachedName)
+        let (newest, older) = readings(data, others: fields.otherServiceData, makers: makers, name: fields.localName ?? fields.cachedName)
+        // A maker's data can complete a service data frame, so a reading with an address is the better one.
+        let sensor = newest.first { $0.hardwareAddress != nil } ?? newest.first ?? older.first
+        let addresses = (newest + older).compactMap(\.hardwareAddress).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
         let battery = values(FastPairAdvertisement.serviceUUID).lazy.compactMap { EarbudBattery.fastPair(serviceData: $0) }.first
             ?? continuity.first { $0.type == .proximityPairing }.flatMap { EarbudBattery.appleProximity($0.payload) }
 
@@ -135,21 +153,19 @@ public struct BLEAdvertisementParser: Sendable {
             serviceUUIDs: uuids, solicited: solicited, overflow: overflow, serviceNames: names, matter: matter, eddystone: eddystone, fastPair: fastPair,
             swiftPair: swiftPair, continuity: continuity, continuityModelHint: hint, homeKit: homeKit,
             kind: kind, kindReason: reason, cdp: cdp, hint: frameHint, sensor: sensor, earbudBattery: battery,
-            stableAddress: sensor?.hardwareAddress ?? homeKit?.deviceID)
+            stableAddress: sensor?.hardwareAddress ?? homeKit?.deviceID,
+            frameIdentities: addresses.map { BLEFrameIdentity(kind: .hardwareAddress, value: $0) }
+                + (homeKit?.deviceID.map { [BLEFrameIdentity(kind: .homeKitID, value: $0)] } ?? []))
     }
 
-    /// The newest data of each kind first, then the older frames a device alternates with.
-    private func sensor(_ data: [String: Data], others: [BLEServiceDataItem], makers: [(company: UInt16, payload: Data)], name: String?) -> BLESensorReading? {
+    /// What the newest data of each kind reads as, with each maker's data, and what the older frames a device alternates with do.
+    private func readings(_ data: [String: Data], others: [BLEServiceDataItem], makers: [(company: UInt16, payload: Data)], name: String?)
+        -> (newest: [BLESensorReading], older: [BLESensorReading]) {
         func read(_ data: [String: Data], _ maker: (company: UInt16, payload: Data)?) -> BLESensorReading? {
             BLESensorDecoder.reading(serviceData: data, companyID: maker?.company, manufacturerPayload: maker?.payload, localName: name)
         }
-        // A maker's data can complete a service data frame, so a reading with an address is the better one.
-        let readings = makers.isEmpty ? [read(data, nil)].compactMap { $0 } : makers.compactMap { read(data, $0) }
-        if let best = readings.first(where: { $0.hardwareAddress != nil }) ?? readings.first { return best }
-        for other in others {
-            if let reading = read(data.merging([other.uuid: other.data]) { $1 }, nil) { return reading }
-        }
-        return nil
+        return (makers.isEmpty ? [read(data, nil)].compactMap { $0 } : makers.compactMap { read(data, $0) },
+                others.compactMap { read([$0.uuid: $0.data], nil) })
     }
 
     /// Bits 4 and 5 of the status give the device class (AirGuard). Inferred from open source, not Apple documentation.

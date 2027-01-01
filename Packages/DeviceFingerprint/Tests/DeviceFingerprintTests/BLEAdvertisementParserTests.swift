@@ -25,6 +25,17 @@ final class BLEAdvertisementParserTests: XCTestCase {
         XCTAssertEqual(parser.parse(BLEAdvertisementFields(localName: "Live", cachedName: "Old")).displayName, "Live")
         XCTAssertNil(parser.parse(BLEAdvertisementFields(cachedName: "\u{202E}  ")).displayName)
     }
+    func test_aHardwareAddressAndAHomeKitIDAreToldApart() {
+        let shelly = parser.parse(BLEAdvertisementFields(manufacturerData: Data([0xA9, 0x0B, 0x0A, 0x30, 0x53, 0x00, 0x5E, 0x00, 0x00])))
+        XCTAssertEqual(shelly.frameIdentities, [BLEFrameIdentity(kind: .hardwareAddress, value: "00:00:5E:00:53:30")]); XCTAssertEqual(shelly.stableAddress, "00:00:5E:00:53:30")
+        let homeKit: [UInt8] = [0x4C, 0x00, 0x06, 0x31, 0x01, 0x1A, 0x2B, 0x3C, 0x4D, 0x5E, 0x6F, 0x0A, 0x00, 0x01, 0x00, 0x01, 0x02]
+        XCTAssertEqual(parser.parse(BLEAdvertisementFields(manufacturerData: Data(homeKit))).frameIdentities, [BLEFrameIdentity(kind: .homeKitID, value: "1A:2B:3C:4D:5E:6F")])
+        // A later frame without the address does not take it away.
+        var heard = BLEHeardElements()
+        heard.add(BLEAdvertisementFields(serviceData: ["FE95": Data([0x50, 0x50, 0xAA, 0x01, 0x07, 0x30, 0x53, 0, 0x5E, 0, 0, 0x04, 0x10, 2, 50, 0])]), at: Date(timeIntervalSince1970: 1))
+        heard.add(BLEAdvertisementFields(serviceData: ["FE95": Data([0x40, 0x50, 0xAA, 0x01, 0x07, 0x06, 0x10, 2, 50, 0])]), at: Date(timeIntervalSince1970: 2))
+        XCTAssertEqual(parser.parse(heard).frameIdentities.map(\.value), ["00:00:5E:00:53:30"])
+    }
     func test_everyNameIsKept() {
         let names = parser.parse(BLEAdvertisementFields(localName: "LE-X1", cachedName: "Sam's headphones")).names
         XCTAssertEqual(names, BLENames(advertised: "LE-X1", cached: "Sam's headphones")); XCTAssertEqual(names.shown, "LE-X1")
