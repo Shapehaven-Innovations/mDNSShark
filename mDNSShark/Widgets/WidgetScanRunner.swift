@@ -165,8 +165,12 @@ protocol BackgroundTaskAsserting: AnyObject {
 
 @MainActor
 final class UIApplicationBackgroundTasks: BackgroundTaskAsserting {
+    private let name: String
+
+    init(name: String) { self.name = name }
+
     func begin(expiration: @escaping @MainActor () -> Void) -> BackgroundTaskToken? {
-        let id = UIApplication.shared.beginBackgroundTask(withName: "WidgetScan") {
+        let id = UIApplication.shared.beginBackgroundTask(withName: name) {
             MainActor.assumeIsolated { expiration() }
         }
         return id == .invalid ? nil : BackgroundTaskToken(rawValue: id.rawValue)
@@ -268,7 +272,7 @@ extension AppCoordinator: WidgetScanPerforming {
             reloadWidgets: { for kind in WidgetKind.all { WidgetCenter.shared.reloadTimelines(ofKind: kind) } },
             now: Date.init,
             processStart: ProcessStartTime.read(),
-            backgroundTasks: UIApplicationBackgroundTasks()))
+            backgroundTasks: UIApplicationBackgroundTasks(name: "WidgetScan")))
         _ = await runner.run(openApp: openApp)
     }
 }

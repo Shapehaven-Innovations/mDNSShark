@@ -276,6 +276,75 @@ struct LANInventoryStoreTests {
         #expect(try !String(contentsOf: url, encoding: .utf8).contains("sid=secret-1") && store.records.count == 1)
     }
 
+    private final class Tasks: BackgroundTaskAsserting {
+        var held = 0, begun = 0
+        func begin(expiration: @escaping @MainActor () -> Void) -> BackgroundTaskToken? {
+            (held, begun) = (held + 1, begun + 1)
+            return BackgroundTaskToken(rawValue: begun)
+        }
+        func end(_ token: BackgroundTaskToken) { held -= 1 }
+    }
+
+    private func saved(_ store: LANInventoryStore, _ records: [LANRecord]) async throws -> (any Error)? {
+        try await withCheckedThrowingContinuation { done in
+            do { try store.save(records) { done.resume(returning: $0) } } catch { done.resume(throwing: error) }
+        }
+    }
+
+    @Test func theLaterOfTwoQuickSavesIsOnDisk() throws {
+        let url = dir().appendingPathComponent("devices.json"), store = LANInventoryStore(fileURL: url)
+        store.load()
+        var large = record("First")
+        large.lastObserved.facts = (0..<200).compactMap { fact("F\($0)", String(repeating: "x", count: 300)) }
+        let first = (0..<50).map { _ in
+            var r = large
+            r.id = UUID()
+            return r
+        }
+        try store.save(first)
+        try store.save([record("Second")])
+        #expect(store.records.map(\.userName) == ["Second"])
+        // A load waits for what was saved before it, also from another store.
+        let again = LANInventoryStore(fileURL: url)
+        again.load()
+        #expect(again.records == store.records)
+        // A change that waits for its result comes after the saves before it.
+        try store.save(first)
+        try store.replace(with: [record("Third")])
+        again.load()
+        #expect(again.records.map(\.userName) == ["Third"])
+        try store.save(first)
+        try store.deleteAll()
+        again.load()
+        #expect(again.records.isEmpty && !FileManager.default.fileExists(atPath: url.path))
+    }
+
+    @Test func aSaveHoldsTheAppUntilItIsOnDisk() async throws {
+        let tasks = Tasks(), url = dir().appendingPathComponent("devices.json")
+        let store = LANInventoryStore(fileURL: url, backgroundTasks: tasks)
+        store.load()
+        try store.save([record("A")])
+        #expect(tasks.held == 1)
+        #expect(try await saved(store, [record("B")]) == nil)
+        #expect(tasks.held == 0 && tasks.begun == 2 && FileManager.default.fileExists(atPath: url.path))
+    }
+
+    @Test func aFailedSaveIsReportedAndMadeGood() async throws {
+        let base = dir(), blocker = base.appendingPathComponent("LAN")
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        try Data().write(to: blocker)
+        let tasks = Tasks(), store = LANInventoryStore(fileURL: blocker.appendingPathComponent("devices.json"), backgroundTasks: tasks)
+        store.load()
+        let r = record("A")
+        #expect(try await saved(store, [r]) != nil)
+        #expect(store.needsSave && tasks.held == 0 && store.records == [r])
+        try FileManager.default.removeItem(at: blocker)
+        #expect(try await saved(store, store.records) == nil)
+        let again = LANInventoryStore(fileURL: store.fileURL)
+        again.load()
+        #expect(!store.needsSave && again.records == [r])
+    }
+
     @Test func aHundredDevicesSaveQuickly() throws {
         let store = LANInventoryStore(fileURL: dir().appendingPathComponent("devices.json"))
         store.load()
@@ -287,5 +356,10 @@ struct LANInventoryStoreTests {
         }
         let time = try ContinuousClock().measure { try store.replace(with: records) }
         #expect(time < .milliseconds(500))
+        var changed = records
+        changed[0].notes = "new"
+        // What a scan saves costs the screen next to nothing.
+        let onScreen = try ContinuousClock().measure { try store.save(changed) }
+        #expect(onScreen < .milliseconds(50))
     }
 }

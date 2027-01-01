@@ -43,7 +43,10 @@ struct LANInventoryServiceTests {
         f.settle("192.168.1.30")
     }
 
-    private func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
+    private func exists(_ url: URL) -> Bool {
+        LANInventoryStore.finishWrites()
+        return FileManager.default.fileExists(atPath: url.path)
+    }
 
     /// A first launch that saves "Living Room TV" for tv.local, then a fresh inventory and view model as after a relaunch.
     private func relaunchWithSavedTV(requiresGrant: Bool = false) async throws -> (url: URL, inv: LANInventory, f: LANFixture) {
@@ -426,6 +429,7 @@ struct LANInventoryServiceTests {
         scanRows(f, [30, 31])
         await runScan(f)
         #expect(inv.historyEntries.last?.wifi?.ssid == "ExampleNet")
+        LANInventoryStore.finishWrites()
         let text = try String(contentsOf: url, encoding: .utf8)
         #expect(text.contains("\"schema\" : 1"))
         #expect(!text.contains("ExampleNet"))

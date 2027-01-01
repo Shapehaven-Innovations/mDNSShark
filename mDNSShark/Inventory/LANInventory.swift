@@ -533,11 +533,9 @@ final class LANInventory: ObservableObject {
         guard store.isWritable, !input.observations.isEmpty else { return }
         let live = input.observations.filter { !suppressedRows.contains($0.rowID) }
         let result = LANMatcher.reconcile(live, records: store.records, network: input.network, live: input.observations)
-        if result.records != store.records {
-            do { try store.replace(with: result.records) } catch {
-                logger.error("Saved devices write failed: \(error.localizedDescription, privacy: .public)")
-                return
-            }
+        if result.records != store.records || store.needsSave {
+            let failed = { [logger] (error: any Error) in logger.error("Saved devices write failed: \(error.localizedDescription, privacy: .public)") }
+            do { try store.save(result.records) { if let error = $0 { failed(error) } } } catch { return failed(error) }
         }
         follow(result.absorbed)
         records = store.records
