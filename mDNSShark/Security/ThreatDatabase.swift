@@ -764,7 +764,7 @@ struct ThreatSnapshot: Sendable {
     /// would equally let "arris" match "Harris Corporation" or "asus" match
     /// "ASUSTek" as an unintended hit. Ties (two vendors both matched, e.g.
     /// by aliases of equal length) resolve deterministically by preferring
-    /// the longer alias, then the alphabetically-first vendor key - never by
+    /// the longer alias (an alias of several words needs all of them), then the alphabetically-first vendor key - never by
     /// dictionary iteration order.
     func resolveVendor(forManufacturer manufacturer: String) -> (key: String, config: VendorAdvisoryConfig)? {
         let stripped = manufacturer.replacingOccurrences(of: "-", with: "")
@@ -777,7 +777,7 @@ struct ThreatSnapshot: Sendable {
 
         var best: (key: String, config: VendorAdvisoryConfig, aliasLength: Int)?
         for (key, config) in vendorAdvisories {
-            for alias in config.manufacturerAliases where tokens.contains(alias.lowercased()) {
+            for alias in config.manufacturerAliases where tokens.isSuperset(of: alias.lowercased().split(separator: " ").map(String.init)) {
                 let length = alias.count
                 if best == nil || length > best!.aliasLength || (length == best!.aliasLength && key < best!.key) {
                     best = (key, config, length)

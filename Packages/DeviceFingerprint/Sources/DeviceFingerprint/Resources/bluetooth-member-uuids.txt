@@ -1,3 +1,9 @@
+FC13	OpenBikeControl UG
+FC14	Senti Technologies Private Limited
+FC15	SpartanLync Technologies Corp.
+FC16	Onera B.V.
+FC17	Spotify Europe Ab
+FC18	Apple Inc.
 FC19	Shenzhen Deltron Intelligent Innovation Technology Co., Ltd.
 FC1A	Hitachi Industrial Equipment Systems Co.,Ltd.
 FC1B	InVue Security Products Inc

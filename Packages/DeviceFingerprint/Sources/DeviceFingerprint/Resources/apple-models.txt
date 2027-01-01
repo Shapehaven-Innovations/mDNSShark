@@ -386,6 +386,7 @@ Xserve3,1	Xserve (Early 2009)
 afw1,5	AirTag
 afw2,4	AirTag (2nd generation)
 chg1,1	MagSafe Charger (1m)
+chg1,2	Apple Watch Magnetic Fast Charger to USB-C Cable (1 m)
 iAccy1,1	Lightning Digital AV Adapter
 iAccy1,2	Lightning to VGA Adapter
 iBridge1,1	T1

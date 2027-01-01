@@ -878,7 +878,7 @@ final class NetworkScanViewModel: ObservableObject {
                 dispatchGoogleWifiIfNeeded(ip: ip, serviceType: device.serviceType)
             } else {
                 let mac = device.txtRecords?["mac"]
-                var mfr = mac.flatMap { ouiDB.manufacturer(for: String($0.prefix(8))) }
+                var mfr = mac.flatMap { ouiDB.manufacturer(for: $0) }
                 if mfr == nil, device.serviceType == "_googlecast._tcp",
                    let model = device.txtRecords?["md"], !model.isEmpty {
                     mfr = "Google"

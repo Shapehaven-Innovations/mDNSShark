@@ -327,7 +327,9 @@
     "glinet": {
       "displayName": "GL.iNet",
       "manufacturerAliases": [
-        "gl"
+        "gl technologies",
+        "gl inet",
+        "glinet"
       ],
       "kevVendorProjects": [],
       "nvdCPEVendors": [

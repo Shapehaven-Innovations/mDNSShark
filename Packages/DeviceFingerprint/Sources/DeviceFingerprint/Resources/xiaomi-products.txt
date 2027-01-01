@@ -64,6 +64,7 @@
 0E39	Door Lock XMZNMS08LM
 07BF	Wireless Switch YLAI003
 38BB	Wireless Switch PTX_YK1_QMIMB
+5149	Wireless Switch lemesh.remote.ts00
 78A3	Wireless Switch AFWXKG220000
 0153	Remote Control YLYK01YL
 068E	Fan Remote Control YLYK01YL-FANCL
@@ -82,6 +83,7 @@
 45C9	Smart Scale S200 MJTZC02YM
 48CF	Body Composition Scale MJTZC01YM
 4C04	Smart Scale S200 MJTZC02YM
+4D36	Smart Scale S200 MJTZC02YM
 4DCB	Smart Scale S200 MJTZC02YM
 4B05	Body Composition Scale MJTZC03YM
 78BD	Body Composition Scale MJTZC03YM
@@ -96,3 +98,6 @@
 6188	Smart Band 10 Glimmer Edition M2456B1
 6A0F	Human Presence Sensor ES5BB
 6BDF	CO2 Monitor Lite MHO-H413
+6C4F	Temperature/Humidity Sensor ptkj.sensor_ht.t1
+6E57	Switch (double button) XMWS01XS
+8C98	Body Composition Scale 4 Pro MJTZC05YM
