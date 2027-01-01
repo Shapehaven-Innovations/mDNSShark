@@ -98,6 +98,16 @@ enum ReceivedDetails {
         return key + rest(c.subject, without: ["Organization", "Unit"]) + rest(c.issuer, without: [], "Issuer: ") + extensions
     }
 
+    /// The card as lines, for an export.
+    static func lines(_ c: TLSCertificateSummary) -> [String] {
+        let day = ISO8601DateFormatter()
+        let first: [(String, String?)] = [("Issued to", c.subjectCN ?? "No common name"), ("Organization", named("Organization", in: c)), ("Unit", named("Unit", in: c)), ("Issued by", issuer(c)),
+                     ("Names", c.sans.isEmpty ? nil : c.sans.joined(separator: ", ")), ("Valid from", c.notBefore.map(day.string)), ("Valid until", c.notAfter.map(day.string)),
+                     ("SHA-256", c.sha256)]
+        return first.compactMap { label, value in value.map { "\(label): \($0)" } } + more(c).map { "\($0.label): \($0.value)" }
+            + c.chain.enumerated().flatMap { index, next in lines(next).map { "Chain \(index + 2), \($0)" } }
+    }
+
     static func isExpired(_ certificate: TLSCertificateSummary, now: Date) -> Bool { certificate.notAfter.map { $0 < now } ?? false }
 
     /// What iOS made of the certificate, nil when it was not checked.
