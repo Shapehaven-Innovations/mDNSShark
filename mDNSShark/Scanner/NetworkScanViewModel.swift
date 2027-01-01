@@ -70,8 +70,8 @@ final class NetworkScanViewModel: ObservableObject {
         addresses.sorted().compactMap { netBIOSNameByIP[$0] }.first { $0.generation == scanGeneration }?.value
     }
     private static let rememberedScans = 3
-    /// The name the router has for an address. The last scan's stays until this scan's answer, so rows do not flicker back to the address.
-    private var routerNameByIP: [String: Stamped<String>] = [:]
+    /// What the router's DNS answered for an address. The last scan's stays until this scan's answer, so rows do not flicker back to the address.
+    private var routerReplyByIP: [String: Stamped<ReverseDNSPacket.Reply>] = [:]
     private var askedRouterNames = Set<String>()
     private var routerNameQueue: [(ip: String, router: String)] = []
     private var routerNamesInFlight = 0
@@ -79,13 +79,13 @@ final class NetworkScanViewModel: ObservableObject {
     private var routerNamesChanged = false
     /// A name the router gave during the current scan; the last scan's may belong to a device that has left the address.
     func freshRouterName(forAddresses addresses: Set<String>) -> String? {
-        addresses.sorted().compactMap { routerNameByIP[$0] }.first { $0.generation == scanGeneration }?.value
+        addresses.sorted().compactMap { routerReplyByIP[$0] }.filter { $0.generation == scanGeneration }.lazy.compactMap(\.value.names.first).first
     }
     /// Unanswered questions in a row; a router that never answers is left alone for the rest of the scan.
     private var routerNameMisses = 0
     private static let maxRouterNameMisses = 4
     /// Asks a router (second value) for the name of an address; nil sends nothing.
-    var routerNameLookup: ((String, String) async -> ReverseDNSPacket.Answer?)?
+    var routerNameLookup: ((String, String) async -> ReverseDNSPacket.Reply?)?
     // Maps any address seen on a host-keyed row to that host key, kept across scans so an address-only sweep or SSDP row that arrives
     // before the host's Bonjour row reuses the host's identity instead of minting a transient UUID. DHCP caveat: an address handed to
     // another device keeps the old identity until a row with a host key says otherwise, or until three scans pass without it.
@@ -322,7 +322,7 @@ final class NetworkScanViewModel: ObservableObject {
         netBIOSNameByIP = netBIOSNameByIP.filter { $0.value.generation >= oldest }
         carriedEnrichmentsByIP = carriedEnrichmentsByIP.filter { $0.value.generation >= oldest }
         carriedPortStatesByIP = carriedPortStatesByIP.filter { $0.value.generation >= oldest }
-        routerNameByIP = routerNameByIP.filter { $0.value.generation >= scanGeneration - 1 }
+        routerReplyByIP = routerReplyByIP.filter { $0.value.generation >= scanGeneration - 1 }
         ownAddressesThisScan = nil
         networkCIDRThisScan = nil
         holdingUntilFirstResult = true
@@ -806,7 +806,7 @@ final class NetworkScanViewModel: ObservableObject {
         let raw = raw.filter { row in row.ssdpSender == nil || row.isHeardSSDP || row.locationURL?.host.map(isThisPhone) != true }
         let own = currentOwnAddresses()
         let plan = Self.plan(raw: raw, own: own, remembered: identityByIP.mapValues(\.value),
-                             upnpNames: upnpNameByIP.mapValues(\.value), netBIOSNames: netBIOSNameByIP.mapValues(\.value), routerNames: routerNameByIP.mapValues(\.value))
+                             upnpNames: upnpNameByIP.mapValues(\.value), netBIOSNames: netBIOSNameByIP.mapValues(\.value), routerNames: routerReplyByIP.compactMapValues(\.value.names.first))
         planned = (raw, plan)
         for (address, identity) in plan.hostIdentityByAddress {
             identityByIP[address] = Stamped(value: identity, generation: scanGeneration)
@@ -895,7 +895,8 @@ final class NetworkScanViewModel: ObservableObject {
                 for address in ordered {
                     if let states = portStatesByIP[address] ?? carriedPortStatesByIP[address]?.value { newDevice.portStates.merge(states) }
                 }
-                newDevice.routerName = ordered.lazy.compactMap { self.routerNameByIP[$0]?.value }.first
+                let routerReplies = ordered.compactMap { self.routerReplyByIP[$0]?.value }
+                newDevice.routerNames = Set(routerReplies.flatMap(\.names)).sorted()
                 if let onSubnetIP { askRouterName(ip: onSubnetIP, own: own) }
                 newDevice.isDefaultGateway = own.gatewaysIPv4.isEmpty ? nil : !own.gatewaysIPv4.filter(group.contains).isEmpty
                 newDevice.isOnLocalSubnet = onLocalSubnet
@@ -903,7 +904,7 @@ final class NetworkScanViewModel: ObservableObject {
                 // Re-merge stored raw enrichments against the fresh baseline, not a stale merged snapshot.
                 var stored = enrichments(forAddresses: group)
                     + ssdpEnrichments(ssdpRows[ip] ?? [], stopped: descriptions.stopped, pinnedTo: onLocalSubnet == false ? probeIP : nil)
-                stored += loginCheck(of: newDevice, stored)
+                stored += routerDNS(routerReplies) + loginCheck(of: newDevice, stored)
                 if !stored.isEmpty {
                     let baseline = EnrichedFields(mac: newDevice.macAddress, manufacturer: newDevice.manufacturer,
                                                    inferredOS: newDevice.inferredOS, openPorts: newDevice.openPorts)
@@ -1112,23 +1113,30 @@ final class NetworkScanViewModel: ObservableObject {
         }
     }
 
-    private func noteRouterName(_ answer: ReverseDNSPacket.Answer?, ip: String) {
-        let old = routerNameByIP[ip]?.value
-        switch answer {
-        case .name(let name): routerNameByIP[ip] = Stamped(value: name, generation: scanGeneration)
-        case ReverseDNSPacket.Answer.none?: routerNameByIP[ip] = nil
-        case nil:
+    private func noteRouterName(_ reply: ReverseDNSPacket.Reply?, ip: String) {
+        guard let reply else {
             routerNameMisses += 1
             guard routerNameMisses == Self.maxRouterNameMisses else { return }
             // Nothing can confirm the last scan's names any more, so they go.
             routerNameQueue.removeAll()
-            let count = routerNameByIP.count
-            routerNameByIP = routerNameByIP.filter { $0.value.generation == scanGeneration }
-            if routerNameByIP.count != count { routerNamesChanged = true }
+            let count = routerReplyByIP.count
+            routerReplyByIP = routerReplyByIP.filter { $0.value.generation == scanGeneration }
+            if routerReplyByIP.count != count { routerNamesChanged = true }
             return
         }
         routerNameMisses = 0
-        if routerNameByIP[ip]?.value != old { routerNamesChanged = true }
+        if routerReplyByIP[ip]?.value != reply { routerNamesChanged = true }
+        routerReplyByIP[ip] = Stamped(value: reply, generation: scanGeneration)
+    }
+
+    /// What the router's DNS said about these addresses, beside the names.
+    private func routerDNS(_ replies: [ReverseDNSPacket.Reply]) -> [DeviceEnrichment] {
+        func fact(_ label: String, _ value: String?) -> DeviceFact? { DeviceFact(label: label, value: value, source: .reverseDNS) }
+        let facts = replies.flatMap { reply in
+            [fact("Answer", reply.code != 0 || (reply.names + reply.wildcards).isEmpty ? reply.codeText : nil)] + reply.wildcards.map { fact("Wildcard", $0) }
+                + reply.records.map { fact($0.typeText, "\($0.text.isEmpty ? "(empty)" : $0.text), for \($0.owner), TTL \($0.ttl)") }
+        }.compactMap { $0 }
+        return facts.isEmpty ? [] : [DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: [], source: .reverseDNS, facts: facts)]
     }
 
     /// Waits for the address's ARP gate like every other probe; the merge after the gate passes asks again.

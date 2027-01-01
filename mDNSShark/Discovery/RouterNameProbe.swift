@@ -4,7 +4,7 @@ import DeviceFingerprint
 /// Asks the router, by plain DNS, which name it has for an address on this network. Many routers know the name a phone gave when it joined.
 enum RouterNameProbe {
     /// `unread` gets each reply that is no answer to the question.
-    static func lookup(ip: String, router: String, port: UInt16 = 53, pacer: UDPSendPacer, timeout: TimeInterval = 1.5, unread: (UDPReplies.Reply) async -> Void) async -> ReverseDNSPacket.Answer? {
+    static func lookup(ip: String, router: String, port: UInt16 = 53, pacer: UDPSendPacer, timeout: TimeInterval = 1.5, unread: (UDPReplies.Reply) async -> Void) async -> ReverseDNSPacket.Reply? {
         let id = UInt16.random(in: 1...UInt16.max)
         guard let payload = ReverseDNSPacket.query(ipv4: ip, id: id) else { return nil }
         var address = sockaddr_in()
@@ -35,7 +35,7 @@ enum RouterNameProbe {
         let end = Date(timeIntervalSinceNow: timeout)
         while case let left = end.timeIntervalSinceNow, left > 0, await SocketWait.readable(sock, timeout: left) {
             guard let reply = UDPReplies.receive(sock) else { return nil }
-            if let answer = ReverseDNSPacket.answer(from: reply.data, id: id) { return answer }
+            if let answer = ReverseDNSPacket.reply(from: reply.data, id: id) { return answer }
             await unread(reply)
         }
         return nil

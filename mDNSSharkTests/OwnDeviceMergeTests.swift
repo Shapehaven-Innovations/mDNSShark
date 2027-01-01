@@ -109,11 +109,11 @@ struct OwnDeviceMergeTests {
     func routerNames() async throws {
         let own = try routedPhone()
         let vm = NetworkScanViewModel(ownAddresses: { own }, probe: { _, _ in })
-        var answer = ReverseDNSPacket.Answer.name("iPhone-1120.lan")
+        var answer = ReverseDNSPacket.Reply(names: ["iPhone-1120.lan", "phone.lan"])
         var asked: [String] = []
         vm.routerNameLookup = { ip, router in
             asked.append("\(ip) \(router)")
-            return ip == "192.168.8.30" ? answer : ReverseDNSPacket.Answer.none
+            return ip == "192.168.8.30" ? answer : ReverseDNSPacket.Reply(code: 3)
         }
         // The scanner's own first, empty publish arrives before the rows below.
         try await Task.sleep(for: .milliseconds(350))
@@ -129,12 +129,18 @@ struct OwnDeviceMergeTests {
         try await Task.sleep(for: .milliseconds(50))
         #expect(asked.sorted() == ["192.168.8.30 192.168.8.1", "192.168.8.31 192.168.8.1"])
 
-        answer = .none
+        let named = try #require(device("192.168.8.30"))
+        #expect(named.routerNames == ["iPhone-1120.lan", "phone.lan"] && named.recognitionEvidence.values[.hostName]?.contains("phone.lan") == true)
+        #expect(device("192.168.8.31")?.facts.map { "\($0.label): \($0.value)" } == ["Answer: NXDOMAIN"])
+
+        answer = ReverseDNSPacket.Reply(wildcards: ["*.lan"])
         vm.resetForNewScan()
         vm.apply(raw: rows)
         #expect(device("192.168.8.30")?.hostname == "iPhone-1120.lan")
         try await Task.sleep(for: .milliseconds(200))
         #expect(device("192.168.8.30")?.hostname == "192.168.8.30" && device("192.168.8.30")?.routerName == nil)
+        let wildcard = device("192.168.8.30")
+        #expect(wildcard?.facts.map(\.label) == ["Wildcard"] && wildcard?.recognitionEvidence.values[.hostName] == nil)
     }
 
     @Test("a router that never answers is asked only a few times")
@@ -150,7 +156,7 @@ struct OwnDeviceMergeTests {
         #expect((4...7).contains(asked))
 
         // A name from the last scan goes once the router is silent, and never reaches the saved record unconfirmed.
-        vm.routerNameLookup = { _, _ in .name("iPhone-7.lan") }
+        vm.routerNameLookup = { _, _ in ReverseDNSPacket.Reply(names: ["iPhone-7.lan"]) }
         vm.resetForNewScan()
         vm.apply(raw: rows)
         for _ in 0..<150 where !vm.devices.allSatisfy({ $0.routerName != nil }) { try await Task.sleep(for: .milliseconds(20)) }

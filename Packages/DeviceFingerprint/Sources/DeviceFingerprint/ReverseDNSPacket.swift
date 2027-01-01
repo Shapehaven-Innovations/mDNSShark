@@ -8,6 +8,37 @@ public enum ReverseDNSPacket {
         case none
     }
 
+    /// One record as received.
+    public struct Record: Equatable, Sendable {
+        public enum Section: String, CaseIterable, Sendable { case answer, authority, additional }
+        public let section: Section
+        public let owner: String
+        public let type: UInt16
+        public let ttl: UInt32
+        public let text: String
+
+        public var typeText: String {
+            [1: "A", 2: "NS", 5: "CNAME", 6: "SOA", 12: "PTR", 15: "MX", 16: "TXT", 28: "AAAA", 33: "SRV", 41: "OPT"][type] ?? "TYPE\(type)"
+        }
+    }
+
+    /// Everything a server answered.
+    public struct Reply: Equatable, Sendable {
+        /// Sorted, so the first is the same whatever order the server used.
+        public var names: [String]
+        /// A wildcard such as "*.lan" is the router's catch-all entry, not the name of a device.
+        public var wildcards: [String]
+        public var code: Int
+        public var records: [Record]
+
+        public init(names: [String] = [], wildcards: [String] = [], code: Int = 0, records: [Record] = []) {
+            (self.names, self.wildcards, self.code, self.records) = (names, wildcards, code, records)
+        }
+
+        public var answer: Answer { names.first.map(Answer.name) ?? .none }
+        public var codeText: String { [0: "NOERROR", 1: "FORMERR", 2: "SERVFAIL", 3: "NXDOMAIN", 4: "NOTIMP", 5: "REFUSED"][code] ?? String(code) }
+    }
+
     public static func query(ipv4: String, id: UInt16) -> Data? {
         let parts = ipv4.split(separator: ".", omittingEmptySubsequences: false).compactMap { UInt8($0) }
         guard parts.count == 4, ipv4.split(separator: ".").count == 4 else { return nil }
@@ -20,27 +51,54 @@ public enum ReverseDNSPacket {
         return data
     }
 
-    /// Nil for anything that is not a well-formed answer to `id`. With several names the smallest is used, so the result is stable.
-    /// A wildcard such as "*.lan" is the router's catch-all entry, not the name of a device.
-    public static func answer(from data: Data, id: UInt16) -> Answer? {
+    /// Nil for anything that is not a well-formed answer to `id`. An error code is an answer too: routers refuse or fail a question for
+    /// an address they have no name for.
+    public static func reply(from data: Data, id: UInt16) -> Reply? {
         let bytes = [UInt8](data)
         guard bytes.count >= 12, word(bytes, 0) == id, bytes[2] & 0x80 != 0 else { return nil }
-        // Any error code is still an answer: routers refuse or fail a question for an address they have no name for.
-        guard bytes[3] & 0x0F == 0 else { return Answer.none }
-        var offset = 12
+        var reply = Reply(code: Int(bytes[3] & 0x0F)), offset = 12
         for _ in 0..<word(bytes, 4) {
-            guard let next = name(bytes, at: offset)?.next, next + 4 <= bytes.count else { return nil }
+            guard let next = name(bytes, at: offset)?.next, next + 4 <= bytes.count else { return reply.code == 0 ? nil : reply }
             offset = next + 4
         }
-        var names: [String] = []
-        for _ in 0..<word(bytes, 6) {
-            guard let next = name(bytes, at: offset)?.next, next + 10 <= bytes.count else { return nil }
-            let length = Int(word(bytes, next + 8)), start = next + 10
-            guard start + length <= bytes.count else { return nil }
-            if word(bytes, next) == 12, let found = name(bytes, at: start)?.text, !found.isEmpty, !found.hasPrefix("*") { names.append(found) }
-            offset = start + length
+        for (section, count) in zip(Record.Section.allCases, [word(bytes, 6), word(bytes, 8), word(bytes, 10)]) {
+            for _ in 0..<count {
+                // What follows the answers, or an error code, may be broken without costing what came before.
+                guard let owner = name(bytes, at: offset), owner.next + 10 <= bytes.count, case let start = owner.next + 10,
+                      case let end = start + Int(word(bytes, owner.next + 8)), end <= bytes.count else { return section == .answer && reply.code == 0 ? nil : reply }
+                let type = word(bytes, owner.next), ttl = UInt32(word(bytes, owner.next + 4)) << 16 | UInt32(word(bytes, owner.next + 6))
+                reply.records.append(Record(section: section, owner: owner.text, type: type, ttl: ttl, text: text(bytes, start..<end, type: type)))
+                if section == .answer, reply.code == 0, type == 12, let found = name(bytes, at: start)?.text, !found.isEmpty {
+                    if found.hasPrefix("*") { reply.wildcards.append(found) } else if !reply.names.contains(found) { reply.names.append(found) }
+                }
+                offset = end
+            }
         }
-        return names.min().map(Answer.name) ?? Answer.none
+        reply.names.sort()
+        return reply
+    }
+
+    /// The data of a record as text, as hex when its type is not one of these or it is malformed.
+    private static func text(_ bytes: [UInt8], _ range: Range<Int>, type: UInt16) -> String {
+        let data = bytes[range]
+        switch type {
+        case 1 where data.count == 4: return data.map(String.init).joined(separator: ".")
+        case 2, 5, 12: if let found = name(bytes, at: range.lowerBound) { return found.text }
+        case 6:
+            if let server = name(bytes, at: range.lowerBound), let mailbox = name(bytes, at: server.next), mailbox.next + 20 <= range.upperBound {
+                let numbers = (0..<5).map { String(UInt32(word(bytes, mailbox.next + $0 * 4)) << 16 | UInt32(word(bytes, mailbox.next + $0 * 4 + 2))) }
+                return ([server.text, mailbox.text] + numbers).joined(separator: " ")
+            }
+        case 16:
+            var parts: [String] = [], rest = data
+            while let length = rest.popFirst() {
+                parts.append(SSHKexInit.text(rest.prefix(Int(length))))
+                rest = rest.dropFirst(Int(length))
+            }
+            return parts.joined(separator: " ")
+        default: break
+        }
+        return HTTPBannerParser.hex(Data(data))
     }
 
     private static func word(_ bytes: [UInt8], _ at: Int) -> UInt16 { UInt16(bytes[at]) << 8 | UInt16(bytes[at + 1]) }

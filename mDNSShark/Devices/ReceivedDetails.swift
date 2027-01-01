@@ -60,7 +60,7 @@ enum ReceivedDetails {
         case .samsungTV: return "Samsung TV"
         case .arpTableLookup: return "ARP"
         case .ouiLookup: return "Bonjour"
-        case .reverseDNS: return "DNS"
+        case .reverseDNS: return "Router DNS"
         case .portBanner: return "Port answer"
         case .ttlGuess: return "TTL"
         }

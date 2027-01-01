@@ -232,7 +232,7 @@ struct DeviceDetailView: View {
                         if let reason = system.reason { Text(reason).font(.body).foregroundColor(.secondary) }
                         otherValues("System", device.otherSystems)
                         if let time = device.replyTimeText, !isOwnPhone { DetailRow(label: "Reply time", value: time) }
-                        if let name = device.routerName { DetailRow(label: "Router DNS name", value: name, selectable: true) }
+                        ForEach(device.routerNames, id: \.self) { DetailRow(label: "Router DNS name", value: $0, selectable: true) }
                         ForEach(device.ssdpServers, id: \.self) { DetailRow(label: "Server header", value: $0, selectable: true) }
                     }
                 }
