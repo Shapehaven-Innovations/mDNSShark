@@ -326,7 +326,7 @@ final class DeviceEnrichmentCoordinator {
             if let http = p.httpInfo { facts += http.facts(port: p.port) }
             fact(DeviceFact.incomplete, p.incomplete)
             if let rtsp = p.rtsp {
-                fact("Status", rtsp.statusLine)
+                fact(DeviceFact.status, rtsp.statusLine)
                 fact("Server", rtsp.server)
                 fact("Methods", rtsp.publicMethods)
                 for header in rtsp.otherHeaders {

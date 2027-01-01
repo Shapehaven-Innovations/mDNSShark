@@ -25,6 +25,7 @@ public struct DeviceFact: Equatable, Hashable, Codable, Sendable {
     public static let maxPerDevice = 1_500, maxHeadersPerPort = 64, maxPagePerPort = 256, maxPerMainLabel = 8
 
     /// Labels that findings are derived from.
+    public static let status = "Status"
     public static let loginPage = "Login page"
     public static let legacySSH = "Legacy algorithms"
     /// A reply that was not read to its end, and values a limit dropped.
@@ -35,7 +36,7 @@ public struct DeviceFact: Equatable, Hashable, Codable, Sendable {
 
     /// Labels shown without unfolding.
     public static let mainLabels: Set<String> = [
-        "Status", "Server", "Title", "Realm", loginPage, "Name", "Model", "Model number", "Firmware", "Serial", "Manufacturer", "Vendor", "Banner", legacySSH,
+        status, "Server", "Title", "Realm", loginPage, "Name", "Model", "Model number", "Firmware", "Serial", "Manufacturer", "Vendor", "Banner", legacySSH,
         computerName, "Workgroup", tlsError, "Host key", incomplete, notKept
     ]
 

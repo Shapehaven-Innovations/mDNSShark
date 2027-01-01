@@ -489,6 +489,20 @@ struct SecurityViewModelTests {
         #expect(rtsp?.steps == [.init(symbol: "key.fill", text: "Set a strong camera password"), .init(symbol: "video.slash.fill", text: "Turn off RTSP if you do not use it")])
     }
 
+    @Test("an RTSP port that asks for a login says so", arguments: [("RTSP/1.0 401 Unauthorized", true), ("RTSP/1.0 200 OK", false), ("RTSP/1.0 404 401", false)])
+    func rtspLoginText(status: String, asks: Bool) throws {
+        let vm = makeViewModel()
+        var camera = DiscoveredDevice(hostname: "cam", ipAddress: "192.168.1.62", openPorts: [554])
+        camera.facts = [DeviceFact(label: DeviceFact.status, value: status, source: .portBanner, port: 554)].compactMap { $0 }
+        vm.assess(devices: [camera, DiscoveredDevice(hostname: "open", ipAddress: "192.168.1.63", openPorts: [554])])
+        let found = vm.findings.filter { $0.title == "RTSP Stream Exposed" }
+        let rtsp = try #require(found.first { $0.deviceID == camera.id })
+        #expect(rtsp.severity == .warning && rtsp.description.contains("asks for a login") == asks)
+        // A page for both devices keeps the text that holds for both.
+        #expect(found.count == 2 && SecurityViewModel.groupText(found) == SecurityViewModel.rtspOpenText)
+        #expect(SecurityViewModel.groupText([rtsp]) == rtsp.description)
+    }
+
     // Issue #13: a port a device only advertises is not an open port.
     @Test("a Bonjour-advertised port produces no port finding")
     func advertisedPortProducesNoPortFinding() {
