@@ -25,6 +25,16 @@ final class BLEAdvertisementParserTests: XCTestCase {
         XCTAssertEqual(parser.parse(BLEAdvertisementFields(localName: "Live", cachedName: "Old")).displayName, "Live")
         XCTAssertNil(parser.parse(BLEAdvertisementFields(cachedName: "\u{202E}  ")).displayName)
     }
+    func test_everyNameIsKept() {
+        let names = parser.parse(BLEAdvertisementFields(localName: "LE-X1", cachedName: "Sam's headphones")).names
+        XCTAssertEqual(names, BLENames(advertised: "LE-X1", cached: "Sam's headphones")); XCTAssertEqual(names.shown, "LE-X1")
+    }
+    func test_overflowAndSolicitedServicesAreKeptButSetNoKind() {
+        let continuity = "D0611E78-BBB4-4591-A5F8-487910AE4366", ancs = "7905F431-B5CE-4E99-A40F-4B1E122D00D0"
+        let p = parser.parse(BLEAdvertisementFields(solicitedServiceUUIDs: [ancs], overflowServiceUUIDs: [continuity, "1812"]))
+        XCTAssertEqual(p.overflow, ["1812", continuity]); XCTAssertEqual(p.solicited, [ancs]); XCTAssertEqual(p.serviceUUIDs, []); XCTAssertEqual(p.kind, .unknown)
+        XCTAssertEqual(p.serviceNames["1812"], "Human Interface Device")
+    }
     func test_displayNameIsSanitized() { XCTAssertEqual(parser.parse(BLEAdvertisementFields(localName: "\u{202E}Tile")).displayName, "Tile") }
     func test_tileServicesAreTrackers() {
         for uuid in ["FEED", "FEEC", "0000FEEC-0000-1000-8000-00805F9B34FB"] {

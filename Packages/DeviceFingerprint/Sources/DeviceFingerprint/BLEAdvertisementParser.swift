@@ -12,13 +12,18 @@ public struct BLECompany: Equatable, Hashable, Sendable {
 }
 
 public struct BLEParsedAdvertisement: Equatable, Sendable {
-    public var displayName: String?
+    public var names: BLENames
+    public var displayName: String? { names.shown }
     /// Every company whose data was heard, the first one first.
     public var companies: [BLECompany]
     /// The company that says most about the product, one of `companies`.
     public var companyID: UInt16?
     public var companyName: String?
     public var serviceUUIDs: [String]
+    /// Services the device asks for, and those iOS lists as overflow. They never decide the type.
+    public var solicited: [String]
+    public var overflow: [String]
+    /// Names of the services in the three lists, where one is known.
     public var serviceNames: [String: String]
     public var matter: MatterBLEAdvertisement?
     /// One per kind of frame, newest first.
@@ -72,8 +77,10 @@ public struct BLEAdvertisementParser: Sendable {
 
     private func parse(_ fields: BLEAdvertisementFields, companyIDs: [UInt16]) -> BLEParsedAdvertisement {
         let uuids = Array(Set(fields.serviceUUIDs.map(BLEServiceNameTable.shortForm))).sorted()
+        let solicited = Array(Set(fields.solicitedServiceUUIDs.map(BLEServiceNameTable.shortForm))).sorted()
+        let overflow = Array(Set(fields.overflowServiceUUIDs.map(BLEServiceNameTable.shortForm))).sorted()
         var names: [String: String] = [:]
-        for uuid in uuids { if let n = services.name(forUUID: uuid) ?? members.name(forUUID: uuid) { names[uuid] = n } }
+        for uuid in uuids + solicited + overflow { if let n = services.name(forUUID: uuid) ?? members.name(forUUID: uuid) { names[uuid] = n } }
 
         var data: [String: Data] = [:]
         for (key, value) in fields.serviceData { data[BLEServiceNameTable.shortForm(key)] = value }
@@ -96,10 +103,9 @@ public struct BLEAdvertisementParser: Sendable {
             ?? continuity.first { $0.type == .proximityPairing }.flatMap { EarbudBattery.appleProximity($0.payload) }
 
         let companyPayloads = makers.map { (id: $0.company, payload: Array($0.payload)) }
-        let solicited = Set(fields.solicitedServiceUUIDs.map(BLEServiceNameTable.shortForm))
         // Service data keys count as advertised services for classification; the shown list stays literal.
         let keys = Set(uuids + data.keys)
-        var frameHint = BLEFrameHint.hint(keys: keys, serviceData: data, solicited: solicited, companies: companyPayloads,
+        var frameHint = BLEFrameHint.hint(keys: keys, serviceData: data, solicited: Set(solicited), companies: companyPayloads,
                                           memberOwner: { self.members.name(forUUID: $0) })
         if let product = sensor?.product {
             frameHint = BLEFrameHint(label: product, kind: .smartHome, reason: "Sends a \(sensor?.format ?? "") frame for this product")
@@ -112,7 +118,7 @@ public struct BLEAdvertisementParser: Sendable {
         }
         let otherData = fields.otherServiceData.map { (uuid: $0.uuid, data: $0.data) }
         var (kind, reason) = Self.classify(BLEClassifierInput(
-            names: [fields.localName, swiftPair?.displayName, fields.cachedName].compactMap { $0 }, companies: companyPayloads, services: keys, solicited: solicited,
+            names: [fields.localName, swiftPair?.displayName, fields.cachedName].compactMap { $0 }, companies: companyPayloads, services: keys, solicited: Set(solicited),
             serviceData: data.map { (uuid: $0.key, data: $0.value) } + otherData, matter: matter, eddystone: eddystone, continuity: continuity, homeKit: homeKit))
         if kind == .findMy, let status = Self.findMyClass(continuity) {
             let classes = ["an Apple device", "an AirTag", "a third party accessory", "AirPods"]
@@ -121,10 +127,10 @@ public struct BLEAdvertisementParser: Sendable {
         if kind == .unknown, let frameHint { (kind, reason) = (frameHint.kind, frameHint.reason) }
         let companyID = BLEHeardElements.mainCompany(companyIDs)
         return BLEParsedAdvertisement(
-            displayName: BLEDisplayName.sanitized(fields.localName) ?? swiftPair?.displayName ?? BLEDisplayName.sanitized(fields.cachedName),
+            names: BLENames(advertised: BLEDisplayName.sanitized(fields.localName), cached: BLEDisplayName.sanitized(fields.cachedName), swiftPair: swiftPair?.displayName),
             companies: companyIDs.map { BLECompany(id: $0, name: companies.name(for: $0)) },
             companyID: companyID, companyName: companyID.flatMap { companies.name(for: $0) },
-            serviceUUIDs: uuids, serviceNames: names, matter: matter, eddystone: eddystone, fastPair: fastPair,
+            serviceUUIDs: uuids, solicited: solicited, overflow: overflow, serviceNames: names, matter: matter, eddystone: eddystone, fastPair: fastPair,
             swiftPair: swiftPair, continuity: continuity, continuityModelHint: hint, homeKit: homeKit,
             kind: kind, kindReason: reason, cdp: cdp, hint: frameHint, sensor: sensor, earbudBattery: battery,
             stableAddress: sensor?.hardwareAddress ?? homeKit?.deviceID)

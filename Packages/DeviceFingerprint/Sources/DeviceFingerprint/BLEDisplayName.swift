@@ -1,11 +1,25 @@
 import Foundation
 
+/// The names one device goes by. They can differ, and each is shown.
+public struct BLENames: Equatable, Sendable {
+    public var advertised: String?
+    /// The name iOS saved for the device, which its owner may have chosen.
+    public var cached: String?
+    public var swiftPair: String?
+    public var shown: String? { advertised ?? swiftPair ?? cached }
+
+    public init(advertised: String? = nil, cached: String? = nil, swiftPair: String? = nil) {
+        (self.advertised, self.cached, self.swiftPair) = (advertised, cached, swiftPair)
+    }
+}
+
 /// Cleans an advertised name before it is shown or stored.
 public enum BLEDisplayName {
-    public static let maxLength = 64
+    /// Longer than any value a Bluetooth device can send, so a cut is the exception and is said.
+    public static let maxLength = 512
     public static let unnamed = "Unnamed"
 
-    /// Drops control and format scalars (bidi marks, zero width), collapses whitespace, trims and truncates to 64 scalars.
+    /// Drops control and format scalars (bidi marks, zero width), collapses whitespace, trims, and cuts at `maxLength` scalars with the full length in the text.
     public static func sanitized(_ raw: String?) -> String? {
         guard let raw else { return nil }
         var scalars = String.UnicodeScalarView()
@@ -17,9 +31,9 @@ public enum BLEDisplayName {
             }
         }
         let collapsed = String(scalars).split(separator: " ", omittingEmptySubsequences: true).joined(separator: " ")
-        var result = String(String.UnicodeScalarView(collapsed.unicodeScalars.prefix(maxLength)))
-        while result.hasSuffix(" ") { result.removeLast() }
-        return result.isEmpty ? nil : result
+        let count = collapsed.unicodeScalars.count
+        guard count > maxLength else { return collapsed.isEmpty ? nil : collapsed }
+        return "\(String(String.UnicodeScalarView(collapsed.unicodeScalars.prefix(maxLength))))… (cut at \(maxLength) of \(count) characters)"
     }
 
     /// The row title when nothing advertises a name: "Samsung device", "Apple Earbuds", else "Unnamed".

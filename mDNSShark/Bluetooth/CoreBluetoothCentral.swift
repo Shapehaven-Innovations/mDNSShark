@@ -91,7 +91,7 @@ final class CoreBluetoothCentral: NSObject, BLECentral, CBCentralManagerDelegate
     }
 
     /// Maps CoreBluetooth's advertisement dictionary; values of the wrong type are dropped.
-    /// Overflow service UUIDs are left out: Apple documents them as best effort, so they must not drive classification.
+    /// Overflow service UUIDs have their own list: Apple documents them as best effort, so they must not drive classification.
     nonisolated static func sighting(identifier: UUID, advertisement: [String: Any], rssi: NSNumber, at: Date, cachedName: String? = nil) -> BLESighting {
         let uuids = advertisement[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
         var serviceData: [String: Data] = [:]
@@ -106,7 +106,8 @@ final class CoreBluetoothCentral: NSObject, BLECentral, CBCentralManagerDelegate
             txPower: (advertisement[CBAdvertisementDataTxPowerLevelKey] as? NSNumber)?.intValue,
             isConnectable: (advertisement[CBAdvertisementDataIsConnectable] as? NSNumber)?.boolValue,
             cachedName: cachedName,
-            solicitedServiceUUIDs: (advertisement[CBAdvertisementDataSolicitedServiceUUIDsKey] as? [CBUUID] ?? []).map(\.uuidString))
+            solicitedServiceUUIDs: (advertisement[CBAdvertisementDataSolicitedServiceUUIDsKey] as? [CBUUID] ?? []).map(\.uuidString),
+            overflowServiceUUIDs: (advertisement[CBAdvertisementDataOverflowServiceUUIDsKey] as? [CBUUID] ?? []).map(\.uuidString))
         return BLESighting(identifier: identifier, fields: fields, rssi: rssi.intValue, at: at)
     }
 

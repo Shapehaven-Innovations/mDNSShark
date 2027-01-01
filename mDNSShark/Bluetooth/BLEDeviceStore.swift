@@ -47,7 +47,13 @@ struct BLESavedDevice: Codable, Identifiable, Equatable {
 
     /// The rule live rows join by: a saved company may be any of those the row has sent.
     func matches(_ row: BLEPeripheral) -> Bool {
-        fingerprint.map { row.matches($0, companies: [companyID].compactMap { $0 }) } ?? false
+        guard let fingerprint else { return false }
+        let companies = [companyID].compactMap { $0 }
+        if row.matches(fingerprint, companies: companies) { return true }
+        // Version 1.15 cut names at 64 characters, so a saved name of that length can be the start of the live one.
+        guard case .name(let saved, _) = fingerprint.key, saved.unicodeScalars.count == 64,
+              let live = row.fingerprint, case .name(let name, _) = live.key, name.unicodeScalars.starts(with: saved.unicodeScalars) else { return false }
+        return row.matches(live, companies: companies)
     }
 
     var displayName: String {
