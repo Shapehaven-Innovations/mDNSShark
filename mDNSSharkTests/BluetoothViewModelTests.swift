@@ -303,6 +303,19 @@ enum BLEVMHarness {
         #expect(vm.peripherals.count == 1 && vm.peripherals.first?.connectionTexts == [])
     }
 
+    /// Seen on a real headset: the audio route and the advertisement differ by "LE-".
+    @Test(arguments: ["LE-Acme Ultra", "LE_Acme Ultra"]) func anAudioDeviceWithAPrefixedNameIsOneRow(name: String) async throws {
+        let (vm, factory, _) = H.makeVM()
+        factory.fake.system = [SystemConnection(kind: .audio, name: "Acme Ultra", uid: "Headset-1", portType: "A2DP")]
+        vm.startScanIfAuthorized()
+        factory.fake.subject.send(.sighting(H.sighting(name: name, rssi: -60, at: Self.start + 1)))
+        factory.fake.subject.send(.sighting(H.sighting(name: "LED Strip", rssi: -60, at: Self.start + 1)))
+        try await H.settle(vm)
+        let rows = vm.peripherals.filter { !$0.connectionTexts.isEmpty }
+        #expect(vm.peripherals.count == 2 && rows.count == 1)
+        #expect(rows.first?.parsed.displayName == name && rows.first?.connectionTexts == ["Connected to this iPhone (audio)"])
+    }
+
     // MARK: No duplicates
 
     @Test func rotationKeepsOneRowAndReadsTheNewestIdentifier() async throws {

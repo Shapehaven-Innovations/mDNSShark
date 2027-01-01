@@ -329,7 +329,12 @@ struct BLEPeripheralSet: Equatable {
         return (held, removed)
     }
 
-    private static func isSameName(_ a: String?, _ b: String) -> Bool { a?.caseInsensitiveCompare(b) == .orderedSame }
+    private static func isSameName(_ a: String?, _ b: String) -> Bool { a.map(baseName)?.caseInsensitiveCompare(baseName(b)) == .orderedSame }
+
+    /// A headset can put "LE-" before its name on the Low Energy side: "LE-Bose QC Ultra Headphones".
+    private static func baseName(_ name: String) -> String {
+        (name.hasPrefix("LE-") || name.hasPrefix("LE_")) && name.count > 3 ? String(name.dropFirst(3)) : name
+    }
 
     /// The form in which rows hold a name. Made once per search, because a search compares it with every row.
     private static func shown(_ name: String) -> String { BLEDisplayName.sanitized(name) ?? name }
