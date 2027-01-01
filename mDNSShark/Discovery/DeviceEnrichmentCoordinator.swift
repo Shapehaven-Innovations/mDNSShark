@@ -137,16 +137,7 @@ final class DeviceEnrichmentCoordinator {
             enrichments += Self.incomplete(asusAnswers.incomplete, .asusDiscovery) + ownUnread(asusAnswers.unread, ip: ip, .asusDiscovery)
             for other in asusAnswers.others { sendPartial(ip: other.ip, Self.enrichment(asus: other.answer)) }
             let router = await jnapHnap
-            enrichments += router.replies.map { Self.enrichment(reply: $0, wasRead: router.info != nil && $0.url == router.replies.last?.url) }
-            if let r = router.info {
-                // Unlike UbiquitiDiscoveryProbe/ASUSDiscoveryProbe, this
-                // probe covers multiple vendors (Linksys, D-Link), so the
-                // vendor prefix comes from the reply itself, not a literal.
-                let label = r.modelName.map { m in r.vendorName.map { "\($0) \(m)" } ?? m }
-                enrichments.append(DeviceEnrichment(mac: nil, manufacturer: r.vendorName,
-                                                     inferredOS: label.map { l in r.firmwareVersion.map { "\(l) (\($0))" } ?? l },
-                                                     openPorts: [], source: .jnapHnapDiscovery, facts: Self.facts(jnap: r)))
-            }
+            enrichments += Self.enrichments(router: router.info, replies: router.replies)
             // The three NBSTAT questions are one: a datagram can get lost, and a second reply can hold more names.
             var netBIOSAnswers = triggerAnswers.removeValue(forKey: ip) ?? UDPAnswers()
             netBIOSAnswers.add(await netbios)
@@ -264,9 +255,7 @@ final class DeviceEnrichmentCoordinator {
             guard let reply = answer.reply, !Task.isCancelled else { return }
             let received = Self.enrichment(reply: reply, wasRead: answer.info != nil)
             guard let info = answer.info else { return sendPartial(ip: ip, received) }
-            let enrichment = DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: info.os.map { "\($0) (Samsung)" }, openPorts: [], source: .samsungTV,
-                                              facts: Self.facts(.samsungTV, [("Name", info.name), ("Model", info.model), ("OS", info.os)]))
-            results.send(Result(ip: ip, enrichments: [enrichment, received], completesProbeSet: false, upnpName: info.name))
+            results.send(Result(ip: ip, enrichments: [Self.enrichment(samsungTV: info), received], completesProbeSet: false, upnpName: info.name))
         }
     }
 
@@ -370,6 +359,25 @@ final class DeviceEnrichmentCoordinator {
         DeviceEnrichment(mac: r.mac, manufacturer: "ASUS", inferredOS: r.model.map { "ASUS (\($0))" }, openPorts: [], source: .asusDiscovery, facts: facts(asus: r))
     }
 
+    static func enrichment(samsungTV r: SamsungTVInfo) -> DeviceEnrichment {
+        DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: r.os.map { "\($0) (Samsung)" }, openPorts: [], source: .samsungTV,
+                         facts: facts(.samsungTV, r.leaves, [("Name", r.name, "name"), ("Model", r.model, "modelName"), ("OS", r.os, "OS")]), otherMACs: [r.wifiMAC].compactMap { $0 })
+    }
+
+    /// What each request got, and the device information when the last one gave it, else why not.
+    static func enrichments(router info: JNAPHNAPInfo?, replies: [LANReply]) -> [DeviceEnrichment] {
+        let received = replies.map { reply in
+            var answer = enrichment(reply: reply, wasRead: info != nil && reply.url == replies.last?.url)
+            answer.facts += [DeviceFact(label: "Result", value: JNAPHNAPParser.refusal(reply.data), source: .portBanner, port: reply.url.servicePort, origin: reply.url.shortPath)].compactMap { $0 }
+            return answer
+        }
+        guard let r = info else { return received }
+        // The probe covers several vendors, so the vendor prefix comes from the reply itself.
+        let label = r.modelName.map { m in r.vendorName.map { "\($0) \(m)" } ?? m }
+        return received + [DeviceEnrichment(mac: nil, manufacturer: r.vendorName, inferredOS: label.map { l in r.firmwareVersion.map { "\(l) (\($0))" } ?? l },
+                                            openPorts: [], source: .jnapHnapDiscovery, facts: facts(jnap: r))]
+    }
+
     /// Every NBSTAT reply of one address as one enrichment, nil when nothing came. The first MAC leads and the others stay beside it.
     static func enrichment(netBIOS replies: [NetBIOSReply], ttl: UInt8? = nil, incomplete: String? = nil) -> DeviceEnrichment? {
         guard !replies.isEmpty || ttl != nil || incomplete != nil else { return nil }
@@ -427,20 +435,25 @@ final class DeviceEnrichmentCoordinator {
         return [description].compactMap { $0 } + [enrichment(reply: reply, wasRead: description != nil)]
     }
 
-    static func facts(ubiquiti r: UbiquitiDiscoveryReply) -> [DeviceFact] {
-        facts(.ubiquitiDiscovery, [("Model", r.model), ("Firmware", r.firmware), ("Host name", r.hostname), ("Serial", r.serial)])
-    }
+    static func facts(ubiquiti r: UbiquitiDiscoveryReply) -> [DeviceFact] { facts(.ubiquitiDiscovery, r.fields.map { ($0.label, $0.value) }) }
 
-    static func facts(asus r: ASUSDiscoveryReply) -> [DeviceFact] {
-        facts(.asusDiscovery, [("Model", r.model), ("Firmware", r.firmwareVersion), ("SSID", r.ssid)])
-    }
+    static func facts(asus r: ASUSDiscoveryReply) -> [DeviceFact] { facts(.asusDiscovery, r.fields.map { ($0.label, $0.value) }) }
 
     static func facts(jnap r: JNAPHNAPInfo) -> [DeviceFact] {
-        facts(.jnapHnapDiscovery, [("Vendor", r.vendorName), ("Model", r.modelName), ("Description", r.modelDescription), ("Firmware", r.firmwareVersion)])
+        let isJSON = r.leaves.isDotted
+        return facts(.jnapHnapDiscovery, r.leaves, [("Vendor", r.vendorName, isJSON ? "manufacturer" : "VendorName"), ("Model", r.modelName, isJSON ? "modelNumber" : "ModelName"),
+                                                    ("Description", r.modelDescription, isJSON ? "description" : "ModelDescription"), ("Firmware", r.firmwareVersion, isJSON ? "firmwareVersion" : "FirmwareVersion")])
     }
 
     static func facts(googleWifi r: GoogleWifiStatusInfo) -> [DeviceFact] {
-        facts(.googleWifiDiscovery, [("Hardware ID", r.hardwareId), ("Model ID", r.modelId), ("Software", r.softwareVersion)])
+        facts(.googleWifiDiscovery, r.leaves, [("Hardware ID", r.hardwareId, "hardwareId"), ("Model ID", r.modelId, "modelId"), ("Software", r.softwareVersion, "softwareVersion")])
+    }
+
+    /// The values the app has a label for, then every other one under the device's own name. One that was shortened stays there whole.
+    private static func facts(_ source: EnrichmentSource, _ leaves: Leaves, _ named: [(label: String, value: String?, field: String)]) -> [DeviceFact] {
+        let known = named.compactMap { item in leaves.kept.first { $0.name == item.field && $0.value == item.value }?.path }
+        return facts(source, named.map { ($0.label, $0.value) }) + leaves.kept.facts(source: source, known: Set(known), isDotted: leaves.isDotted)
+            + facts(source, [(DeviceFact.incomplete, leaves.incomplete)])
     }
 
     /// The `UDN` of each root device described, without those of the devices inside it.

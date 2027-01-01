@@ -127,7 +127,7 @@ public func merge(existing: EnrichedFields, incoming: [DeviceEnrichment]) -> Enr
     }
 
     let byStrength = incoming.sorted { $0.source < $1.source }
-    if result.mac == nil { result.mac = byStrength.first(where: { $0.mac != nil })?.mac }
+    if result.mac == nil { result.mac = byStrength.first(where: { $0.mac != nil })?.mac ?? byStrength.first(where: { !$0.otherMACs.isEmpty })?.otherMACs.first }
     if result.manufacturer == nil { result.manufacturer = byStrength.first(where: { $0.manufacturer != nil })?.manufacturer }
     if result.inferredOS == nil { result.inferredOS = byStrength.first(where: { $0.inferredOS != nil })?.inferredOS }
 

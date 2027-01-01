@@ -107,4 +107,19 @@ final class JNAPHNAPInfoTests: XCTestCase {
         let xml = "<GetDeviceSettingsResponse xmlns=\"http://purenetworks.com/HNAP1/\"><GetDeviceSettingsResult>OK</GetDeviceSettingsResult></GetDeviceSettingsResponse>".data(using: .utf8)!
         XCTAssertNil(JNAPHNAPParser.parseHNAP(xml))
     }
+
+    func test_everyValueIsKept() throws {
+        let jnap = try XCTUnwrap(JNAPHNAPParser.parseJNAP(Data(#"{"result":"OK","output":{"modelNumber":"EA7500","serialNumber":"0001","services":["http://a","http://b"]}}"#.utf8)))
+        XCTAssertEqual(jnap.leaves.kept.map(\.path), [["output", "modelNumber"], ["output", "serialNumber"], ["output", "services[0]"], ["output", "services[1]"], ["result"]])
+        let hnap = try XCTUnwrap(JNAPHNAPParser.parseHNAP(Data("<r><GetDeviceSettingsResult>OK</GetDeviceSettingsResult><ModelName>DIR-1</ModelName><DeviceName>Hall</DeviceName></r>".utf8)))
+        XCTAssertEqual(hnap.leaves.kept.map(\.name), ["GetDeviceSettingsResult", "ModelName", "DeviceName"])
+    }
+
+    func test_refusalIsReadLiterally() {
+        let refused = Data(#"{"result":"_ErrorUnauthorized"}"#.utf8)
+        XCTAssertNil(JNAPHNAPParser.parseJNAP(refused))
+        XCTAssertEqual(JNAPHNAPParser.refusal(refused), "_ErrorUnauthorized")
+        XCTAssertEqual(JNAPHNAPParser.refusal(Data("<r><GetDeviceSettingsResult>ERROR</GetDeviceSettingsResult></r>".utf8)), "ERROR")
+        for other in [#"{"result":"OK"}"#, #"{"result":7}"#, "<r><GetDeviceSettingsResult>OK</GetDeviceSettingsResult></r>", "<html><p>404</p></html>", ""] { XCTAssertNil(JNAPHNAPParser.refusal(Data(other.utf8))) }
+    }
 }

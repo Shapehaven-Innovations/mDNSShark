@@ -37,7 +37,7 @@ struct DeviceFactsTests {
         let info = try #require(SSDPDeviceDescription.parse(Data(xml.utf8)))
         #expect(pairs(DeviceEnrichmentCoordinator.facts(ssdp: info)) == ["- Name: Living Room", "- Model: R7000", "- Serial: 3PA00000001"])
         let jnap = try #require(JNAPHNAPParser.parseJNAP(Data(#"{"result":"OK","output":{"manufacturer":"Linksys","modelNumber":"EA7500","firmwareVersion":"1.1.10.191"}}"#.utf8)))
-        #expect(pairs(DeviceEnrichmentCoordinator.facts(jnap: jnap)) == ["- Vendor: Linksys", "- Model: EA7500", "- Firmware: 1.1.10.191"])
+        #expect(pairs(DeviceEnrichmentCoordinator.facts(jnap: jnap)) == ["- Vendor: Linksys", "- Model: EA7500", "- Firmware: 1.1.10.191", "- result: OK"])
         #expect(DeviceEnrichmentCoordinator.facts(ports: [ScannedPort(port: 80, banner: nil)]).facts.isEmpty)
     }
 
@@ -82,5 +82,44 @@ struct DeviceFactsTests {
             edit(&changed)
             #expect(changed != plain)
         }
+    }
+
+    @Test func aSamsungTVKeepsItsOtherAddressBesideTheOneThatAnswered() throws {
+        let json = #"{"device":{"type":"Samsung SmartTV","name":"Hall","modelName":"UN55X","OS":"Tizen","wifiMac":"02:00:5e:00:53:20","Server":"nginx","Login page":"x"},"Name":"y"}"#
+        let tv = DeviceEnrichmentCoordinator.enrichment(samsungTV: try #require(SamsungTVInfo.parse(Data(json.utf8))))
+        let arp = DeviceEnrichment(mac: "02:00:5e:00:53:21", manufacturer: nil, inferredOS: nil, openPorts: [], source: .arpTableLookup)
+        let empty = EnrichedFields(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: [])
+        for incoming in [[tv, arp], [arp, tv]] {
+            let merged = DeviceFingerprint.merge(existing: empty, incoming: incoming)
+            #expect(merged.mac == "02:00:5e:00:53:21" && Set(merged.macs.map(\.value)) == ["02:00:5e:00:53:20", "02:00:5e:00:53:21"])
+        }
+        #expect(DeviceFingerprint.merge(existing: empty, incoming: [tv]).mac == "02:00:5e:00:53:20")
+        #expect(pairs(tv.facts) == ["- Name: Hall", "- Model: UN55X", "- OS: Tizen", "- Name: y", "- device.Login page: x", "- device.Server: nginx", "- device.type: Samsung SmartTV", "- device.wifiMac: 02:00:5e:00:53:20"])
+        var device = DiscoveredDevice(hostname: "192.0.2.40", ipAddress: "192.0.2.40")
+        device.facts = tv.facts
+        #expect(device.recognitionEvidence.values == [.productName: ["Hall", "UN55X"]])
+    }
+
+    @Test func routersKeepEveryField() throws {
+        let hnap = try #require(JNAPHNAPParser.parseHNAP(Data("<r><GetDeviceSettingsResult>OK</GetDeviceSettingsResult><ModelName>DIR-1</ModelName><DeviceName>Hall</DeviceName><Name>y</Name></r>".utf8)))
+        #expect(pairs(DeviceEnrichmentCoordinator.facts(jnap: hnap)) == ["- Model: DIR-1", "- GetDeviceSettingsResult: OK", "- DeviceName: Hall", "- Name: y"])
+        let jnap = try #require(JNAPHNAPParser.parseJNAP(Data(#"{"result":"OK","output":{"modelNumber":"EA1","serialNumber":"1"}}"#.utf8)))
+        #expect(pairs(DeviceEnrichmentCoordinator.facts(jnap: jnap)) == ["- Model: EA1", "- output.serialNumber: 1", "- result: OK"])
+        let wifi = try #require(GoogleWifiStatusParser.parse(Data(#"{"system":{"modelId":"MISTRAL"},"wan":{"online":true}}"#.utf8)))
+        #expect(pairs(DeviceEnrichmentCoordinator.facts(googleWifi: wifi)) == ["- Model ID: MISTRAL", "- wan.online: true"])
+        let both = UbiquitiDiscoveryPacket.decode(Data([2, 0, 0, 0, 0x14, 0, 2, 0x55, 0x37, 0x15, 0, 2, 0x41, 0x50]))
+        var device = DiscoveredDevice(hostname: "192.0.2.40", ipAddress: "192.0.2.40")
+        device.facts = DeviceEnrichmentCoordinator.facts(ubiquiti: try #require(both))
+        #expect(device.recognitionEvidence.values[.productName] == ["U7", "AP"])
+    }
+
+    @Test func aRefusalAndABrokenReplyAreShown() throws {
+        let url = try #require(URL(string: "http://192.0.2.40/JNAP/"))
+        let refused = LANReply(url: url, data: Data(#"{"result":"_ErrorUnauthorized"}"#.utf8), status: 200, headers: [], incomplete: nil)
+        let facts = DeviceEnrichmentCoordinator.enrichments(router: nil, replies: [refused]).flatMap(\.facts)
+        #expect(pairs(facts) == ["80 Status /JNAP/: 200", "80 Body /JNAP/: {\"result\":\"_ErrorUnauthorized\"}", "80 Result: _ErrorUnauthorized"])
+        #expect(facts.last?.source == .portBanner)
+        let cut = LANReply(url: url, data: Data(#"{"result":"OK","output":{"mo"#.utf8), status: 200, headers: [], incomplete: "Cut at 256 KB")
+        #expect(pairs(DeviceEnrichmentCoordinator.enrichments(router: nil, replies: [cut]).flatMap(\.facts)).contains("80 Body /JNAP/: {\"result\":\"OK\",\"output\":{\"mo"))
     }
 }

@@ -188,4 +188,21 @@ final class ASUSDiscoveryPacketTests: XCTestCase {
         let reply = ASUSDiscoveryPacket.decode(Data(bytes))
         XCTAssertEqual(reply?.ssid, "Hi")
     }
+
+    private func fields(_ data: Data) -> [String]? { ASUSDiscoveryPacket.decode(data)?.fields.map { "\($0.label): \($0.value)" } }
+
+    func test_everyFieldIsKept() {
+        var reply = makeReply()
+        reply.replaceSubrange(8..<12, with: Data("LP-1".utf8))
+        reply.replaceSubrange(168..<181, with: Data("255.255.255.0".utf8))
+        reply[248] = 1
+        reply[255] = 3
+        let first = ["Model: RT-AC68U", "Firmware: 3.0.0.4.386_123", "SSID: MyHomeWiFi"]
+        XCTAssertEqual(fields(reply), first + ["Printer: LP-1", "Netmask: 255.255.255.0", "Operation mode: 1", "sw_mode: 3 (access point)"])
+        reply[255] = 1
+        XCTAssertEqual(fields(reply)?.last, "sw_mode: 1")
+        XCTAssertEqual(fields(makeReply(totalLength: 255)), first + ["Operation mode: 0"])
+        reply[136] = 0xFF
+        XCTAssertEqual(fields(reply)?[2].hasPrefix("SSID: ff 79"), true)
+    }
 }

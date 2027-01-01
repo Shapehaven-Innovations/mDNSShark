@@ -14,6 +14,7 @@ public struct GoogleWifiStatusInfo {
     /// Callers must not surface this directly as a device name.
     public let modelId: String?
     public let softwareVersion: String?
+    public let leaves: Leaves
 }
 
 public enum GoogleWifiStatusParser {
@@ -24,7 +25,7 @@ public enum GoogleWifiStatusParser {
     /// rather than accepting any lone match, since this endpoint has no
     /// `result`/status wrapper field to gate on the way JNAP/HNAP do.
     public static func parse(_ json: Data) -> GoogleWifiStatusInfo? {
-        guard let root = try? JSONSerialization.jsonObject(with: json) as? [String: Any] else {
+        guard let leaves = JSONLeaves.read(json), let root = try? JSONSerialization.jsonObject(with: json) as? [String: Any] else {
             return nil
         }
         let system = root["system"] as? [String: Any]
@@ -33,6 +34,6 @@ public enum GoogleWifiStatusParser {
         let modelId = system?["modelId"] as? String
         let softwareVersion = software?["softwareVersion"] as? String
         guard hardwareId != nil || modelId != nil else { return nil }
-        return GoogleWifiStatusInfo(hardwareId: hardwareId, modelId: modelId, softwareVersion: softwareVersion)
+        return GoogleWifiStatusInfo(hardwareId: hardwareId, modelId: modelId, softwareVersion: softwareVersion, leaves: leaves)
     }
 }

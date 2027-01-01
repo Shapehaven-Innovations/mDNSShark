@@ -49,4 +49,23 @@ struct LeavesTests {
         #expect(info.devices.map { $0.map(\.value) } == [["Root", "0"], ["A", "1"], ["B", "2"]] && info.others.map(\.name) == ["major"])
         #expect(info.friendlyName == "Root" && info.serialNumber == "0")
     }
+
+    private func json(_ text: String) -> Leaves? { JSONLeaves.read(Data(text.utf8)) }
+
+    @Test func jsonKeepsEveryValueUnderItsPath() throws {
+        let leaves = try #require(json(#"{"wan":{"online":true,"up":12},"services":[{"id":"a"},"b"],"none":null,"list":[],"map":{},"rate":1.5,"off":false,"one":1}"#))
+        #expect(leaves.kept == [Leaf(path: ["list"], value: ""), Leaf(path: ["map"], value: ""), Leaf(path: ["none"], value: "null"), Leaf(path: ["off"], value: "false"),
+                                Leaf(path: ["one"], value: "1"), Leaf(path: ["rate"], value: "1.5"), Leaf(path: ["services[0]", "id"], value: "a"), Leaf(path: ["services[1]"], value: "b"),
+                                Leaf(path: ["wan", "online"], value: "true"), Leaf(path: ["wan", "up"], value: "12")])
+        let facts = leaves.kept.facts(source: .samsungTV, known: [["wan", "up"]], isDotted: true)
+        #expect(facts.map(\.label) == ["list", "map", "none", "off", "one", "rate", "services[0].id", "services[1]", "wan.online"] && facts.allSatisfy { $0.appLabel == nil })
+        #expect(json(#"["a",["b"]]"#)?.kept.map(\.path) == [["[0]"], ["[1][0]"]])
+    }
+
+    @Test func jsonIsLimitedAndWhatIsNoneGivesNil() {
+        let many = json("{" + (0..<301).map { "\"k\($0)\":\($0)" }.joined(separator: ",") + "}")
+        #expect(many?.kept.count == 300 && many?.incomplete == "300 fields kept, 1 more")
+        #expect(json("") == nil && json("<r/>") == nil && json(#"{"a":"b"#) == nil)
+        #expect(json(String(repeating: "[", count: 100_000)) == nil)
+    }
 }
