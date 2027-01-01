@@ -318,7 +318,11 @@ struct DiscoveredDevice: Identifiable, Equatable {
             default: break
             }
         }
-        for certificate in certificatesByPort.sorted(by: { $0.key < $1.key }) { evidence.add(.certificateSubject, certificate.value.subjectCN) }
+        for (_, certificate) in certificatesByPort.sorted(by: { $0.key < $1.key }) {
+            evidence.add(.certificateSubject, certificate.subjectCN)
+            for name in certificate.subject("Organization") + certificate.subject("Unit") { evidence.add(.certificateOrganization, name) }
+            for field in ([certificate] + certificate.chain).flatMap(\.issuer) where ["Common name", "Organization"].contains(field.label) { evidence.add(.certificateIssuer, field.value) }
+        }
         // A device without a name carries its address there.
         if hostname != ipAddress { evidence.add(.hostName, hostname) }
         evidence.add(.hostName, routerName)

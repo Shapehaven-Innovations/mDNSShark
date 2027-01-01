@@ -166,9 +166,15 @@ enum FactLimits {
 
 /// The readable fields of a certificate a device presented.
 public struct TLSCertificateSummary: Equatable, Hashable, Codable, Sendable {
+    /// One part of a name, such as "Organization", or its object identifier when the app has no name for it.
+    public struct NameField: Equatable, Hashable, Codable, Sendable {
+        public var label: String, value: String
+        public init(label: String, value: String) { (self.label, self.value) = (label, value) }
+    }
+
     public var subjectCN: String?
     public var issuerCN: String?
-    /// DNS names and IP addresses the certificate lists.
+    /// DNS names and IP addresses the certificate lists, and names of any other kind with that kind before them.
     public var sans: [String]
     public var notBefore: Date?
     public var notAfter: Date?
@@ -177,9 +183,23 @@ public struct TLSCertificateSummary: Equatable, Hashable, Codable, Sendable {
     public var isSelfSigned: Bool
     /// Whether iOS trusts the chain; nil when that was not checked.
     public var verifiedBySystem: Bool?
+    /// The whole names in order; `subjectCN` and `issuerCN` are among them.
+    public var subject: [NameField], issuer: [NameField]
+    /// Lowercase hex.
+    public var serial: String?
+    /// "RSA 1024", or the object identifier of a key iOS cannot read.
+    public var publicKey: String?
+    public var signatureAlgorithm: String?
+    public var extensions: [String]
+    /// The certificates the device sent after this one.
+    public var chain: [TLSCertificateSummary]
+
+    /// Every value of the name field `label`.
+    public func subject(_ label: String) -> [String] { subject.filter { $0.label == label }.map(\.value) }
 
     public init(subjectCN: String? = nil, issuerCN: String? = nil, sans: [String] = [], notBefore: Date? = nil, notAfter: Date? = nil,
-                sha256: String, isSelfSigned: Bool, verifiedBySystem: Bool? = nil) {
+                sha256: String, isSelfSigned: Bool, verifiedBySystem: Bool? = nil, subject: [NameField] = [], issuer: [NameField] = [], serial: String? = nil,
+                publicKey: String? = nil, signatureAlgorithm: String? = nil, extensions: [String] = [], chain: [TLSCertificateSummary] = []) {
         self.subjectCN = subjectCN
         self.issuerCN = issuerCN
         self.sans = sans
@@ -188,5 +208,7 @@ public struct TLSCertificateSummary: Equatable, Hashable, Codable, Sendable {
         self.sha256 = sha256
         self.isSelfSigned = isSelfSigned
         self.verifiedBySystem = verifiedBySystem
+        (self.subject, self.issuer, self.serial, self.publicKey) = (subject, issuer, serial, publicKey)
+        (self.signatureAlgorithm, self.extensions, self.chain) = (signatureAlgorithm, extensions, chain)
     }
 }

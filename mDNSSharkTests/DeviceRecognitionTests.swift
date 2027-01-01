@@ -50,6 +50,16 @@ struct DeviceRecognitionTests {
         #expect(router.displayInferredOS == "OpenWrt 19.07" && router.systemReason == nil)
     }
 
+    @Test func aCertificateNamesItsMakerAndIssuer() throws {
+        var camera = device(facts: [])
+        var certificate = try #require(X509Summary.make(der: CertificateFixture.rsa1024))
+        certificate.chain = [TLSCertificateSummary(issuerCN: "Acme Root", sha256: "bb", isSelfSigned: false, issuer: [.init(label: "Common name", value: "Acme Root")])]
+        camera.certificatesByPort = [443: certificate]
+        let evidence = camera.recognitionEvidence.values
+        #expect(evidence[.certificateOrganization] == ["Acme Cameras Ltd", "NVR"] && evidence[.certificateIssuer] == ["Acme Trust", "Acme Device CA", "Acme Root"])
+        #expect(evidence[.certificateSubject] == ["nvr.example"])
+    }
+
     @Test("a version the device states beats one worked out from the AirPlay version")
     func statedAppleVersion() {
         let model = ["model": "AppleTV14,1", "srcvers": "925.5.1"]

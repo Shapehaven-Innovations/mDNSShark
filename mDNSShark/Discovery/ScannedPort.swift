@@ -32,6 +32,7 @@ struct ScannedPort: Identifiable {
     /// What a port that speaks first said, as received.
     var rawBanner: String?
     var certificate: TLSCertificateSummary?
+    var tls: TLSSession?
     var ssh: SSHKexInit?
     /// Why the answer was not read to its end.
     var incomplete: String?
@@ -39,6 +40,33 @@ struct ScannedPort: Identifiable {
     var tlsError: String?
     /// The greeting as hex when it is not plain text.
     var bannerHex: String?
+}
+
+/// What the two sides of a TLS connection agreed on.
+struct TLSSession: Equatable, Sendable {
+    var version: String?
+    var cipher: String?
+    var alpn: String?
+
+    init(_ metadata: sec_protocol_metadata_t) {
+        let version = sec_protocol_metadata_get_negotiated_tls_protocol_version(metadata).rawValue, cipher = sec_protocol_metadata_get_negotiated_tls_ciphersuite(metadata).rawValue
+        if version != 0 { self.version = [0x0301: "TLS 1.0", 0x0302: "TLS 1.1", 0x0303: "TLS 1.2", 0x0304: "TLS 1.3"][version] ?? String(format: "0x%04X", version) }
+        if cipher != 0 { self.cipher = Self.ciphers[cipher] ?? String(format: "0x%04X", cipher) }
+        alpn = sec_protocol_metadata_get_negotiated_protocol(metadata).map { String(cString: $0) }
+    }
+
+    /// The registered names of the ciphers iOS offers.
+    private static let ciphers: [UInt16: String] = [
+        0x000A: "TLS_RSA_WITH_3DES_EDE_CBC_SHA", 0x002F: "TLS_RSA_WITH_AES_128_CBC_SHA", 0x0035: "TLS_RSA_WITH_AES_256_CBC_SHA", 0x003C: "TLS_RSA_WITH_AES_128_CBC_SHA256",
+        0x003D: "TLS_RSA_WITH_AES_256_CBC_SHA256", 0x009C: "TLS_RSA_WITH_AES_128_GCM_SHA256", 0x009D: "TLS_RSA_WITH_AES_256_GCM_SHA384",
+        0x1301: "TLS_AES_128_GCM_SHA256", 0x1302: "TLS_AES_256_GCM_SHA384", 0x1303: "TLS_CHACHA20_POLY1305_SHA256",
+        0xC008: "TLS_ECDHE_ECDSA_WITH_3DES_EDE_CBC_SHA", 0xC009: "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA", 0xC00A: "TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA",
+        0xC012: "TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA", 0xC013: "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA", 0xC014: "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA",
+        0xC023: "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256", 0xC024: "TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA384", 0xC027: "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256",
+        0xC028: "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384", 0xC02B: "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256", 0xC02C: "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384",
+        0xC02F: "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256", 0xC030: "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+        0xCCA8: "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256", 0xCCA9: "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256"
+    ]
 }
 
 /// What the ports of one device did, beside the open ones.
@@ -217,14 +245,13 @@ class PortScanner {
 
     private static let guessedBytes = 8_192
 
-    /// Holds the certificate the TLS callback saw until the port's result is recorded on another queue.
+    /// Holds what the TLS callback saw, the session also when its certificate cannot be read, until the port's result is recorded on another queue.
     private final class CertificateBox: @unchecked Sendable {
-        private var stored: TLSCertificateSummary?
+        private var stored: (TLSCertificateSummary?, TLSSession?) = (nil, nil)
         private let queue = DispatchQueue(label: "CertificateBoxQueue")
-        var value: TLSCertificateSummary? {
-            get { queue.sync { stored } }
-            set { queue.sync { stored = newValue } }
-        }
+        var value: TLSCertificateSummary? { queue.sync { stored.0 } }
+        var session: TLSSession? { queue.sync { stored.1 } }
+        func set(_ certificate: TLSCertificateSummary?, _ session: TLSSession) { queue.sync { stored = (certificate, session) } }
     }
 
     /// Ports worth checking specifically because they're where UniFi gear
@@ -321,7 +348,7 @@ class PortScanner {
     /// except the HTTPS-shaped ports, which need an actual TLS handshake
     /// before an HTTP request means anything.
     private static func connectionParameters(tls: Bool, ip: String,
-                                             certificateSink: @escaping @Sendable (TLSCertificateSummary) -> Void) -> NWParameters {
+                                             certificateSink: @escaping @Sendable (TLSCertificateSummary?, TLSSession) -> Void) -> NWParameters {
         guard tls else { return .tcp }
 
         // Defense in depth: this method's only current caller (`scan`) is
@@ -351,11 +378,14 @@ class PortScanner {
         sec_protocol_options_set_verify_block(
             tlsOptions.securityProtocolOptions,
             { metadata, _, complete in
-                if let summary = certificateSummary(metadata) { certificateSink(summary) }
+                certificateSink(certificateSummary(metadata), TLSSession(metadata))
                 complete(true)
             },
             DispatchQueue.global(qos: .userInitiated)
         )
+
+        // A resumed session shows no certificate, so every handshake is a full one.
+        sec_protocol_options_set_tls_resumption_enabled(tlsOptions.securityProtocolOptions, false)
 
         // Accept TLS 1.2, the minimum SecProtocolTypes still supports
         // (TLSv10/TLSv11 were deprecated in iOS 15) — many embedded/router
@@ -381,7 +411,9 @@ class PortScanner {
             SecTrustSetNetworkFetchAllowed(trust, false)
             verified = SecTrustEvaluateWithError(trust, nil)
         }
-        return X509Summary.make(leaf, verifiedBySystem: verified)
+        var summary = X509Summary.make(leaf, verifiedBySystem: verified)
+        summary?.chain = chain.dropFirst().compactMap { X509Summary.make($0) }
+        return summary
     }
 
     /// Turns whatever bytes came back from an HTTP-shaped port into a
@@ -432,7 +464,7 @@ class PortScanner {
             group.enter()
             let nwPort = NWEndpoint.Port(integerLiteral: NWEndpoint.Port.IntegerLiteralType(port))
             let certificate = CertificateBox()
-            let parameters = PortScanner.connectionParameters(tls: tlsPorts.contains(port), ip: ip) { certificate.value = $0 }
+            let parameters = PortScanner.connectionParameters(tls: tlsPorts.contains(port), ip: ip) { certificate.set($0, $1) }
             let isDirect = ScanRoute.shared.apply(to: parameters)
             let tcpTracker = ReadyTracker()
             let probe = ScanTrafficLedger.shared.record(ip: ip, port: port, isDirect: isDirect)
@@ -467,7 +499,8 @@ class PortScanner {
             }
             func finish(_ result: @autoclosure () -> ScannedPort) {
                 guard flag.setCompleted() else { return }
-                let result = result()
+                var result = result()
+                result.tls = certificate.session
                 resultsQueue.sync { results.append(result) }
                 connection.cancel()
                 group.leave()

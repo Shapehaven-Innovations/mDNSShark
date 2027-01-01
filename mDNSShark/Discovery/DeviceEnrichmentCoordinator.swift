@@ -339,6 +339,9 @@ final class DeviceEnrichmentCoordinator {
                 fact("Banner (hex)", p.bannerHex)
             }
             fact(DeviceFact.tlsError, p.tlsError)
+            fact("TLS version", p.tls?.version)
+            fact("Cipher", p.tls?.cipher)
+            fact("ALPN", p.tls?.alpn)
             if let ssh = p.ssh {
                 fact("Key exchange", ssh.keyExchange.joined(separator: ", "))
                 fact("Host keys", ssh.hostKeys.joined(separator: ", "))

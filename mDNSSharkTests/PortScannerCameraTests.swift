@@ -18,7 +18,7 @@ private final class LoopbackListener: @unchecked Sendable {
     private let lock = NSLock()
     private var captured = Data()
     private var closed = false
-    private var replied = false
+    private var replied = Set<ObjectIdentifier>()
     private var connections: [NWConnection] = []
 
     init?(greeting: Data? = nil, reply: Data? = nil, later: Data? = nil, hangsUp: Bool = false, parameters: NWParameters = .tcp) {
@@ -63,8 +63,8 @@ private final class LoopbackListener: @unchecked Sendable {
             self.lock.lock()
             if let data { self.captured.append(data) }
             if isComplete || error != nil { self.closed = true }
-            let sendReply = !(data ?? Data()).isEmpty && !self.replied && self.reply != nil
-            if sendReply { self.replied = true }
+            let sendReply = !(data ?? Data()).isEmpty && !self.replied.contains(ObjectIdentifier(connection)) && self.reply != nil
+            if sendReply { self.replied.insert(ObjectIdentifier(connection)) }
             self.lock.unlock()
             if self.hangsUp, data != nil { return connection.cancel() }
             if sendReply, let reply = self.reply { self.send(reply, on: connection) }
@@ -315,6 +315,41 @@ struct PortScannerCameraTests {
         #expect(PortScanner.displayBanner(Data("SSH-2.0-x\r\n".utf8) + Data([0x00, 0xFF, 0xFE])) == "SSH-2.0-x")
         #expect(PortScanner.displayBanner(Data([0xFF, 0xFD, 0x01])) == nil)
         #expect(PortScanner.displayBanner(nil) == nil)
+    }
+
+    /// A server with the made-up certificate and its issuer. `asksBack` makes it want a certificate from the client, which has none.
+    private func tlsServer(asksBack: Bool = false) throws -> LoopbackListener {
+        let options = NWProtocolTLS.Options(), security = options.securityProtocolOptions
+        sec_protocol_options_set_local_identity(security, try #require(CertificateFixture.serverIdentity()))
+        if asksBack {
+            sec_protocol_options_set_max_tls_protocol_version(security, .TLSv12)
+            sec_protocol_options_set_peer_authentication_required(security, true)
+        }
+        return try #require(LoopbackListener(reply: Data("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".utf8), parameters: NWParameters(tls: options)))
+    }
+
+    @Test("every scan of a TLS port shows its chain, version and cipher, also when the last one was a moment ago")
+    func everyScanSeesTheCertificate() async throws {
+        let listener = try tlsServer()
+        let port = try #require(await listener.start())
+        defer { listener.stop() }
+        for _ in 1...3 {
+            let found = try #require(await scan(PortScanner(tlsPorts: [port]), [port], timeout: 10).first)
+            #expect(found.httpInfo?.statusCode == 200 && found.tls?.version == "TLS 1.3" && found.tls?.cipher?.hasPrefix("TLS_") == true && found.tls?.alpn == nil)
+            let certificate = try #require(found.certificate)
+            #expect(certificate.subjectCN == "nvr.example" && certificate.publicKey == "RSA 2048" && certificate.chain.map(\.subjectCN) == ["Acme Device CA"])
+            let facts = await DeviceEnrichmentCoordinator.facts(ports: [found]).facts
+            #expect(facts.filter { ["TLS version", "Cipher"].contains($0.appLabel) }.map(\.value) == [found.tls?.version, found.tls?.cipher])
+        }
+    }
+
+    @Test("a handshake that fails after the certificate keeps the certificate and the version")
+    func aLateHandshakeFailureKeepsWhatWasSeen() async throws {
+        let listener = try tlsServer(asksBack: true)
+        let port = try #require(await listener.start())
+        defer { listener.stop() }
+        let found = try #require(await scan(PortScanner(tlsPorts: [port]), [port], timeout: 10).first)
+        #expect(found.tlsError != nil && found.certificate?.subjectCN == "nvr.example" && found.tls?.version == "TLS 1.2" && found.tls?.cipher != nil)
     }
 
     #if targetEnvironment(simulator)

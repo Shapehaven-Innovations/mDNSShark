@@ -11,19 +11,30 @@ enum X509Summary {
         var outer = Reader(bytes: [UInt8](der))
         guard var certificate = outer.enter(0x30), var tbs = certificate.enter(0x30) else { return nil }
         if tbs.nextTag == 0xA0 { tbs.skip() }
-        guard tbs.skip(), tbs.skip(), let issuer = tbs.element(0x30), var validity = tbs.enter(0x30),
+        guard let serial = tbs.content(0x02), var signature = tbs.enter(0x30), let issuer = tbs.element(0x30), var validity = tbs.enter(0x30),
               let subject = tbs.element(0x30) else { return nil }
         let notBefore = validity.time(), notAfter = validity.time()
-        tbs.skip()
-        var sans: [String] = []
-        while let tag = tbs.nextTag {
-            if tag == 0xA3, var wrapper = tbs.enter(0xA3), let extensions = wrapper.enter(0x30) { sans = subjectAltNames(extensions) } else if !tbs.skip() { break }
+        let keyKind = tbs.enter(0x30).flatMap { key in
+            var key = key
+            var algorithm = key.enter(0x30)
+            return algorithm?.content(0x06).map(oid)
         }
+        var sans: [String] = [], names: [String] = []
+        while let tag = tbs.nextTag {
+            if tag == 0xA3, var wrapper = tbs.enter(0xA3), let extensions = wrapper.enter(0x30) {
+                sans = subjectAltNames(extensions)
+                names = extensionNames(extensions)
+            } else if !tbs.skip() { break }
+        }
+        let subjectFields = fields(subject), issuerFields = fields(issuer), digits = hex(serial)
         return TLSCertificateSummary(
-            subjectCN: commonName(subject)?.removingControls, issuerCN: commonName(issuer)?.removingControls,
+            subjectCN: subjectFields.first { $0.label == commonName }?.value, issuerCN: issuerFields.first { $0.label == commonName }?.value,
             sans: sans.map(\.removingControls), notBefore: notBefore, notAfter: notAfter,
             sha256: SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined(),
-            isSelfSigned: subject == issuer, verifiedBySystem: verifiedBySystem)
+            isSelfSigned: subject == issuer, verifiedBySystem: verifiedBySystem, subject: subjectFields, issuer: issuerFields,
+            // A leading zero byte only marks the number as positive.
+            serial: digits.count > 2 && digits.hasPrefix("00") ? String(digits.dropFirst(2)) : digits,
+            publicKey: publicKey(der) ?? keyKind, signatureAlgorithm: signature.content(0x06).map { algorithms[oid($0)] ?? oid($0) }, extensions: names)
     }
 
     static func make(_ certificate: SecCertificate, verifiedBySystem: Bool? = nil) -> TLSCertificateSummary? {
@@ -32,20 +43,60 @@ enum X509Summary {
 
     // MARK: fields
 
-    /// The first CN of a DER Name, whichever string type it uses.
-    private static func commonName(_ name: [UInt8]) -> String? {
-        var outer = Reader(bytes: name)
-        guard var sets = outer.enter(0x30) else { return nil }
+    private static let commonName = "Common name"
+    private static let nameLabels = ["2.5.4.3": commonName, "2.5.4.5": "Serial number", "2.5.4.6": "Country", "2.5.4.7": "Locality", "2.5.4.8": "State", "2.5.4.10": "Organization",
+                                     "2.5.4.11": "Unit", "1.2.840.113549.1.9.1": "Email", "0.9.2342.19200300.100.1.25": "Domain component"]
+    private static let algorithms = ["1.2.840.113549.1.1.4": "MD5 with RSA", "1.2.840.113549.1.1.5": "SHA-1 with RSA", "1.2.840.113549.1.1.10": "RSA-PSS", "1.2.840.113549.1.1.11": "SHA-256 with RSA",
+                                     "1.2.840.113549.1.1.12": "SHA-384 with RSA", "1.2.840.113549.1.1.13": "SHA-512 with RSA", "1.2.840.10045.4.1": "ECDSA with SHA-1",
+                                     "1.2.840.10045.4.3.2": "ECDSA with SHA-256", "1.2.840.10045.4.3.3": "ECDSA with SHA-384", "1.2.840.10045.4.3.4": "ECDSA with SHA-512", "1.3.101.112": "Ed25519"]
+    private static let extensionLabels = ["2.5.29.14": "Subject key identifier", "2.5.29.15": "Key usage", "2.5.29.17": "Subject alternative names", "2.5.29.18": "Issuer alternative names",
+                                          "2.5.29.19": "Basic constraints", "2.5.29.31": "Revocation list", "2.5.29.32": "Certificate policies", "2.5.29.35": "Authority key identifier",
+                                          "2.5.29.37": "Extended key usage", "1.3.6.1.5.5.7.1.1": "Authority information access", "2.16.840.1.113730.1.1": "Netscape certificate type",
+                                          "2.16.840.1.113730.1.13": "Netscape comment"]
+
+    private static func hex(_ bytes: [UInt8]) -> String { bytes.map { String(format: "%02x", $0) }.joined() }
+
+    /// "1.2.840.10045", from the bytes of an object identifier.
+    private static func oid(_ bytes: [UInt8]) -> String {
+        var parts: [UInt64] = [], value: UInt64 = 0
+        for byte in bytes {
+            value = value << 7 | UInt64(byte & 0x7F)
+            guard byte & 0x80 == 0 else { continue }
+            // The first number holds the first two.
+            if parts.isEmpty { let first = min(value / 40, 2); parts = [first, value - first * 40] } else { parts.append(value) }
+            value = 0
+        }
+        return parts.map(String.init).joined(separator: ".")
+    }
+
+    private static func publicKey(_ der: Data) -> String? {
+        guard let key = SecCertificateCreateWithData(nil, der as CFData).flatMap(SecCertificateCopyKey), let attributes = SecKeyCopyAttributes(key) as? [String: Any],
+              let type = attributes[kSecAttrKeyType as String] as? String, let bits = attributes[kSecAttrKeySizeInBits as String] as? Int else { return nil }
+        let name = [kSecAttrKeyTypeRSA as String: "RSA", kSecAttrKeyTypeECSECPrimeRandom as String: "EC"][type]
+        return name.map { "\($0) \(bits)" }
+    }
+
+    /// Every attribute of a DER Name in order, whichever string type it uses.
+    private static func fields(_ name: [UInt8]) -> [TLSCertificateSummary.NameField] {
+        var outer = Reader(bytes: name), fields: [TLSCertificateSummary.NameField] = []
+        guard var sets = outer.enter(0x30) else { return [] }
         while var set = sets.enter(0x31) {
             while var attribute = set.enter(0x30) {
-                guard attribute.content(0x06) == [0x55, 0x04, 0x03], let tag = attribute.nextTag, let value = attribute.content(tag) else { continue }
-                switch tag {
-                case 0x1E: return String(bytes: value, encoding: .utf16BigEndian)
-                default: return String(bytes: value, encoding: .utf8) ?? String(bytes: value, encoding: .isoLatin1)
-                }
+                guard let kind = attribute.content(0x06).map(oid), let tag = attribute.nextTag, let value = attribute.content(tag) else { continue }
+                let text = tag == 0x1E ? String(bytes: value, encoding: .utf16BigEndian) : String(bytes: value, encoding: .utf8) ?? String(bytes: value, encoding: .isoLatin1)
+                fields.append(.init(label: nameLabels[kind] ?? kind, value: text?.removingControls ?? hex(value)))
             }
         }
-        return nil
+        return fields
+    }
+
+    private static func extensionNames(_ list: Reader) -> [String] {
+        var list = list, names: [String] = []
+        while var item = list.enter(0x30) {
+            guard let kind = item.content(0x06).map(oid) else { continue }
+            names.append((extensionLabels[kind] ?? kind) + (item.content(0x01) == [0xFF] ? " (critical)" : ""))
+        }
+        return names
     }
 
     private static func subjectAltNames(_ list: Reader) -> [String] {
@@ -59,9 +110,10 @@ enum X509Summary {
             var out: [String] = []
             while let tag = names.nextTag, let content = names.content(tag) {
                 switch tag {
-                case 0x82: if let name = String(bytes: content, encoding: .utf8) { out.append(name) }
-                case 0x87: if let address = address(content) { out.append(address) }
-                default: break
+                case 0x82: out.append(String(bytes: content, encoding: .utf8) ?? "other:" + hex(content))
+                case 0x87: out.append(address(content) ?? "other:" + hex(content))
+                case 0x81, 0x86: out.append((tag == 0x81 ? "email:" : "URI:") + (String(bytes: content, encoding: .utf8) ?? hex(content)))
+                default: out.append("other:" + hex(content))
                 }
             }
             return out

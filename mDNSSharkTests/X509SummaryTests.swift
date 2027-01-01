@@ -60,4 +60,33 @@ struct X509SummaryTests {
             _ = X509Summary.make(der: bad)
         }
     }
+
+    @Test func everyFieldIsRead() throws {
+        let c = try #require(X509Summary.make(der: CertificateFixture.rsa1024))
+        #expect(c.subject.map { "\($0.label)=\($0.value)" } == ["Country=US", "Organization=Acme Cameras Ltd", "Unit=NVR", "Common name=nvr.example", "1.3.6.1.4.1.99999.1=x1"])
+        #expect(c.issuer.map(\.value) == ["Acme Trust", "Acme Device CA"] && c.subjectCN == "nvr.example" && c.issuerCN == "Acme Device CA")
+        #expect(c.serial == "0a1b2c" && c.publicKey == "RSA 1024" && c.signatureAlgorithm == "SHA-256 with RSA" && c.chain.isEmpty)
+        #expect(Array(c.sans.prefix(4)) == ["nvr.example", "192.0.2.9", "URI:urn:uuid:0001", "email:ops@example.com"])
+        #expect(c.sans.count == 5 && c.sans.last?.hasPrefix("other:06") == true)
+        #expect(c.extensions.contains("Subject alternative names") && c.extensions.contains("Key usage (critical)") && c.extensions.contains("1.3.6.1.4.1.99999.2"))
+        let own = try #require(X509Summary.make(der: try X509CertBuilder.buildSelfSignedCA(cn: "router.example", privateKey: makeKey())))
+        #expect(own.publicKey == "EC 256" && own.signatureAlgorithm == "ECDSA with SHA-256")
+    }
+
+    @Test func aKeyIOSCannotReadShowsItsKind() throws {
+        var der = CertificateFixture.ed25519
+        let at = try #require(der.range(of: Data([0x06, 0x03, 0x2B, 0x65, 0x70])))
+        der[at.upperBound - 1] = 0x71
+        #expect(X509Summary.make(der: der)?.publicKey == "1.3.101.113")
+    }
+
+    @Test func everyPrefixOfARichCertificateEnds() {
+        let der = CertificateFixture.rsa1024
+        for length in 0..<der.count { #expect(X509Summary.make(der: der.prefix(length)) == nil) }
+        for index in der.indices {
+            var bad = der
+            bad[index] = 0xFF
+            _ = X509Summary.make(der: bad)
+        }
+    }
 }
