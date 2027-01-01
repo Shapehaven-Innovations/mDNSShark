@@ -32,6 +32,8 @@ final class NetworkScanViewModel: ObservableObject {
     /// The ARP table and its entry lifetime, read when the inventory builds observations; empty unless the real table is in use.
     var arpEntries: @Sendable () -> [ARPTableEntry]
     var arpMaxAgeSeconds = ARPTableEntry.systemMaxAge()
+    /// The IPv6 neighbour table; empty unless the real tables are in use.
+    var ipv6Neighbours: @Sendable () -> [ARPTableEntry] = { [] }
     /// Set by the inventory: what each row shows from its saved record. Nil leaves `DiscoveredDevice.saved` unset, so tests without an inventory stay inert.
     var savedResolver: ((UUID) -> LANOverlay)?
     /// Lets the launch gate skip its automatic first scan if the user already started one manually.
@@ -188,6 +190,7 @@ final class NetworkScanViewModel: ObservableObject {
             let table = ARPTableProbe()
             self.arpLookup = { table.lookup(ip: $0) }
             arpEntries = { ARPTableReader.readEntries() }
+            ipv6Neighbours = { ARPTableReader.readEntries(family: AF_INET6) }
         } else {
             self.arpLookup = { _ in .hidden }
             arpEntries = { [] }
@@ -274,6 +277,12 @@ final class NetworkScanViewModel: ObservableObject {
             apply(permissionDecision: decision)
             if scanGeneration == generation { scanPermissionDecision = decision }
         }
+    }
+
+    /// Both neighbour tables as they are now, read off the main actor because the read blocks.
+    func neighbourTable() async -> NeighbourTable {
+        let ipv4 = arpEntries, ipv6 = ipv6Neighbours, maxAge = arpMaxAgeSeconds
+        return await Task.detached { NeighbourTable(ipv4: ipv4(), ipv6: ipv6(), maxAge: maxAge) }.value
     }
 
     func noteDuration(_ duration: Double) { isShortScan = duration < Self.standardScanDuration }

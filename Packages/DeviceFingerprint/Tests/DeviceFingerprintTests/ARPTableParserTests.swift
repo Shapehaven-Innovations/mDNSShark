@@ -156,6 +156,98 @@ final class ARPTableParserTests: XCTestCase {
         XCTAssertFalse(ARPTableEntry(ipAddress: "a", macAddress: nil, expires: 0).isFresh(since: start, maxAge: 1200))
     }
 
+    // MARK: - entry state
+
+    /// `makeEntry` with the header fields the kernel sets: interface index, added flags and expiry.
+    private func makeState(mac: [UInt8]?, index: UInt16 = 0, flags: Int32 = 0, expires: Int32 = 0) -> ARPTableEntry? {
+        var buffer = makeEntry(ip: (192, 0, 2, 7), mac: mac)
+        let all = Int32(RTF_LLINFO) | flags
+        buffer.replaceSubrange(4..<6, with: withUnsafeBytes(of: index.littleEndian) { Array($0) })
+        buffer.replaceSubrange(8..<12, with: withUnsafeBytes(of: all.littleEndian) { Array($0) })
+        buffer.replaceSubrange(48..<52, with: withUnsafeBytes(of: expires.littleEndian) { Array($0) })
+        return ARPTableParser.parse(Data(buffer)).first
+    }
+
+    private let start = Date(timeIntervalSince1970: 1_800_000_000)
+    private let realMAC: [UInt8] = [0x00, 0x00, 0x5E, 0x00, 0x53, 0x01]
+
+    func test_linkAddressLength_tellsAReplyFromAnUnfinishedEntry() {
+        XCTAssertEqual(makeState(mac: realMAC)?.hasLinkAddress, true)
+        let hidden = makeState(mac: [2, 0, 0, 0, 0, 0])
+        XCTAssertEqual(hidden?.hasLinkAddress, true)
+        XCTAssertNil(hidden?.macAddress)
+        XCTAssertEqual(makeState(mac: nil)?.hasLinkAddress, false)
+    }
+
+    func test_parseReadsInterfaceTypeAndFlags() {
+        let entry = makeState(mac: realMAC, index: 300, flags: 0x8)
+        XCTAssertEqual(entry?.interfaceIndex, 300)
+        XCTAssertEqual(entry?.linkType, 6)
+        XCTAssertEqual(entry?.flags, Int32(RTF_LLINFO) | 0x8)
+    }
+
+    func test_provesReply_needsALinkAddressAnExpiryAndNoSpecialFlag() {
+        let fresh: Int32 = 1_800_001_200
+        XCTAssertEqual(makeState(mac: realMAC, expires: fresh)?.provesReply(since: start, maxAge: 1200), true)
+        XCTAssertEqual(makeState(mac: [2, 0, 0, 0, 0, 0], expires: fresh)?.provesReply(since: start, maxAge: 1200), true)
+        XCTAssertEqual(makeState(mac: nil, expires: fresh)?.provesReply(since: start, maxAge: 1200), false)
+        XCTAssertEqual(makeState(mac: realMAC, expires: 0)?.provesReply(since: start, maxAge: 1200), false)
+        for flag in [RTF_REJECT, RTF_STATIC, RTF_LOCAL, RTF_BROADCAST, RTF_MULTICAST] {
+            XCTAssertEqual(makeState(mac: realMAC, flags: Int32(flag), expires: fresh)?.provesReply(since: start, maxAge: 1200), false, "flag \(flag)")
+        }
+    }
+
+    func test_provesReply_window() {
+        XCTAssertEqual(makeState(mac: realMAC, expires: 1_800_001_200 - 170)?.provesReply(since: start, maxAge: 1200), true)
+        XCTAssertEqual(makeState(mac: realMAC, expires: 1_800_001_200 - 190)?.provesReply(since: start, maxAge: 1200), false)
+    }
+
+    // MARK: - IPv6
+
+    private func makeIPv6(_ text: String, scope: UInt32 = 0, embedded: UInt8 = 0, index: UInt16 = 0) -> [UInt8] {
+        var dst = sockaddr_in6()
+        dst.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
+        dst.sin6_family = sa_family_t(AF_INET6)
+        dst.sin6_scope_id = scope
+        inet_pton(AF_INET6, text, &dst.sin6_addr)
+        var dstBytes = withUnsafeBytes(of: &dst) { Array($0) }
+        if embedded > 0 { dstBytes[11] = embedded }
+        let gateway: [UInt8] = [14, UInt8(AF_LINK), 0, 0, 6, 0, 6, 0] + realMAC + [0, 0]
+        var header = rt_msghdr()
+        header.rtm_msglen = UInt16(MemoryLayout<rt_msghdr>.size + dstBytes.count + gateway.count)
+        header.rtm_index = index
+        header.rtm_flags = Int32(RTF_LLINFO)
+        header.rtm_addrs = Int32(RTA_DST) | Int32(RTA_GATEWAY)
+        return withUnsafeBytes(of: &header) { Array($0) } + dstBytes + gateway
+    }
+
+    func test_parse_IPv6Neighbour() {
+        let entry = ARPTableParser.parse(Data(makeIPv6("2001:db8::7"))).first
+        XCTAssertEqual(entry?.ipAddress, "2001:db8::7")
+        XCTAssertEqual(entry?.macAddress, "00:00:5e:00:53:01")
+    }
+
+    func test_parse_linkLocalIPv6_namesItsInterface() {
+        // Interface 1 is the loopback on every Apple system. The kernel may also write the index into the address itself.
+        XCTAssertEqual(ARPTableParser.parse(Data(makeIPv6("fe80::7", scope: 1))).first?.ipAddress, "fe80::7%lo0")
+        XCTAssertEqual(ARPTableParser.parse(Data(makeIPv6("fe80::7", embedded: 1))).first?.ipAddress, "fe80::7%lo0")
+        XCTAssertEqual(ARPTableParser.parse(Data(makeIPv6("fe80::7", index: 1))).first?.ipAddress, "fe80::7%lo0")
+        XCTAssertEqual(ARPTableParser.parse(Data(makeIPv6("fe80::7", scope: 65_000))).first?.ipAddress, "fe80::7%65000")
+    }
+
+    func test_parse_everyCutLength_doesNotCrash() {
+        for whole in [makeIPv6("fe80::7", scope: 1), makeEntry(ip: (192, 0, 2, 7), mac: realMAC)] {
+            for length in 0..<whole.count {
+                XCTAssertTrue(ARPTableParser.parse(Data(whole.prefix(length))).isEmpty)
+                // The message length agrees with the cut, so the addresses inside are what ends early.
+                guard length >= 2 else { continue }
+                var cut = Array(whole.prefix(length))
+                (cut[0], cut[1]) = (UInt8(length & 0xFF), UInt8(length >> 8))
+                _ = ARPTableParser.parse(Data(cut))
+            }
+        }
+    }
+
     // MARK: - ARPLookup
 
     func test_lookup_resolvedMAC_isReturned() {
