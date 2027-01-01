@@ -30,9 +30,11 @@ public enum ReverseDNSPacket {
         public var wildcards: [String]
         public var code: Int
         public var records: [Record]
+        /// False when a record could not be read; what came before it is kept.
+        public var isComplete: Bool
 
-        public init(names: [String] = [], wildcards: [String] = [], code: Int = 0, records: [Record] = []) {
-            (self.names, self.wildcards, self.code, self.records) = (names, wildcards, code, records)
+        public init(names: [String] = [], wildcards: [String] = [], code: Int = 0, records: [Record] = [], isComplete: Bool = true) {
+            (self.names, self.wildcards, self.code, self.records, self.isComplete) = (names, wildcards, code, records, isComplete)
         }
 
         public var answer: Answer { names.first.map(Answer.name) ?? .none }
@@ -58,14 +60,21 @@ public enum ReverseDNSPacket {
         guard bytes.count >= 12, word(bytes, 0) == id, bytes[2] & 0x80 != 0 else { return nil }
         var reply = Reply(code: Int(bytes[3] & 0x0F)), offset = 12
         for _ in 0..<word(bytes, 4) {
-            guard let next = name(bytes, at: offset)?.next, next + 4 <= bytes.count else { return reply.code == 0 ? nil : reply }
+            guard let next = name(bytes, at: offset)?.next, next + 4 <= bytes.count else {
+                reply.isComplete = false
+                return reply.code == 0 ? nil : reply
+            }
             offset = next + 4
         }
-        for (section, count) in zip(Record.Section.allCases, [word(bytes, 6), word(bytes, 8), word(bytes, 10)]) {
+        records: for (section, count) in zip(Record.Section.allCases, [word(bytes, 6), word(bytes, 8), word(bytes, 10)]) {
             for _ in 0..<count {
-                // What follows the answers, or an error code, may be broken without costing what came before.
                 guard let owner = name(bytes, at: offset), owner.next + 10 <= bytes.count, case let start = owner.next + 10,
-                      case let end = start + Int(word(bytes, owner.next + 8)), end <= bytes.count else { return section == .answer && reply.code == 0 ? nil : reply }
+                      case let end = start + Int(word(bytes, owner.next + 8)), end <= bytes.count else {
+                    reply.isComplete = false
+                    // Without an error code or a record, nothing was answered.
+                    if section == .answer, reply.code == 0, reply.records.isEmpty { return nil }
+                    break records
+                }
                 let type = word(bytes, owner.next), ttl = UInt32(word(bytes, owner.next + 4)) << 16 | UInt32(word(bytes, owner.next + 6))
                 reply.records.append(Record(section: section, owner: owner.text, type: type, ttl: ttl, text: text(bytes, start..<end, type: type)))
                 if section == .answer, reply.code == 0, type == 12, let found = name(bytes, at: start)?.text, !found.isEmpty {

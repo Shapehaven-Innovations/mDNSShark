@@ -8,7 +8,7 @@ protocol BonjourReceived {
     /// Browse values that differ from the resolved ones.
     var changedTXT: [String: String] { get }
     var interfaces: [String] { get }
-    /// When the device withdrew it during the scan.
+    /// When it went away during the scan: the device withdrew it, or the phone lost the network.
     var removedAt: Date? { get }
 }
 
@@ -20,7 +20,7 @@ extension BonjourReceived {
 
     var notes: [String] {
         [["local", "local.", "ssdp"].contains(domain) ? nil : "Domain \(domain)", interfaces.isEmpty ? nil : "Interface \(interfaces.joined(separator: ", "))",
-         removedAt.map { "Withdrawn \($0.formatted(date: .omitted, time: .shortened))" }].compactMap { $0 }
+         removedAt.map { "Not seen since \($0.formatted(date: .omitted, time: .shortened))" }].compactMap { $0 }
     }
 }
 

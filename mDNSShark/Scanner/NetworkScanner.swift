@@ -158,7 +158,7 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         /// Browse values that differ from the resolved ones.
         var changedTXT: [String: String] { (browseTXT ?? [:]).filter { key, value in resolvedTXT?[key].map { $0 != value } ?? false } }
         var interfaces: [String] = []
-        /// When the service was withdrawn during this scan.
+        /// When the service went away during this scan.
         var removedAt: Date?
         @Published var locationURL: URL? = nil
         /// Host name as received (e.g. "Users-MacBook-Pro.local."), kept for display. Set by a Bonjour resolve, the fallback resolver or an SSDP DNS-named LOCATION.
@@ -342,28 +342,33 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         bonjourBrowsers.append(browser)
     }
     
+    /// The changes alone give the whole list: the first call has every result as added, and a service that is also heard on another
+    /// interface, or sends another record, is changed.
     private func processBrowseResults(_ results: Set<NWBrowser.Result>, changes: Set<NWBrowser.Result.Change>, token: Int) {
-        for case .removed(let gone) in changes where !results.contains(where: { $0.endpoint == gone.endpoint }) {
-            guard case .service(let name, let type, let domain, _) = gone.endpoint else { continue }
-            DispatchQueue.main.async { self.noteRemoved(name: name, type: type, domain: domain, token: token) }
+        var found: [NWBrowser.Result] = [], gone: [NWBrowser.Result] = []
+        for change in changes {
+            switch change {
+            case .added(let result), .changed(_, let result, _): found.append(result)
+            case .removed(let result): if !results.contains(where: { $0.endpoint == result.endpoint }) { gone.append(result) }
+            case .identical: break
+            @unknown default: break
+            }
         }
-        for result in results {
-            switch result.endpoint {
-            case .service(let name, let type, let domain, _):
-                // Never surface this app's own Bonjour preflight probe
-                // (LocalNetworkPermissionGate.swift) as a discovered device.
+        guard !found.isEmpty || !gone.isEmpty else { return }
+        DispatchQueue.main.async { [found, gone] in
+            for result in found {
+                // Never surface this app's own Bonjour preflight probe (LocalNetworkPermissionGate.swift) as a discovered device.
                 // The prefix check tolerates the type with or without a trailing dot (devices have reported it undotted).
-                guard !type.hasPrefix("_mdnssharklnp._tcp"),
-                      !name.hasPrefix("_mdnssharklnp._tcp") else { continue }
+                guard case .service(let name, let type, let domain, _) = result.endpoint,
+                      !type.hasPrefix("_mdnssharklnp._tcp"), !name.hasPrefix("_mdnssharklnp._tcp") else { continue }
                 // The record's own bytes: its dictionary keeps only the last of equal keys.
                 var txt: Data?
                 if case .bonjour(let record) = result.metadata { txt = record.data }
-                let interfaces = result.interfaces.map(\.name)
-                DispatchQueue.main.async { [txt] in
-                    self.appendBrowsedService(name: name, type: type, domain: domain, token: token, txt: txt, interfaces: interfaces)
-                }
-            default:
-                break
+                self.appendBrowsedService(name: name, type: type, domain: domain, token: token, txt: txt, interfaces: result.interfaces.map(\.name))
+            }
+            for result in gone {
+                guard case .service(let name, let type, let domain, _) = result.endpoint else { continue }
+                self.noteRemoved(name: name, type: type, domain: domain, token: token)
             }
         }
     }
@@ -372,7 +377,7 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         devices.first { $0.serviceName == name && $0.serviceDomain == domain && $0.serviceType == type }
     }
 
-    /// Dates a service its device withdrew; the row stays. Main queue only.
+    /// Dates a service that went away; the row stays. Main queue only.
     func noteRemoved(name: String, type: String, domain: String, token: Int, at date: Date = Date()) {
         guard token == scanToken, isScanning, let device = row(name: name, type: type, domain: domain) else { return }
         device.removedAt = date

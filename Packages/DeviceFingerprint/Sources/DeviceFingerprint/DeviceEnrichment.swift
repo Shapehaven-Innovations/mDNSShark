@@ -1,6 +1,6 @@
 /// Where a piece of enrichment data came from; used only to order precedence
 /// when two sources disagree. Never shown to the user directly.
-public enum EnrichmentSource: Int, Comparable, Codable, Sendable {
+public enum EnrichmentSource: Int, Comparable, CaseIterable, Codable, Sendable {
     case ubiquitiDiscovery   // ground truth: the device told us
     case asusDiscovery       // ground truth: the device told us (ASUS infosvr)
     case jnapHnapDiscovery   // ground truth: the device told us (Linksys JNAP / HNAP)
@@ -14,6 +14,20 @@ public enum EnrichmentSource: Int, Comparable, Codable, Sendable {
     case reverseDNS          // the router's name for the address
     case ttlGuess            // weakest: IP TTL heuristic
     case samsungTV           // ground truth: the TV's own description
+
+    private static let byName = Dictionary(uniqueKeysWithValues: allCases.map { ("\($0)", $0) })
+
+    /// Saved by name, because the numbers are an order that changes when a source is added.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer(), name = try container.decode(String.self)
+        guard let source = Self.byName[name] else { throw DecodingError.dataCorruptedError(in: container, debugDescription: "Unknown source \(name)") }
+        self = source
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode("\(self)")
+    }
 
     public static func < (lhs: EnrichmentSource, rhs: EnrichmentSource) -> Bool {
         lhs.rawValue < rhs.rawValue

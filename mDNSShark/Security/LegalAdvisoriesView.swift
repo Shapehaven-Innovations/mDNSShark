@@ -13,6 +13,11 @@ struct LegalAdvisoriesView: View {
                 } icon: {
                     Image(systemName: "lock.shield.fill").foregroundColor(AppColors.secure)
                 }
+                Label {
+                    Text("The last values each scanned device sent are saved on this device and in your device backups. They can be names, models, serial numbers, page text, login banners, cookies and the router's public internet address. An exported CSV or JSON device list contains them.")
+                } icon: {
+                    Image(systemName: "internaldrive").foregroundColor(.secondary)
+                }
             }
 
             BoxSection("What findings mean") {

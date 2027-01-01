@@ -38,7 +38,7 @@ import DeviceFingerprint
 
     @Test func everyRowHasTheHeadersColumns() {
         let columns = DeviceListExport.csvHeader.components(separatedBy: ",").count
-        #expect(columns == 15)
+        #expect(columns == 21 && DeviceListExport.csvHeader.hasPrefix("shown_name,host_name,ipv4,ipv6,mac,manufacturer,type,inferred_os,open_ports,ports_note,first_seen,last_seen,saved_name,notes,network_notes,other_macs,"))
         #expect(rows(entry(device("nas", "192.168.1.30", ports: [22, 80])))[1].components(separatedBy: ",").count == columns)
     }
 
@@ -90,7 +90,7 @@ import DeviceFingerprint
         let list = f.vm.deviceListExport(inventory: inventory())
         #expect(list.entries.filter(\.isThisPhone).map(\.ipv4) == [["192.168.1.20"]])
         #expect(list.text().contains("(this phone)"))
-        #expect(list.csv().contains(",This phone\r\n"))
+        #expect(list.csv().contains(",This phone,,"))
         #expect(list.network == "192.168.1.0/24")
         #expect(list.scannedAt == f.start)
     }
@@ -123,6 +123,33 @@ import DeviceFingerprint
         #expect(text.contains("bad name · 192.168.1.30"))
         // An address that is also the name is not listed twice.
         #expect(!text.contains("192.168.1.31 · 192.168.1.31"))
+    }
+
+    @Test func everythingADeviceSentIsExported() throws {
+        func fact(_ label: String, _ value: String, _ part: DeviceFact.Part = .other, device: Bool = false) -> DeviceFact? {
+            DeviceFact(label: label, value: value, source: .portBanner, port: 80, part: part, isDeviceLabel: device)
+        }
+        var d = device("nas", "192.168.1.30", ports: [80])
+        d.facts = [fact("Title", "=HYPERLINK(1)"), fact("Set-Cookie", "sid=1", .header, device: true), fact("Body", String(repeating: "x", count: 5_000), .page)].compactMap { $0 }
+        d.bonjourServices = [BonjourService(serviceType: "_hap._tcp", serviceName: "Den", port: 51, txtRecords: ["md": "B"], changedTXT: ["md": "A"], interfaces: ["en0"])]
+        d.certificatesByPort = [443: TLSCertificateSummary(subjectCN: "nvr.example", issuerCN: "Acme CA", sha256: "aa", isSelfSigned: false, serial: "0a")]
+        (d.portStates.refused, d.portStates.timedOut, d.sweepRefusedPorts) = ([22], [8080], [23])
+        (d.macAddress, d.macs) = ("02:00:00:00:00:01", [SourcedValue(value: "02:00:00:00:00:01", source: .arpTableLookup), SourcedValue(value: "02:00:00:00:00:02", source: .netBIOS)])
+        let e = entry(d)
+        let line = rows(e)[1]
+        #expect(!line.contains(",=") && !line.contains(",\"=") && line.contains("Port 80, Title: =HYPERLINK(1)") && line.contains("02:00:00:00:00:02,22; 23,8080,"))
+        #expect(line.contains("_hap._tcp Den port 51: md: B; md (browse): A") && line.contains("443, Issued to: nvr.example; Issued by: Acme CA") && line.contains("Serial: 0a"))
+
+        let object = try #require(try JSONSerialization.jsonObject(with: export([e]).json()) as? [String: Any])
+        let json = try #require((object["devices"] as? [[String: Any]])?.first)
+        let details = try #require(json["details"] as? [[String: Any]])
+        #expect(details.contains { $0["label"] as? String == "Set-Cookie" && $0["value"] as? String == "sid=1" && $0["group"] as? String == "Port 80" && $0["cut"] as? Bool == false })
+        #expect(details.contains { $0["label"] as? String == "Body" && $0["cut"] as? Bool == true })
+        #expect((json["services"] as? [[String: Any]])?.first?["txt"] as? [String: String] == ["md": "B", "md (browse)": "A"])
+        let certificate = (json["certificates"] as? [[String: Any]])?.first
+        #expect(certificate?["port"] as? Int == 443 && (certificate?["certificate"] as? [String: Any])?["subjectCN"] as? String == "nvr.example")
+        #expect(json["closedPorts"] as? [Int] == [22, 23] && json["silentPorts"] as? [Int] == [8080] && json["otherMACs"] as? [String] == ["02:00:00:00:00:02"])
+        #expect(export([e]).text().hasSuffix("The CSV and JSON files also hold what each device sent."))
     }
 
     @Test func jsonRoundTripsDatesAsISO8601() throws {

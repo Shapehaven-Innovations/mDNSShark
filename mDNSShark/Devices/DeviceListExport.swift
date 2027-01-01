@@ -1,9 +1,29 @@
 // mDNSShark/Devices/DeviceListExport.swift
+import DeviceFingerprint
 import Foundation
 
 /// The device list as a user-started share: CSV for spreadsheets, JSON for tools, or plain text.
 struct DeviceListExport: Equatable {
     static let fileKind = "devices"
+
+    /// One received value under the group the device page shows it in.
+    struct Detail: Encodable, Equatable {
+        let group: String, label: String, value: String, cut: Bool
+    }
+
+    struct Service: Encodable, Equatable {
+        let type: String, name: String, domain: String, port: Int?, txt: [String: String], interfaces: [String], notSeenSince: Date?
+
+        init(_ service: BonjourService) {
+            (type, name, domain, interfaces, notSeenSince) = (service.serviceType, service.serviceName, service.domain, service.interfaces, service.removedAt)
+            port = service.port > 0 ? service.port : nil
+            txt = service.txtRecords.merging(service.changedTXT.map { ("\($0) (browse)", $1) }) { first, _ in first }
+        }
+    }
+
+    struct Certificate: Encodable, Equatable {
+        let port: Int, certificate: TLSCertificateSummary
+    }
 
     struct Entry: Encodable, Equatable {
         var shownName: String
@@ -24,6 +44,13 @@ struct DeviceListExport: Equatable {
         var savedName: String?
         var notes = ""
         var networkNotes: [String] = []
+        var otherMACs: [String] = []
+        var closedPorts: [Int] = []
+        /// Ports that never answered.
+        var silentPorts: [Int] = []
+        var services: [Service] = []
+        var certificates: [Certificate] = []
+        var details: [Detail] = []
     }
 
     var entries: [Entry]
@@ -32,7 +59,7 @@ struct DeviceListExport: Equatable {
     /// True when the list was made while a scan was still running.
     var scanRunning = false
 
-    static let csvHeader = "shown_name,host_name,ipv4,ipv6,mac,manufacturer,type,inferred_os,open_ports,ports_note,first_seen,last_seen,saved_name,notes,network_notes"
+    static let csvHeader = "shown_name,host_name,ipv4,ipv6,mac,manufacturer,type,inferred_os,open_ports,ports_note,first_seen,last_seen,saved_name,notes,network_notes,other_macs,closed_ports,silent_ports,services,certificates,details"
 
     static let earlierScan = "from earlier scan"
 
@@ -66,7 +93,13 @@ struct DeviceListExport: Equatable {
                 e.lastSeen.map(iso.string) ?? "",
                 ExportFile.csvField(e.savedName ?? ""),
                 ExportFile.csvField(e.notes),
-                list(e.networkNotes)
+                list(e.networkNotes),
+                list(e.otherMACs),
+                list(e.closedPorts.map(String.init)),
+                list(e.silentPorts.map(String.init)),
+                list(e.services.map(Self.line)),
+                list(e.certificates.map { "\($0.port), \(ReceivedDetails.lines($0.certificate).joined(separator: "; "))" }),
+                list(e.details.map { "\($0.group), \($0.label): \($0.value)" })
             ]
             out += cells.joined(separator: ",") + "\r\n"
         }
@@ -98,11 +131,18 @@ struct DeviceListExport: Equatable {
             lines.append("\"From earlier scan\" means this scan's probes did not finish, so the ports are from one of the last three scans.")
         }
         if scanRunning { lines.append("A scan was still running when this list was made.") }
+        lines.append("The CSV and JSON files also hold what each device sent.")
         return lines.joined(separator: "\n")
     }
 
     /// The ports tried on every probed device; likely cameras get a few more.
     static let portsChecked = PortScanner.ports(cameraHint: false).sorted()
+
+    private static func line(_ s: Service) -> String {
+        let domain = s.domain == "local." ? "" : " in \(s.domain)", port = s.port.map { " port \($0)" } ?? ""
+        let txt = s.txt.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }
+        return "\(s.type) \(s.name)\(domain)\(port)" + (txt.isEmpty ? "" : ": " + txt.joined(separator: "; "))
+    }
 
     private static func line(_ e: Entry) -> String {
         var name = e.isThisPhone ? "\(e.shownName) (this phone)" : e.shownName
@@ -140,6 +180,14 @@ extension DeviceListExport.Entry {
                   savedName: device.saved?.name,
                   notes: device.saved?.notes ?? "",
                   networkNotes: (isThisPhone ? ["This phone"] : []) + (enteredMAC == nil ? [] : ["MAC address entered by you"])
-                      + (device.isOnLocalSubnet == true ? [] : device.networkNote(ownCIDRs: ownCIDRs)))
+                      + (device.isOnLocalSubnet == true ? [] : device.networkNote(ownCIDRs: ownCIDRs)),
+                  otherMACs: device.otherMACs.map(\.value),
+                  closedPorts: device.sweepRefusedPorts.union(device.portStates.refused).subtracting(open).sorted(),
+                  silentPorts: Set(device.portStates.timedOut).subtracting(open).sorted(),
+                  services: device.bonjourServices.map(DeviceListExport.Service.init),
+                  certificates: device.certificatesByPort.sorted { $0.key < $1.key }.map { .init(port: $0.key, certificate: $0.value) },
+                  details: ReceivedDetails.groups(device.facts).flatMap { group in
+                      (group.main + group.more).map { .init(group: group.title, label: $0.label, value: $0.value, cut: $0.isCut) }
+                  })
     }
 }

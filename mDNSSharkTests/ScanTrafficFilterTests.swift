@@ -100,6 +100,13 @@ struct ScanTrafficFilterTests {
         #expect(ledger.filter().hides(packet()))
     }
 
+    @Test func aLinkLocalProbeIsHiddenWithoutItsInterface() {
+        let ledger = ScanTrafficLedger()
+        ledger.record(ip: "fe80::1%en0", port: 80, at: Self.probed)
+        #expect(ledger.probes().map(\.ip) == ["fe80::1"])
+        #expect(ledger.filter().hides(packet(to: "fe80::1", port: 80)) && !ledger.filter().hides(packet(to: "fe80::2", port: 80)))
+    }
+
     @Test func probesAreRecorded() async throws {
         let before = Date()
         _ = await withCheckedContinuation { done in

@@ -107,7 +107,7 @@ final class NetworkScanViewModel: ObservableObject {
     // The previous scan's results, shown for an address until this scan's probe of it answers, so a rescan does not blank enrichment.
     private var carriedEnrichmentsByIP: [String: Stamped<[DeviceEnrichment]>] = [:]
     /// What the user's login checks received, by row, and the MACs the row had. They outlive scans and go when another MAC shows up.
-    private var loginChecks: [UUID: (macs: Set<String>, facts: [DeviceFact])] = [:]
+    private var loginChecks: [UUID: (macs: Set<String>, facts: [DeviceFact], date: Date)] = [:]
     // UPnP friendly names by probed address, kept like `identityByIP` so a TV that is off during a rescan keeps its name for three scans.
     private var upnpNameByIP: [String: Stamped<String>] = [:]
     private var netBIOSNameByIP: [String: Stamped<String>] = [:]
@@ -532,11 +532,23 @@ final class NetworkScanViewModel: ObservableObject {
         let facts = received.facts()
         guard !facts.isEmpty else { return }
         let kept = received.hostKeySHA256 == nil ? (loginChecks[device.id]?.facts ?? []).filter { old in !facts.contains { $0.hasSameQuestion(as: old) } } : []
-        loginChecks[device.id] = (Self.macKeys([device.macAddress] + device.macs.map(\.value)), kept + facts)
+        loginChecks[device.id] = (Self.macKeys([device.macAddress] + device.macs.map(\.value)), kept + facts, Date())
         apply(raw: lastRaw)
     }
 
     private static func macKeys(_ macs: [String?]) -> Set<String> { Set(macs.compactMap { $0.flatMap(LANMatcher.normalizeMAC) }) }
+
+    /// What a login check of this row received and when, for the saved record.
+    func loginCheckToSave(_ id: UUID) -> (facts: [DeviceFact], date: Date)? { loginChecks[id].map { ($0.facts, $0.date) } }
+
+    /// Facts the rows at these addresses show that only an earlier scan received.
+    func earlierFacts(forAddresses addresses: Set<String>) -> Set<DeviceFact> {
+        let carried = addresses.subtracting(settledIPsThisScan).flatMap { carriedEnrichmentsByIP[$0]?.value ?? [] }
+            + routerDNS(addresses.compactMap { routerReplyByIP[$0] }.filter { $0.generation != scanGeneration }.map(\.value))
+        guard !carried.isEmpty else { return [] }
+        let fresh = addresses.flatMap { rawEnrichmentsByIP[$0] ?? [] } + routerDNS(addresses.compactMap { routerReplyByIP[$0] }.filter { $0.generation == scanGeneration }.map(\.value))
+        return Set(carried.flatMap(\.facts)).subtracting(fresh.flatMap(\.facts))
+    }
 
     /// The login check of this row, forgotten when none of its MACs is the one it had.
     private func loginCheck(of row: DiscoveredDevice, _ stored: [DeviceEnrichment]) -> [DeviceEnrichment] {
@@ -915,7 +927,7 @@ final class NetworkScanViewModel: ObservableObject {
                     newDevice.inferredOS = merged.inferredOS
                     newDevice.openPorts = merged.openPorts
                     newDevice.httpRedirectByPort = merged.httpRedirectByPort
-                    newDevice.facts = merged.facts
+                    (newDevice.facts, newDevice.notKept) = (merged.facts, merged.notKept)
                     newDevice.certificatesByPort = merged.certificatesByPort
                     (newDevice.macs, newDevice.manufacturers, newDevice.systems) = (merged.macs, merged.manufacturers, merged.systems)
                 }
@@ -1133,7 +1145,7 @@ final class NetworkScanViewModel: ObservableObject {
     private func routerDNS(_ replies: [ReverseDNSPacket.Reply]) -> [DeviceEnrichment] {
         func fact(_ label: String, _ value: String?) -> DeviceFact? { DeviceFact(label: label, value: value, source: .reverseDNS) }
         let facts = replies.flatMap { reply in
-            [fact("Answer", reply.code != 0 || (reply.names + reply.wildcards).isEmpty ? reply.codeText : nil)] + reply.wildcards.map { fact("Wildcard", $0) }
+            [fact(DeviceFact.incomplete, reply.isComplete ? nil : "Ends early"), fact("Answer", reply.code != 0 || (reply.names + reply.wildcards).isEmpty ? reply.codeText : nil)] + reply.wildcards.map { fact("Wildcard", $0) }
                 + reply.records.map { fact($0.typeText, "\($0.text.isEmpty ? "(empty)" : $0.text), for \($0.owner), TTL \($0.ttl)") }
         }.compactMap { $0 }
         return facts.isEmpty ? [] : [DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: nil, openPorts: [], source: .reverseDNS, facts: facts)]

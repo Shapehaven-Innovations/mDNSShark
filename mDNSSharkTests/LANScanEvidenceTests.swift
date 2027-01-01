@@ -250,6 +250,73 @@ struct LANScanEvidenceTests {
         #expect(f.vm.lanScanInput()?.macsHidden == false)   // next scan decides again
     }
 
+    private func sent(_ values: [(String, String)], ports: [Int] = [80], os: String? = nil) -> DeviceEnrichment {
+        DeviceEnrichment(mac: nil, manufacturer: nil, inferredOS: os, openPorts: ports, source: .portBanner,
+                         facts: values.compactMap { DeviceFact(label: $0.0, value: $0.1, source: .portBanner, port: 80) })
+    }
+
+    private func key(_ value: String) -> SSHLoginMethods.Received {
+        var received = SSHLoginMethods.Received()
+        (received.hostKeyType, received.hostKeySHA256) = ("ssh-ed25519", value)
+        return received
+    }
+
+    @Test func aProbedRowGivesWhatItSentAndACarriedValueIsNot() {
+        let f = LANFixture(), ip = "192.168.1.30", row = LANFixture.bonjour("192.168.1.30", host: "tv.local.", txt: ["md": "T1"])
+        f.vm.apply(raw: [row])
+        #expect(f.observation(ip)?.sent.facts == nil)
+        f.settle(ip, [sent([("Title", "NAS"), ("Server", "old")], os: "Linux")], refused: [22])
+        #expect(f.observation(ip)?.sent == LANLastObserved(system: "Linux", model: "T1", openPorts: [80], facts: f.vm.devices[0].facts, checkedAt: f.start))
+        #expect(f.vm.devices[0].facts.count == 2)
+        f.vm.resetForNewScan()
+        f.vm.seedScanStart(f.start + 60)
+        f.vm.apply(raw: [row])
+        // The page still shows the earlier values; the record gets nothing until this scan asked.
+        #expect(f.vm.devices[0].facts.count == 2 && f.observation(ip)?.sent.facts == nil)
+        f.settle(ip, [sent([("Title", "NAS 2")])], refused: [22])
+        #expect(f.observation(ip)?.sent.facts?.map(\.value) == ["NAS 2"])
+    }
+
+    @Test func aValueOfAnUnaskedAddressIsNotWritten() {
+        let f = LANFixture(), ip = "192.168.1.30", other = "192.168.1.31"
+        let row = LANFixture.bonjour(ip, host: "tv.local.")
+        row.resolvedAddresses = [ip, other]
+        f.vm.apply(raw: [row])
+        f.settle(ip, [sent([("Title", "A")])], refused: [22])
+        f.settle(other, [sent([("Server", "B")])], refused: [22])
+        f.vm.resetForNewScan()
+        f.vm.seedScanStart(f.start + 60)
+        f.vm.apply(raw: [row])
+        f.settle(ip, [sent([("Title", "A")])], refused: [22])
+        #expect(Set(f.vm.devices[0].facts.map(\.value)) == ["A", "B"] && f.observation(ip)?.sent.facts?.map(\.value) == ["A"])
+    }
+
+    @Test func aLoginCheckIsSavedApartAndOutlivesScans() {
+        let f = LANFixture(), ip = "192.168.1.30", row = LANFixture.bonjour("192.168.1.30", host: "tv.local.")
+        let network = LANNetwork(subnet: "192.168.1.0/24")
+        var records: [LANRecord] = []
+        func save() -> LANLastObserved? {
+            guard let o = f.observation(ip) else { return nil }
+            records = LANMatcher.reconcile([o], records: records, network: network, live: [o]).records
+            return records.first?.lastObserved
+        }
+        f.vm.apply(raw: [row])
+        f.settle(ip, [sent([("Title", "NAS")])], refused: [22])
+        f.vm.noteLoginCheck(key("AAA"), of: f.vm.devices[0])
+        let first = save()
+        #expect(first?.facts?.map(\.value) == ["NAS"] && first?.loginFacts?.map(\.value) == ["ssh-ed25519 SHA256:AAA"] && first?.loginCheckedAt != nil)
+        for n in 1...2 {
+            f.vm.resetForNewScan()
+            f.vm.seedScanStart(f.start + Double(n) * 60)
+            f.vm.apply(raw: [row])
+            f.settle(ip, [sent([("Title", "NAS \(n)")])], refused: [22])
+            let next = save()
+            #expect(next?.facts?.map(\.value) == ["NAS \(n)"] && next?.loginFacts == first?.loginFacts && next?.loginCheckedAt == first?.loginCheckedAt)
+        }
+        f.vm.noteLoginCheck(key("BBB"), of: f.vm.devices[0])
+        #expect(save()?.loginFacts?.map(\.value) == ["ssh-ed25519 SHA256:BBB"] && records.count == 1)
+    }
+
     @Test func aNameIsNilWhenItIsJustTheAddress() {
         let f = LANFixture()
         f.vm.apply(raw: [LANFixture.sweep("192.168.1.31")])

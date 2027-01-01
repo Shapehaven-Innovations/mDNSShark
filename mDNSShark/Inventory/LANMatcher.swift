@@ -76,10 +76,13 @@ struct LANObservation: Equatable {
     var isGateway: Bool
     /// Nil when this scan did not probe the device.
     var probed: LANProbeSnapshot?
+    /// What the device sent this scan; `name`, `ip`, `manufacturer` and `type` stay nil here.
+    var sent: LANLastObserved
 
     init(rowID: UUID = UUID(), name: String? = nil, ip: String? = nil, ipv4s: [String] = [], macs: [String] = [],
          hostNames: [String] = [], manufacturer: String? = nil, type: String? = nil, settled: Bool = true,
-         answered: Bool = true, seenAt: Date, isOwnPhone: Bool = false, isGateway: Bool = false, probed: LANProbeSnapshot? = nil) {
+         answered: Bool = true, seenAt: Date, isOwnPhone: Bool = false, isGateway: Bool = false, probed: LANProbeSnapshot? = nil,
+         sent: LANLastObserved = LANLastObserved()) {
         self.rowID = rowID
         self.name = name
         self.ip = ip
@@ -94,6 +97,7 @@ struct LANObservation: Equatable {
         self.isOwnPhone = isOwnPhone
         self.isGateway = isGateway
         self.probed = probed
+        self.sent = sent
     }
 }
 
@@ -581,6 +585,7 @@ enum LANMatcher {
         recs[j].identifiers = dedupe(recs[j].identifiers + owner.identifiers)
         recs[j].firstSeen = min(recs[j].firstSeen, owner.firstSeen)
         recs[j].lastSeen = max(recs[j].lastSeen, owner.lastSeen)
+        recs[j].lastObserved.fill(from: owner.lastObserved)
         absorb(owner, into: id, &recs)
     }
 
@@ -689,6 +694,7 @@ enum LANMatcher {
         r.lastObserved.ip = o.ip ?? ev.ips.first ?? r.lastObserved.ip
         r.lastObserved.manufacturer = o.manufacturer ?? r.lastObserved.manufacturer
         r.lastObserved.type = o.type ?? r.lastObserved.type
+        r.lastObserved.take(o.sent, probed: o.probed != nil)
         if o.isOwnPhone { r.ownPhone = true } else if r.isAddressEntry { r.ownPhone = nil }
         if let k = recs.firstIndex(where: { $0.id == id }) { recs[k] = r }
         for gone in doomed {
@@ -748,6 +754,7 @@ enum LANMatcher {
         var entry = LANRecord(firstSeen: obs.seenAt, lastSeen: obs.seenAt,
                               identifiers: [LANIdentifier(kind: .ip, value: ip, network: network)],
                               lastObserved: LANLastObserved(name: obs.name, ip: ip, manufacturer: obs.manufacturer, type: obs.type))
+        entry.lastObserved.take(obs.sent, probed: obs.probed != nil)
         for i in out.indices where !out[i].isAddressEntry && holds(out[i], ips: [ip], network) {
             out[i].identifiers.removeAll { $0.kind == .ip && $0.value == ip && compatible($0.network, network) }
             out[i].keptSeparate.append(entry.id)

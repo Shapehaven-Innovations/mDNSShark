@@ -64,10 +64,13 @@ enum SSHLoginCheck {
 }
 
 extension SSHLoginMethods.Received {
+    /// Marks what a tap received, apart from what a scan did.
+    static let factOrigin = "login check"
+
     /// The values as facts of the port that was asked.
     func facts(port: Int = 22) -> [DeviceFact] {
         func fact(_ label: String, _ value: String?, isDeviceLabel: Bool = false) -> DeviceFact? {
-            DeviceFact(label: label, value: value, source: .portBanner, port: port, origin: "login check", part: isDeviceLabel ? .header : .other, isDeviceLabel: isDeviceLabel)
+            DeviceFact(label: label, value: value, source: .portBanner, port: port, origin: Self.factOrigin, part: isDeviceLabel ? .header : .other, isDeviceLabel: isDeviceLabel)
         }
         let named = [fact("Host key", hostKeySHA256.map { "\(hostKeyType.map { "\($0) " } ?? "")SHA256:\($0)" }), fact("Login banner", banner), fact("Disconnect", disconnect),
                      fact("Partial success", partialSuccess ? "yes" : nil)]

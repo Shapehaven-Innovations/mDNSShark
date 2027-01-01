@@ -80,11 +80,19 @@ extension NetworkScanViewModel {
             .min { ($0.contains("@") ? 1 : 0, $0) < ($1.contains("@") ? 1 : 0, $1) }
         let name = [hostName, advertised, freshUPnPName(forAddresses: group), freshNetBIOSName(forAddresses: group),
                     freshRouterName(forAddresses: group)].compactMap { $0 }.first { $0 != row.ipAddress }
+        let probed = probeSnapshot(rows: ownRows, addresses: ownAddresses, enrichments: enrichments.map(\.1))
+        var sent = LANLastObserved()
+        if let check = loginCheckToSave(row.id) { (sent.loginFacts, sent.loginCheckedAt) = (DeviceFact.forSaving(check.facts, notKept: [:]), check.date) }
+        if probed != nil {
+            let earlier = earlierFacts(forAddresses: group), found = enrichments.flatMap(\.1.openPorts) + row.sweepOpenPorts
+            sent.facts = DeviceFact.forSaving(row.facts.filter { $0.origin != SSHLoginMethods.Received.factOrigin && !earlier.contains($0) }, notKept: row.notKept)
+            (sent.system, sent.model, sent.openPorts, sent.checkedAt) = (row.displayInferredOS, row.model, Set(found).sorted(), seenAt)
+        }
         return LANObservation(rowID: row.id, name: name, ip: row.ipAddress, ipv4s: group.filter { !$0.contains(":") }.sorted(),
                               macs: macs, hostNames: hostNames, manufacturer: row.manufacturer, type: row.deviceType.rawValue,
                               settled: group.contains { settledIPsThisScan.contains($0) }, answered: answered, seenAt: seenAt,
                               isOwnPhone: isOwnPhone, isGateway: row.isDefaultGateway == true,
-                              probed: probeSnapshot(rows: ownRows, addresses: ownAddresses, enrichments: enrichments.map(\.1)))
+                              probed: probed, sent: sent)
     }
 
     /// Nil unless a probe set ran on one of `addresses` this scan; carried results and skipped devices never count.

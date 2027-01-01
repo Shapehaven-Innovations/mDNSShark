@@ -11,7 +11,7 @@ enum ReceivedDetails {
     /// What one port or one protocol answer sent: the main values, and the rest behind a fold.
     struct Group: Identifiable, Equatable {
         let id: String
-        let title: String
+        var title: String
         var main: [DeviceFact]
         var more: [DeviceFact]
         /// "Port 80: 14 more, 1 cut".
@@ -98,6 +98,16 @@ enum ReceivedDetails {
         return key + rest(c.subject, without: ["Organization", "Unit"]) + rest(c.issuer, without: [], "Issuer: ") + extensions
     }
 
+    /// The card as lines, for an export.
+    static func lines(_ c: TLSCertificateSummary) -> [String] {
+        let day = ISO8601DateFormatter()
+        let first: [(String, String?)] = [("Issued to", c.subjectCN ?? "No common name"), ("Organization", named("Organization", in: c)), ("Unit", named("Unit", in: c)), ("Issued by", issuer(c)),
+                     ("Names", c.sans.isEmpty ? nil : c.sans.joined(separator: ", ")), ("Valid from", c.notBefore.map(day.string)), ("Valid until", c.notAfter.map(day.string)),
+                     ("SHA-256", c.sha256)]
+        return first.compactMap { label, value in value.map { "\(label): \($0)" } } + more(c).map { "\($0.label): \($0.value)" }
+            + c.chain.enumerated().flatMap { index, next in lines(next).map { "Chain \(index + 2), \($0)" } }
+    }
+
     static func isExpired(_ certificate: TLSCertificateSummary, now: Date) -> Bool { certificate.notAfter.map { $0 < now } ?? false }
 
     /// What iOS made of the certificate, nil when it was not checked.
@@ -109,6 +119,37 @@ enum ReceivedDetails {
             if let start = certificate.notBefore, start > now { return "Not verified by iOS: the certificate is not valid yet." }
             return "Not verified by iOS: self-signed or unknown issuer."
         case nil: return nil
+        }
+    }
+}
+
+/// What a saved device last sent, in the groups of the live page.
+struct SavedValues: View {
+    let values: LANLastObserved
+
+    var body: some View {
+        if let system = values.system { DetailRow(label: "System", value: system, literal: true) }
+        if let model = values.model { DetailRow(label: "Model", value: model, literal: true) }
+        if let ports = values.openPorts {
+            DetailRow(label: "Open ports", value: ports.isEmpty ? "None found" : ports.map(String.init).joined(separator: ", "), selectable: true)
+        }
+        ForEach(ReceivedDetails.groups(values.facts ?? [])) { ReceivedGroup(group: $0) }
+        ForEach(loginGroups) { ReceivedGroup(group: $0) }
+    }
+
+    /// Which scan the values of the card are from.
+    static func origin(_ values: LANLastObserved) -> String {
+        guard let checked = values.checkedAt else { return "These are the values from the last scan that heard this device." }
+        return "Name, address, manufacturer and type are from the last scan that heard this device. System, model, open ports and the values below them are from the last scan that checked it, "
+            + "\(checked.formatted(date: .abbreviated, time: .shortened))."
+    }
+
+    private var loginGroups: [ReceivedDetails.Group] {
+        let date = values.loginCheckedAt.map { ", checked \($0.formatted(date: .abbreviated, time: .shortened))" } ?? ""
+        return ReceivedDetails.groups(values.loginFacts ?? []).map { group in
+            var group = group
+            group.title = "SSH\(date)"
+            return group
         }
     }
 }
@@ -131,7 +172,7 @@ struct ReceivedDetailsCard: View {
     }
 }
 
-private struct ReceivedGroup: View {
+struct ReceivedGroup: View {
     let group: ReceivedDetails.Group
 
     var body: some View {
