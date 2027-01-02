@@ -9,10 +9,10 @@ struct FCCInfoView: View {
             VStack(spacing: 20) {
                 VStack(spacing: 8) {
                     Text("The box shows what the maker chose to tell you")
-                        .font(.title2.bold())
+                        .font(.pageTitle)
                         .accessibilityAddTraits(.isHeader)
                     Text("The public test file can show more. The FCC ID opens it.")
-                        .font(.body).foregroundStyle(.secondary)
+                        .font(.rowText).foregroundStyle(.secondary)
                 }
                 .multilineTextAlignment(.center)
                 feature("wifi", "What else can it talk to?",
@@ -24,7 +24,7 @@ struct FCCInfoView: View {
                 feature("building.2", "Who filed it?",
                         "The company behind the filing, which may be the maker of an unbranded product.")
                 Text("Makers may keep parts private. A filing cannot show firmware version, open ports or known flaws.")
-                    .font(.body).foregroundStyle(.secondary)
+                    .font(.rowText).foregroundStyle(.secondary)
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
@@ -36,7 +36,7 @@ struct FCCInfoView: View {
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 10) {
                 Text("Use it on devices you own or are authorized to inspect.")
-                    .font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .font(.rowText).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 Button { dismiss() } label: {
                     Text("Done").fontWeight(.semibold).frame(maxWidth: .infinity)
                 }
@@ -52,11 +52,11 @@ struct FCCInfoView: View {
 
     private func feature(_ symbol: String, _ title: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 14) {
-            Image(systemName: symbol).font(.title2).foregroundStyle(AppColors.info)
+            Image(systemName: symbol).font(.rowIcon).foregroundStyle(AppColors.info)
                 .frame(width: 36).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body.bold())
-                Text(text).font(.body).foregroundStyle(.secondary)
+                Text(title).font(.featureTitle)
+                Text(text).font(.rowText).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

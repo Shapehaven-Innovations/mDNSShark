@@ -69,13 +69,13 @@ struct FCCEntryView: View {
     private var idField: some View {
         VStack(alignment: .leading, spacing: 8) {
             TextField("FCC ID", text: $text)
-                .font(.title3.monospaced().weight(.semibold))
+                .font(.pageCode)
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
                 .padding(14)
                 .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
                 .onSubmit(save)
-            if let errorMessage { Text(errorMessage).font(.body).foregroundStyle(AppColors.criticalText) }
+            if let errorMessage { Text(errorMessage).font(.rowText).foregroundStyle(AppColors.criticalText) }
         }
     }
 
@@ -98,7 +98,7 @@ struct FCCEntryView: View {
             }
         }
         VStack(alignment: .leading, spacing: 8) {
-            Text("Where to find it").font(.body.weight(.semibold))
+            Text("Where to find it").font(.rowTitle)
             bullet("Sticker on the underside or back")
             bullet("Manual, box, or inside the battery door")
             bullet("Devices with screens: Settings, then About or Regulatory")
@@ -125,7 +125,7 @@ struct FCCEntryView: View {
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).font(.body).foregroundStyle(.secondary)
+        Text(text).font(.rowText).foregroundStyle(.secondary)
     }
 
     private func bullet(_ text: String) -> some View {

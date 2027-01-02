@@ -5,7 +5,6 @@ import DeviceFingerprint
 /// One live Bluetooth peripheral in the Devices list.
 /// `now` comes from the list's single TimelineView: a TimelineView inside every List cell kept the main thread busy, so the list could not scroll.
 struct BLEPeripheralRowView: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let peripheral: BLEPeripheral
     let now: Date
     /// Nil for a row that is already saved.
@@ -16,23 +15,21 @@ struct BLEPeripheralRowView: View {
         HStack(spacing: 12) {
             AdaptiveRow(spacing: 12) {
                 // Only the icon dims, so the text keeps full contrast.
-                Image(systemName: peripheral.icon).font(.title2).foregroundColor(AppColors.info).frame(width: dynamicTypeSize.isAccessibilitySize ? nil : 36)
-                    .opacity(dim ? Self.dimmedIconOpacity : 1)
-                    .accessibilityHidden(true)
+                RowIcon(systemName: peripheral.icon, opacity: dim ? Self.dimmedIconOpacity : 1)
                 VStack(alignment: .leading, spacing: 2) {
                     AdaptiveRow(spacing: 6) {
-                        Text(peripheral.displayName).font(.body.weight(.semibold))
-                        Image(systemName: BluetoothSymbol.name).font(.caption).foregroundColor(AppColors.info)
+                        Text(peripheral.displayName).font(.rowTitle)
+                        Image(systemName: BluetoothSymbol.name).font(.rowMark).foregroundColor(AppColors.info)
                             .accessibilityLabel("Bluetooth")
                     }
                     Text(Self.detailLine(company: peripheral.parsed.companyName, typeLabel: peripheral.typeLabel, readings: peripheral.parsed.sensor?.summary ?? [],
                                          connection: peripheral.connectionTexts, rssi: peripheral.hasSignal ? peripheral.rssi : nil, distance: peripheral.distance.label,
                                          lastSeenSeconds: dim ? max(0, Int(now.timeIntervalSince(peripheral.lastSeen))) : nil))
-                        .font(.body).foregroundColor(.secondary)
+                        .font(.rowText).foregroundColor(.secondary)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary).accessibilityHidden(true)
+            Image(systemName: "chevron.right").font(.rowMark).foregroundColor(.secondary).accessibilityHidden(true)
         }
         .frame(minHeight: 44)
         .contentShape(Rectangle())
@@ -66,7 +63,6 @@ struct BLEPeripheralRowView: View {
 
 /// A saved Bluetooth device that is not advertising nearby right now.
 struct BLESavedDeviceRowView: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let device: BLESavedDevice
     /// The other saved entries this one can be merged into.
     var mergeTargets: [BLESavedDevice] = []
@@ -79,18 +75,16 @@ struct BLESavedDeviceRowView: View {
     var body: some View {
         AdaptiveRow(spacing: 12) {
             // Only the icon dims, so the text keeps full contrast.
-            Image(systemName: device.icon).font(.title2).foregroundColor(AppColors.info).frame(width: dynamicTypeSize.isAccessibilitySize ? nil : 36)
-                .opacity(BLEPeripheralRowView.dimmedIconOpacity)
-                .accessibilityHidden(true)
+            RowIcon(systemName: device.icon, opacity: BLEPeripheralRowView.dimmedIconOpacity)
             VStack(alignment: .leading, spacing: 2) {
                 AdaptiveRow(spacing: 6) {
-                    Text(device.displayName).font(.body.weight(.semibold))
-                    Image(systemName: BluetoothSymbol.name).font(.caption).foregroundColor(AppColors.info)
+                    Text(device.displayName).font(.rowTitle)
+                    Image(systemName: BluetoothSymbol.name).font(.rowMark).foregroundColor(AppColors.info)
                         .accessibilityLabel("Bluetooth")
                 }
                 let line = BLEPeripheralRowView.companyLine(company: device.companyName, typeLabel: device.typeLabel)
-                if !line.isEmpty { Text(line).font(.body).foregroundColor(.secondary) }
-                Text(Self.notSeenText).font(.body).foregroundColor(.secondary)
+                if !line.isEmpty { Text(line).font(.rowText).foregroundColor(.secondary) }
+                Text(Self.notSeenText).font(.rowText).foregroundColor(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

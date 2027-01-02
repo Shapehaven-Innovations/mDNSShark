@@ -46,16 +46,16 @@ struct BLEPeripheralDetailView: View {
         CardView {
             VStack(alignment: .leading, spacing: 12) {
                 AdaptiveRow {
-                    Image(systemName: p.icon).font(.largeTitle).foregroundColor(AppColors.info)
+                    Image(systemName: p.icon).font(.pageIcon).foregroundColor(AppColors.info)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(p.displayName).font(.title2.bold())
+                        Text(p.displayName).font(.pageTitle)
                         if let company = p.parsed.companyName { Text(company).foregroundColor(.secondary) }
-                        if p.kind != .unknown { Text(p.typeLabel).font(.body).foregroundColor(.secondary) }
+                        if p.kind != .unknown { Text(p.typeLabel).font(.rowText).foregroundColor(.secondary) }
                         TimelineView(.periodic(from: .now, by: 1)) { context in
                             if p.lifecycle(now: context.date) != .live || !isLive {
                                 Text("Last seen \(max(0, Int(context.date.timeIntervalSince(p.lastSeen)))) s ago")
-                                    .font(.body).foregroundColor(.secondary)
+                                    .font(.rowText).foregroundColor(.secondary)
                             }
                         }
                     }
@@ -89,7 +89,7 @@ struct BLEPeripheralDetailView: View {
             Button(role: .destructive) { confirmingForget = true } label: { Text("Forget").tapTarget() }
                 .accessibilityHint("Removes this Bluetooth device from Devices")
         }
-        .font(.body)
+        .font(.rowText)
         .confirmationDialog(BLESavedDeviceRowView.forgetConfirmation(name: bluetoothVM.saved.first { $0.id == savedID }?.displayName ?? "this device"),
                             isPresented: $confirmingForget, titleVisibility: .visible) {
             Button("Forget", role: .destructive) {

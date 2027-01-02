@@ -72,17 +72,17 @@ struct DeviceDetailView: View {
                     CardView {
                         VStack(alignment: .leading, spacing: 12) {
                             AdaptiveRow {
-                                Image(systemName: record.offlineIcon).font(.largeTitle).foregroundColor(AppColors.info)
+                                Image(systemName: record.offlineIcon).font(.pageIcon).foregroundColor(AppColors.info)
                                     .opacity(LANSavedRowView.dimmedIconOpacity)
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(verbatim: record.offlineTitle).font(.title2.bold())
+                                    Text(verbatim: record.offlineTitle).font(.pageTitle)
                                     if let host = record.offlineRawHost {
-                                        Text(verbatim: host).font(.body).foregroundColor(.secondary)
+                                        Text(verbatim: host).font(.rowText).foregroundColor(.secondary)
                                     }
-                                    if record.known == false { AppBadge(text: "Unrecognized", color: AppColors.Badge.critical, sizedFor: AppBadge.deviceTexts) }
+                                    if record.known == false { AppBadge.unrecognized }
                                     if !lanInventory.otherNetworkIDs(among: [record], cidr: scanVM.networkCIDR).isEmpty {
-                                        Text(verbatim: record.subnetsText).font(.body.monospaced()).foregroundColor(.secondary)
-                                        AppBadge(text: "Other network", color: AppColors.Badge.neutral, sizedFor: AppBadge.deviceTexts)
+                                        Text(verbatim: record.subnetsText).font(.rowCode).foregroundColor(.secondary)
+                                        AppBadge.otherNetwork
                                     }
                                     Text(lanInventory.possiblyLiveRecordIDs(liveRowIDs: scanVM.devices.map(\.id)).contains(record.id)
                                          ? LANSavedRowView.maybeLiveText : BLESavedDeviceRowView.notSeenText).foregroundColor(.secondary)
@@ -95,9 +95,9 @@ struct DeviceDetailView: View {
                                 Button { editing = true } label: { Text("Edit").tapTarget() }.disabled(savedOnlyAvailability != .available)
                                 Button(role: .destructive) { confirmingForget = true } label: { Text("Reset").tapTarget() }.disabled(!lanInventory.isWritable)
                             }
-                            .font(.body)
+                            .font(.rowText)
                             if case .disabled(let reason) = savedOnlyAvailability {
-                                Text(reason).font(.body).foregroundColor(.secondary)
+                                Text(reason).font(.rowText).foregroundColor(.secondary)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -114,8 +114,8 @@ struct DeviceDetailView: View {
                             if record.typeOverride != nil { DetailRow(label: "Type", value: record.offlineType.label) }
                             if !record.notes.isEmpty {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("Notes").foregroundColor(.secondary).font(.body)
-                                    Text(record.notes).font(.body).textSelection(.enabled)
+                                    Text("Notes").foregroundColor(.secondary).font(.rowText)
+                                    Text(record.notes).font(.rowText).textSelection(.enabled)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                             }
@@ -134,7 +134,7 @@ struct DeviceDetailView: View {
                             DetailRow(label: "Manufacturer", value: record.lastObserved.manufacturer ?? "Unknown")
                             if let type = record.lastObserved.type.flatMap(DeviceType.init(rawValue:)), type != .unknown { DetailRow(label: "Type", value: type.label) }
                             SavedValues(values: record.lastObserved)
-                            Text(SavedValues.origin(record.lastObserved)).font(.body).foregroundColor(.secondary)
+                            Text(SavedValues.origin(record.lastObserved)).font(.rowText).foregroundColor(.secondary)
                         }
                     }
                 }
@@ -177,24 +177,24 @@ struct DeviceDetailView: View {
                 CardView {
                     VStack(alignment: .leading, spacing: 12) {
                         AdaptiveRow {
-                            Image(systemName: device.shownIcon).font(.largeTitle)
+                            Image(systemName: device.shownIcon).font(.pageIcon)
                                 .foregroundColor(SecurityStatus.of(findings: device.securityFindings, coverage: device.probeCoverage).color)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(device.shownName).font(.title2.bold())
+                                Text(device.shownName).font(.pageTitle)
                                 if device.saved?.name != nil, device.hostname != device.ipAddress {
-                                    Text(verbatim: device.hostname).font(.body).foregroundColor(.secondary)
+                                    Text(verbatim: device.hostname).font(.rowText).foregroundColor(.secondary)
                                 }
                                 Text(device.ipAddress).foregroundColor(.secondary)
                                 ForEach(device.addressNotes(isOwnPhone: device.isOwnPhone(ownKeys: scanVM.ownAddressMatchKeys), ownCIDRs: scanVM.ownSubnetCIDRs), id: \.self) {
-                                    Text($0).font(.body).foregroundColor(.secondary)
+                                    Text($0).font(.rowText).foregroundColor(.secondary)
                                 }
-                                if device.isMarkedUnrecognized { AppBadge(text: "Unrecognized", color: AppColors.Badge.critical, sizedFor: AppBadge.deviceTexts) }
+                                if device.isMarkedUnrecognized { AppBadge.unrecognized }
                                 if device.isOnLocalSubnet == false {
-                                    AppBadge(text: "Other network", color: AppColors.Badge.neutral, sizedFor: AppBadge.deviceTexts)
+                                    AppBadge.otherNetwork
                                     Text("Not on the network you are connected to, so it may not be reachable directly.")
-                                        .font(.body).foregroundColor(.secondary)
+                                        .font(.rowText).foregroundColor(.secondary)
                                 }
-                                if let os = system.name { Text(os).font(.body).foregroundColor(.secondary) }
+                                if let os = system.name { Text(os).font(.rowText).foregroundColor(.secondary) }
                             }
                             Spacer()
                         }
@@ -214,13 +214,13 @@ struct DeviceDetailView: View {
                         DetailRow(label: "MAC Address", value: device.macDisplay(isOwnPhone: isOwnPhone),
                                   whole: device.macAddress != nil || (isOwnPhone && device.saved?.enteredMAC != nil))
                         if isOwnPhone, device.macAddress == nil, device.saved?.enteredMAC == nil {
-                            Text(DiscoveredDevice.ownMACPointer).font(.body).foregroundColor(.secondary)
+                            Text(DiscoveredDevice.ownMACPointer).font(.rowText).foregroundColor(.secondary)
                         }
                         if let note = device.missingMACNote(isOwnPhone: isOwnPhone, macsListed: scanVM.arpListedMACs) {
-                            Text(note).font(.body).foregroundColor(.secondary)
+                            Text(note).font(.rowText).foregroundColor(.secondary)
                         }
                         if let note = device.macNote(vendorLookup: { OUIDatabase.shared.manufacturer(for: $0) }) {
-                            Text(note).font(.body).foregroundColor(.secondary)
+                            Text(note).font(.rowText).foregroundColor(.secondary)
                         }
                         otherValues("MAC Address", device.otherMACs, whole: true)
                         DetailRow(label: "Manufacturer", value: device.manufacturer ?? (device.hasLocallyAdministeredMAC ? "Unknown (private MAC)" : "Unknown"))
@@ -229,9 +229,9 @@ struct DeviceDetailView: View {
                         if let chip = device.chipMaker { DetailRow(label: "Network chip", value: chip) }
                         otherValues("Manufacturer", device.otherManufacturers)
                         if let type = device.typeText { DetailRow(label: "Type", value: type) }
-                        if device.isApplianceMaker { Text("Appliance maker (vendor name is on the appliance list)").font(.body).foregroundColor(.secondary) }
+                        if device.isApplianceMaker { Text("Appliance maker (vendor name is on the appliance list)").font(.rowText).foregroundColor(.secondary) }
                         DetailRow(label: "Inferred OS", value: system.name ?? "Unknown")
-                        if let reason = system.reason { Text(reason).font(.body).foregroundColor(.secondary) }
+                        if let reason = system.reason { Text(reason).font(.rowText).foregroundColor(.secondary) }
                         otherValues("System", device.otherSystems)
                         if let time = device.replyTimeText, !isOwnPhone { DetailRow(label: "Reply time", value: time) }
                         ForEach(device.routerNames, id: \.self) { DetailRow(label: "Router DNS name", value: $0, selectable: true) }
@@ -253,10 +253,10 @@ struct DeviceDetailView: View {
                 TitledCard(title: "Network") {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(device.networkNote(ownCIDRs: scanVM.ownSubnetCIDRs), id: \.self) { line in
-                            Text(verbatim: line).font(.body).textSelection(.enabled)
+                            Text(verbatim: line).font(.rowText).textSelection(.enabled)
                         }
                         if device.isDefaultGateway == true, scanVM.arpAnswersForAll {
-                            Text("Every address on this network answers ARP, so silent devices cannot be told apart.").font(.body)
+                            Text("Every address on this network answers ARP, so silent devices cannot be told apart.").font(.rowText)
                         }
                     }
                 }
@@ -308,7 +308,7 @@ struct DeviceDetailView: View {
                 .padding(.horizontal, 16)
             if showsAdvisories {
                 CardView { findingRows(advisories).frame(maxWidth: .infinity, alignment: .leading) }
-                Text(SecurityFinding.advisoryNote).font(.body).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.top, 8)
+                Text(SecurityFinding.advisoryNote).font(.rowText).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.top, 8)
             }
         }
     }
@@ -326,9 +326,9 @@ struct DeviceDetailView: View {
                     .disabled(!lanInventory.isWritable)
             }
         }
-        .font(.body)
+        .font(.rowText)
         if case .disabled(let reason) = availability {
-            Text(reason).font(.body).foregroundColor(.secondary)
+            Text(reason).font(.rowText).foregroundColor(.secondary)
         }
     }
 
@@ -356,15 +356,15 @@ struct DeviceDetailView: View {
                 if device.shownType != device.deviceType, let type = device.typeText { DetailRow(label: "Type", value: type) }
                 if let notes = device.saved?.notes, !notes.isEmpty {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Notes").foregroundColor(.secondary).font(.body)
-                        Text(notes).font(.body).textSelection(.enabled)
+                        Text("Notes").foregroundColor(.secondary).font(.rowText)
+                        Text(notes).font(.rowText).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
                 if let record {
                     DetailRow(label: "First seen", value: when(record.firstSeen))
                     DetailRow(label: "Last seen", value: when(record.lastSeen))
-                    Text("Last seen is the last scan that heard this device.").font(.body).foregroundColor(.secondary)
+                    Text("Last seen is the last scan that heard this device.").font(.rowText).foregroundColor(.secondary)
                     lastChange(record)
                     DetailRow(label: "Matched by", value: matched)
                     ForEach(Array(record.identifiers.enumerated()), id: \.offset) { _, id in
@@ -372,10 +372,10 @@ struct DeviceDetailView: View {
                     }
                     if device.saved?.byAddress == true {
                         Text("This device reported no MAC address or host name. If your router gives \(device.ipAddress) to another device, this name follows the address.")
-                            .font(.body).foregroundColor(.secondary)
+                            .font(.rowText).foregroundColor(.secondary)
                     }
                 } else {
-                    Text("Not saved yet. Naming this device saves it.").font(.body).foregroundColor(.secondary)
+                    Text("Not saved yet. Naming this device saves it.").font(.rowText).foregroundColor(.secondary)
                 }
                 if isOwnPhone, device.macAddress == nil {
                     if let entered = device.saved?.enteredMAC {
@@ -383,7 +383,7 @@ struct DeviceDetailView: View {
                     }
                 } else if lanInventory.macsHidden, let record, !record.identifiers.contains(where: { $0.kind == .mac && LANMatcher.normalizeMAC($0.value) != nil }) {
                     Text("MAC addresses are not available on this network or iOS version.")
-                        .font(.body).foregroundColor(.secondary)
+                        .font(.rowText).foregroundColor(.secondary)
                 }
             }
         }
@@ -402,9 +402,9 @@ struct DeviceDetailView: View {
         let summary = PortsAndServices(device: device)
         return TitledCard(title: "Ports and Services") {
             VStack(alignment: .leading, spacing: 10) {
-                if device.probeCoverage == .probed { RecheckButton(device: device).font(.body).buttonStyle(.borderless).frame(minHeight: 44) }
+                if device.probeCoverage == .probed { RecheckButton(device: device).font(.rowText).buttonStyle(.borderless).frame(minHeight: 44) }
                 if summary.isEmpty {
-                    Text("No open or advertised ports.").font(.body).foregroundColor(.secondary)
+                    Text("No open or advertised ports.").font(.rowText).foregroundColor(.secondary)
                 }
                 ForEach(summary.rows) { row in
                     if let draft = DevicePortRequest.draft(for: row, device: device) {
@@ -412,7 +412,7 @@ struct DeviceDetailView: View {
                             // The button takes the place of "Open Port", which it implies; stacked there is room for both.
                             portLine(row, state: dynamicTypeSize.isAccessibilitySize ? row.stateText : row.detail ?? "")
                             Button("New request") { openRequest = .prepared(draft, note: nil) }
-                                .font(.body.weight(.semibold)).buttonStyle(.borderless).fixedSize(horizontal: false, vertical: true)
+                                .font(.rowTitle).buttonStyle(.borderless).fixedSize(horizontal: false, vertical: true)
                                 .frame(minHeight: 44)
                                 .accessibilityLabel("New request to open port \(String(row.port ?? 0))")
                         }
@@ -420,12 +420,12 @@ struct DeviceDetailView: View {
                         portLine(row, state: row.stateText)
                     }
                 }
-                ForEach(summary.notes, id: \.self) { Text($0).font(.body) }
+                ForEach(summary.notes, id: \.self) { Text($0).font(.rowText) }
                 if !device.bonjourServices.isEmpty {
                     DisclosureGroup {
                         bonjourDetails(device.bonjourServices)
                     } label: {
-                        Text("Bonjour details").font(.body)
+                        Text("Bonjour details").font(.rowText)
                     }
                 }
             }
@@ -441,15 +441,15 @@ struct DeviceDetailView: View {
         return layout {
             // Side by side an empty column keeps the others aligned; stacked it would only be a blank line.
             if !stacked || row.portText != nil {
-                Text(verbatim: row.portText ?? "").font(.body.weight(.semibold))
+                Text(verbatim: row.portText ?? "").font(.rowTitle)
                     .frame(minWidth: 76, alignment: .leading)
             }
             if !stacked || !row.serviceTypes.isEmpty {
-                Text(verbatim: row.serviceTypes.joined(separator: ", ")).font(.body)
+                Text(verbatim: row.serviceTypes.joined(separator: ", ")).font(.rowText)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if !state.isEmpty {
-                Text(verbatim: state).font(.body).foregroundColor(.secondary)
+                Text(verbatim: state).font(.rowText).foregroundColor(.secondary)
                     .multilineTextAlignment(stacked ? .leading : .trailing)
                     // An empty column in the middle gives its room to the state.
                     .layoutPriority(row.serviceTypes.isEmpty ? 1 : 0)
@@ -464,13 +464,13 @@ struct DeviceDetailView: View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(services) { svc in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(svc.serviceType).font(.body.weight(.semibold))
-                    Text(svc.serviceName).font(.body).foregroundColor(.secondary)
-                    if svc.port > 0 { Text("Advertised port \(String(svc.port))").font(.body).foregroundColor(.secondary) }
+                    Text(svc.serviceType).font(.rowTitle)
+                    Text(svc.serviceName).font(.rowText).foregroundColor(.secondary)
+                    if svc.port > 0 { Text("Advertised port \(String(svc.port))").font(.rowText).foregroundColor(.secondary) }
                     if svc.serviceType == "_matterc._udp", let dt = svc.txtRecords["DT"], let name = BonjourTypeCatalog.matterDeviceTypeName(dt) {
-                        Text(verbatim: "Matter device type: \(name) (DT \(dt))").font(.body).foregroundColor(.secondary)
+                        Text(verbatim: "Matter device type: \(name) (DT \(dt))").font(.rowText).foregroundColor(.secondary)
                     }
-                    ForEach(svc.notes + svc.txtLines, id: \.self) { Text(verbatim: $0).font(.body).foregroundColor(.secondary) }
+                    ForEach(svc.notes + svc.txtLines, id: \.self) { Text(verbatim: $0).font(.rowText).foregroundColor(.secondary) }
                 }
                 if svc.id != services.last?.id { Divider() }
             }

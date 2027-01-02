@@ -19,7 +19,7 @@ struct BluetoothAccessView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             content
-            Text(Self.footer).font(.body).foregroundColor(.secondary)
+            Text(Self.footer).font(.rowText).foregroundColor(.secondary)
                 .frame(maxWidth: .infinity, alignment: .center)
                 .multilineTextAlignment(.center)
         }
@@ -32,11 +32,11 @@ struct BluetoothAccessView: View {
         case .undetermined:
             CardView {
                 VStack(spacing: 12) {
-                    Image(systemName: BluetoothSymbol.name).font(.largeTitle).foregroundColor(AppColors.info)
+                    Image(systemName: BluetoothSymbol.name).font(.pageIcon).foregroundColor(AppColors.info)
                         .accessibilityHidden(true)
-                    Text(Self.undeterminedTitle).font(.body.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                    Text(Self.undeterminedBody).font(.body).foregroundColor(.secondary).multilineTextAlignment(.center)
-                    Text(Self.undeterminedNote).font(.body).foregroundColor(.secondary).multilineTextAlignment(.center)
+                    Text(Self.undeterminedTitle).font(.rowTitle).accessibilityAddTraits(.isHeader)
+                    Text(Self.undeterminedBody).font(.rowText).foregroundColor(.secondary).multilineTextAlignment(.center)
+                    Text(Self.undeterminedNote).font(.rowText).foregroundColor(.secondary).multilineTextAlignment(.center)
                     // Large control size keeps the button at least 44 pt tall.
                     Button(Self.allowButton, action: onAllow).buttonStyle(.borderedProminent).controlSize(.large)
                         .accessibilityHint("Shows the system Bluetooth permission prompt, then scans nearby")
@@ -61,7 +61,7 @@ struct BluetoothAccessView: View {
     private func banner(_ text: String, symbol: String, settings: Bool) -> some View {
         HStack {
             Image(systemName: symbol).foregroundColor(AppColors.warning).accessibilityHidden(true)
-            Text(text).font(.body).foregroundColor(.primary)
+            Text(text).font(.rowText).foregroundColor(.primary)
             Spacer()
             if settings {
                 // The 44 pt frame sits inside the label so the whole area takes the tap.
@@ -70,7 +70,7 @@ struct BluetoothAccessView: View {
                 } label: {
                     Text("Open Settings").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                 }
-                .font(.body)
+                .font(.rowText)
             }
         }
         .padding(10)

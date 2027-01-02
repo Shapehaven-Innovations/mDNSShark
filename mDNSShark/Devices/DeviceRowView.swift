@@ -115,18 +115,17 @@ struct DeviceRowLayout<Second: View, Third: View>: View {
     var body: some View {
         let stacked = dynamicTypeSize.isAccessibilitySize
         AdaptiveRow(spacing: 12) {
-            Image(systemName: icon).font(.title2).foregroundStyle(iconColor).opacity(iconOpacity)
-                .frame(width: stacked ? nil : 36).accessibilityHidden(true)
+            RowIcon(systemName: icon, color: iconColor, opacity: iconOpacity)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
-                    Text(verbatim: title).font(.body.weight(.semibold)).foregroundStyle(Color.primary)
+                    Text(verbatim: title).font(.rowTitle).foregroundStyle(Color.primary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if !stacked { pill }
                 }
                 second
                 third
             }
-            .font(.body).foregroundStyle(.secondary)
+            .font(.rowText).foregroundStyle(.secondary)
             .lineLimit(stacked ? nil : 1)
             if stacked, badge != nil { pill }
         }

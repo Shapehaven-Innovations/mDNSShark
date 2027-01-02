@@ -99,7 +99,7 @@ struct ChangeLogRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .font(.body.monospaced())
+        .font(.rowCode)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: [line.clock, LANChangeRowModel.title(line.event.kind), line.event.name, line.detail, line.warning ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")))

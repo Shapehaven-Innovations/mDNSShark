@@ -32,3 +32,7 @@ custom_rules:
     regex: '\.insetGrouped|\bForm \{'
     match_kinds: [identifier]
     message: "Use a List with boxList() and BoxSection, so every screen has the same box."
+  devices_text_style:
+    included: "mDNSShark/Devices/.*"
+    regex: '\.font\((Font)?\.(largeTitle|title|title2|title3|headline|subheadline|body|callout|footnote|caption|caption2|system)\b'
+    message: "Use a named style from DesignSystem/TextStyles.swift, such as .rowText or .rowTitle."
