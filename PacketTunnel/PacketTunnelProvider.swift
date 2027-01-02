@@ -48,10 +48,16 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     /// Recorded at startTunnel so capture-meta.json can tell "the LAN route was never added" apart from "added but the on-link route still won".
     private var lanInterfaceIPv4 = ""
     private var lanRouteStatus = "not attempted (includeAllNetworksInCapture off)"
-    /// The LAN subnet routed into the tunnel, so the relay knows which destinations are on it.
-    private var lanRoute: LANIPv4Route?
-    /// The same subnet, kept with LAN capture off too.
-    private var lanSubnet: LANIPv4Route?
+    /// Both settings are read once at start, because a change applies to the next capture (lifecycleQueue only).
+    private var capturesLAN = false
+    private var dnsServers: [String] = []
+    /// The subnet and routers in use, kept with LAN capture off too (lifecycleQueue only).
+    private var lanRoutes = LANCaptureRoutes(lan: nil, routers: [])
+    /// Follows network changes until stopTunnel (lifecycleQueue only).
+    private var networkMonitor: NWPathMonitor?
+    private var pendingLANUpdate: DispatchWorkItem?
+    private var isApplyingRoutes = false
+    private var routeFailures = 0
 
     private let sharedFileURL: URL = {
         FileManager.default
@@ -89,7 +95,9 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     override func startTunnel(options: [String: NSObject]?,
                               completionHandler: @escaping (Error?) -> Void) {
         lifecycleQueue.async {
-            guard SharedSettings.includeAllNetworksInCapture else { self.applySettings(gateways: [], completionHandler: completionHandler); return }
+            self.capturesLAN = SharedSettings.includeAllNetworksInCapture
+            self.dnsServers = SharedSettings.dnsServers
+            guard self.capturesLAN else { self.applySettings(gateways: [], completionHandler: completionHandler); return }
             self.lanRouteStatus = "not added (stopped while reading the router address)"
             self.readGateways { self.applySettings(gateways: $0, completionHandler: completionHandler) }
         }
@@ -108,10 +116,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             done(gateways)
         }
         monitor.pathUpdateHandler = { path in
-            let gateways: [String] = path.gateways.compactMap { endpoint in
-                guard case .hostPort(.ipv4(let address), _) = endpoint else { return nil }
-                return LANIPv4Route.dotted([UInt8](address.rawValue))
-            }
+            let gateways = Self.ipv4Gateways(of: path)
             // A path without the router, as during a Wi-Fi change, may be followed by a better one.
             if !LANRouteSelection.routers(among: gateways, in: lan).isEmpty { finish(gateways) }
         }
@@ -119,36 +124,25 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         lifecycleQueue.asyncAfter(deadline: .now() + 1) { finish([]) }
     }
 
+    private static func ipv4Gateways(of path: Network.NWPath) -> [String] {
+        path.gateways.compactMap { endpoint in
+            guard case .hostPort(.ipv4(let address), _) = endpoint else { return nil }
+            return LANIPv4Route.dotted([UInt8](address.rawValue))
+        }
+    }
+
     /// Runs on lifecycleQueue.
     private func applySettings(gateways: [String], completionHandler: @escaping (Error?) -> Void) {
         guard !stopped else { completionHandler(Self.cancelledError); return }
-        let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
-        // 100.64.0.0/10 (RFC 6598 CGNAT range) rarely collides with a real LAN (some guest Wi-Fi uses it), unlike the old 192.168.100.1/24 that matched a tester's Wi-Fi.
-        let ipv4 = NEIPv4Settings(addresses: ["100.64.0.1"], subnetMasks: ["255.255.255.0"])
-        var includedRoutes = [NEIPv4Route.default()]
-        // Opt-in LAN capture adds the LAN subnet route and one for the router's own address, because the subnet route alone never catches router traffic.
         // The subnet comes from the listener's interface ranking (LANRouteSelection), never from a BSD name such as en0.
-        lanSubnet = LANRouteSelection.route(from: BSDMDNSListener.interfaceDescriptors())
-        if SharedSettings.includeAllNetworksInCapture {
-            if let lan = lanSubnet {
-                lanInterfaceIPv4 = lan.addressText
-                lanRouteStatus = "added \(lan.networkText)/\(lan.netmaskText) via \(lan.interfaceName)"
-                includedRoutes.append(NEIPv4Route(destinationAddress: lan.networkText, subnetMask: lan.netmaskText))
-                let routers = LANRouteSelection.routers(among: gateways, in: lan)
-                includedRoutes += routers.map { NEIPv4Route(destinationAddress: $0, subnetMask: "255.255.255.255") }
-                lanRouteStatus += routers.isEmpty ? ", no router address reported" : ", router " + routers.joined(separator: ", ")
-                lanRoute = lan
-            } else {
-                lanRouteStatus = "not added (no running interface with a routable IPv4 address and netmask)"
-            }
+        let lan = LANRouteSelection.route(from: BSDMDNSListener.interfaceDescriptors())
+        lanRoutes = LANCaptureRoutes(lan: lan, routers: lan.map { LANRouteSelection.routers(among: gateways, in: $0) } ?? [])
+        if capturesLAN {
+            lanInterfaceIPv4 = lan?.addressText ?? ""
+            lanRouteStatus = lanRoutes.statusText
             logger.debug("startTunnel: includeAllNetworksInCapture=true, lanIPv4=\(self.lanInterfaceIPv4, privacy: .private), lanRoute=\(self.lanRouteStatus, privacy: .private(mask: .hash))")
         }
-        ipv4.includedRoutes = includedRoutes
-        settings.ipv4Settings = ipv4
-        settings.dnsSettings = NEDNSSettings(servers: SharedSettings.dnsServers)
-        settings.mtu = 1500
-
-        setTunnelNetworkSettings(settings) { [weak self] error in
+        setTunnelNetworkSettings(tunnelSettings(for: lanRoutes)) { [weak self] error in
             if let error { completionHandler(error); return }
             guard let self else { completionHandler(Self.cancelledError); return }
             self.lifecycleQueue.async {
@@ -156,6 +150,80 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
                 self.runStart(completionHandler: completionHandler)
             }
         }
+    }
+
+    /// Runs on lifecycleQueue.
+    private func tunnelSettings(for routes: LANCaptureRoutes) -> NEPacketTunnelNetworkSettings {
+        let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
+        // 100.64.0.0/10 (RFC 6598 CGNAT range) rarely collides with a real LAN (some guest Wi-Fi uses it), unlike the old 192.168.100.1/24 that matched a tester's Wi-Fi.
+        let ipv4 = NEIPv4Settings(addresses: ["100.64.0.1"], subnetMasks: ["255.255.255.0"])
+        var includedRoutes = [NEIPv4Route.default()]
+        // Opt-in LAN capture adds the LAN subnet route and one for the router's own address, because the subnet route alone never catches router traffic.
+        if capturesLAN, let lan = routes.lan {
+            includedRoutes.append(NEIPv4Route(destinationAddress: lan.networkText, subnetMask: lan.netmaskText))
+            includedRoutes += routes.routers.map { NEIPv4Route(destinationAddress: $0, subnetMask: "255.255.255.255") }
+        }
+        ipv4.includedRoutes = includedRoutes
+        settings.ipv4Settings = ipv4
+        settings.dnsSettings = NEDNSSettings(servers: dnsServers)
+        settings.mtu = 1500
+        return settings
+    }
+
+    // MARK: - Network changes during a capture
+
+    /// Runs on lifecycleQueue.
+    private func followNetworkChanges() {
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] _ in self?.scheduleLANUpdate() }
+        monitor.start(queue: lifecycleQueue)
+        networkMonitor = monitor
+    }
+
+    /// A Wi-Fi change reports several paths, so only the last one of a burst counts (lifecycleQueue only).
+    private func scheduleLANUpdate(after delay: TimeInterval = 1) {
+        pendingLANUpdate?.cancel()
+        let item = DispatchWorkItem { [weak self] in self?.updateLANRoutes() }
+        pendingLANUpdate = item
+        lifecycleQueue.asyncAfter(deadline: .now() + delay, execute: item)
+    }
+
+    /// One request at a time; its completion checks again, so a change in between is not missed (lifecycleQueue only).
+    private func updateLANRoutes() {
+        guard !stopped, !isApplyingRoutes, let monitor = networkMonitor,
+              let new = lanRoutes.replacement(lan: LANRouteSelection.route(from: BSDMDNSListener.interfaceDescriptors()),
+                                              gateways: Self.ipv4Gateways(of: monitor.currentPath)) else { return }
+        guard capturesLAN else {
+            lanRoutes = new
+            forwarder?.updateLAN(route: nil, subnet: new.lan)
+            return
+        }
+        isApplyingRoutes = true
+        setTunnelNetworkSettings(tunnelSettings(for: new)) { [weak self] error in
+            guard let self else { return }
+            self.lifecycleQueue.async { self.finishLANUpdate(new, error: error) }
+        }
+    }
+
+    /// Runs on lifecycleQueue.
+    private func finishLANUpdate(_ new: LANCaptureRoutes, error: Error?) {
+        isApplyingRoutes = false
+        guard !stopped else { return }
+        let time = Date().formatted(.iso8601)
+        if let error {
+            routeFailures += 1
+            if routeFailures == 1 { lanRouteStatus += "; \(time) network change, routes not replaced: \(error.localizedDescription)" }
+            scheduleLANUpdate(after: min(60, pow(2, Double(routeFailures))))
+        } else {
+            routeFailures = 0
+            lanRoutes = new
+            forwarder?.updateLAN(route: new.lan, subnet: new.lan)
+            let address = new.lan?.addressText ?? ""
+            if lanInterfaceIPv4.isEmpty { lanInterfaceIPv4 = address }
+            lanRouteStatus += "; \(time) network change, \(new.statusText), this device \(address)"
+            scheduleLANUpdate()
+        }
+        logger.debug("network change: lanRoute=\(self.lanRouteStatus, privacy: .private(mask: .hash))")
     }
 
     private static let cancelledError = NSError(domain: "com.mDNSShark.PacketTunnel", code: Int(ECANCELED))
@@ -184,8 +252,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
 
         let fwd = PacketForwarder(
             flow: packetFlow,
-            lanRoute: lanRoute,
-            lanSubnet: lanSubnet,
+            lanRoute: capturesLAN ? lanRoutes.lan : nil,
+            lanSubnet: lanRoutes.lan,
             tlsEvents: tlsEvents(recordingExchanges: isRecordingExchanges),
             onConnection: { [weak self] event in
                 self?.logQueue.async { self?.log(event) }
@@ -201,6 +269,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         startMemoryLog()
         #endif
         startMDNSListener(pcapReady: pcapReady)
+        followNetworkChanges()
         completionHandler(nil)
     }
 
@@ -392,6 +461,9 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             self.memoryLogTimer?.cancel()
             #endif
             self.sitesTimer?.cancel()
+            self.pendingLANUpdate?.cancel()
+            self.networkMonitor?.cancel()
+            self.networkMonitor = nil
             self.forwarder?.stop()
             // The listener stops first so no datagram can reach handle() after the drain below.
             self.mdnsListener?.stop()
