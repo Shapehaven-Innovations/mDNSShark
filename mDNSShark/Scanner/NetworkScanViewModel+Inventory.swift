@@ -49,8 +49,15 @@ extension NetworkScanViewModel {
 
         let answeredTCPOrSSDP = rows.contains { $0.sweepAnswer != nil || $0.isHeardSSDP }
             || enrichments.contains { !$0.1.openPorts.isEmpty }
+        // A device listed for its ARP answer counts as heard by that answer, so the history can tell when it is gone.
+        let listedByARP = rows.contains(where: \.answeredARP)
+        func answeredARP(_ entry: ARPTableEntry) -> Bool {
+            entry.isFresh(since: seenAt, maxAge: arpMaxAgeSeconds) || (listedByARP && entry.provesReply(since: seenAt, maxAge: arpMaxAgeSeconds))
+        }
         func fresh(_ entry: ARPTableEntry) -> Bool {
-            entry.isFresh(since: seenAt, maxAge: arpMaxAgeSeconds) || answeredTCPOrSSDP
+            // Devices behind a repeater can show its MAC, which must not tie this one to another's record.
+            let isShared = listedByARP && entries.contains { $0.macAddress != nil && $0.macAddress == entry.macAddress && !row.addresses.contains($0.ipAddress) }
+            return (answeredARP(entry) && !isShared) || answeredTCPOrSSDP
         }
         var macs = rows.compactMap { $0.txtRecords?["mac"] }
         for (address, e) in enrichments {
@@ -71,7 +78,7 @@ extension NetworkScanViewModel {
         } else {
             answered = heard.contains { ($0.serviceType.hasPrefix("_") && $0.resolvedIPAddress != nil) || $0.isHeardSSDP || $0.sweepAnswer != nil }
                 || enrichments.contains { $0.1.source != .arpTableLookup && $0.1.source != .ttlGuess || !$0.1.openPorts.isEmpty }
-                || group.contains { address in entries.first { $0.ipAddress == address }?.isFresh(since: seenAt, maxAge: arpMaxAgeSeconds) == true }
+                || group.contains { address in entries.first { $0.ipAddress == address }.map(answeredARP) == true }
         }
 
         let hostNames = ([hostName] + rows.map(\.hostName)).compactMap { $0 }

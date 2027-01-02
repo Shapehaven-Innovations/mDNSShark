@@ -255,6 +255,9 @@ struct DeviceDetailView: View {
                         ForEach(device.networkNote(ownCIDRs: scanVM.ownSubnetCIDRs), id: \.self) { line in
                             Text(verbatim: line).font(.body).textSelection(.enabled)
                         }
+                        if device.isDefaultGateway == true, scanVM.arpAnswersForAll {
+                            Text("Every address on this network answers ARP, so silent devices cannot be told apart.").font(.body)
+                        }
                     }
                 }
 

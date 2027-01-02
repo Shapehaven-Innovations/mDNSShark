@@ -134,6 +134,12 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         guard let index = LocalInterfaces.wifiIndex() else { return completion(nil) }
         DNSServiceResolver.lanIPv4(host: host, interfaceIndex: index, completion: completion)
     }
+    /// Plans the rows for devices that only answered ARP, from every listed address and the assumed ones; nil when nothing can be read.
+    var arpPlan: ((_ listed: Set<String>, _ assumed: Set<String>) -> ARPRows.Plan?)?
+    /// Set when the last read showed something answering ARP for nearly every address.
+    private(set) var arpAnswersForAll = false
+    /// A device that left needs up to 7 s after the sweep to lose its entry, so the table is not read earlier.
+    private static let arpReadDelay = 12.0
     /// Hosts already asked for over Wi-Fi in this scan, by host key. Main queue only.
     private var wifiLookupStarted = Set<String>()
     // Held so cancelScan() can close the previous scan's SSDP socket instead of leaving it listening.
@@ -184,6 +190,10 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         /// False on a row at an address or name that another device's reply only named.
         var isHeardSSDP: Bool { serviceDomain == "ssdp" && (ssdpSender == nil || ssdpSender == resolvedIPAddress) }
         var ssdpServers: [String] { ssdpHead?.all("server") ?? [ssdpServer].compactMap { $0 } }
+        /// True when the address answered ARP and had no row, or only an assumed one, until then.
+        var answeredARP = false
+        /// Further addresses with this device's MAC that only answered ARP. They are shown and not checked.
+        var arpAddresses: Set<String> = []
         /// How this address answered the sweep's connection check, nil when it gave no answer or has not been asked.
         var sweepAnswer: SweepAnswer?
 
@@ -236,6 +246,7 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         bonjourBrowsers.removeAll()
         devices.removeAll()
         lastScanCompleted = false
+        arpAnswersForAll = false
         isScanning = true
         stopActiveResolves()
         scanToken += 1
@@ -247,9 +258,14 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         // Start local TCP subnet scanning.
         sweep { [weak self] result in self?.applySweep(result, token: token) }
 
+        if duration > Self.arpReadDelay {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.arpReadDelay) { [weak self] in self?.applyARP(token: token) }
+        }
+
         // End the scan after the specified duration.
         let endWorkItem = DispatchWorkItem { [weak self] in
             guard let self = self else { return }
+            self.applyARP(token: token)
             for browser in self.bonjourBrowsers { browser.cancel() }
             self.bonjourBrowsers.removeAll()
             self.lastScanCompleted = true
@@ -306,6 +322,32 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
             }
         }
         if annotatedListedRow { republishDevices() }
+    }
+
+    /// Lists the devices that only answered ARP. Main queue only.
+    func applyARP(token: Int) {
+        guard token == scanToken, isScanning else { return }
+        func addresses(_ device: Device) -> Set<String> { device.resolvedAddresses.union(device.arpAddresses).union([device.resolvedIPAddress].compactMap { $0 }) }
+        let listed = devices.reduce(into: Set<String>()) { $0.formUnion(addresses($1)) }
+        guard let plan = arpPlan?(listed, Set(devices.filter(\.isAssumed).compactMap(\.resolvedIPAddress))) else { return }
+        let changed = arpAnswersForAll != plan.answersForAll || !plan.confirmed.isEmpty || !plan.extraAddresses.isEmpty
+        arpAnswersForAll = plan.answersForAll
+        for device in devices where device.isAssumed && device.resolvedIPAddress.map(plan.confirmed.contains) == true {
+            device.isAssumed = false
+            device.answeredARP = true
+        }
+        let found = plan.rows.map { ip in
+            let device = Device(serviceName: ip, serviceDomain: "local", serviceType: "tcp")
+            device.resolvedIPAddress = ip
+            device.resolveSettled = true
+            device.answeredARP = true
+            return device
+        }
+        for (owner, extra) in plan.extraAddresses {
+            (devices + found).first { addresses($0).contains(owner) }?.arpAddresses.formUnion(extra)
+        }
+        logger.info("ARP read: \(plan.rows.count) new rows, \(plan.extraAddresses.count) devices with further addresses, answers for all: \(plan.answersForAll)")
+        if !found.isEmpty { devices.append(contentsOf: found) } else if changed { republishDevices() }
     }
 
     /// Stops every in-flight resolve and drops its references first, so the callbacks a stop() triggers find no mapping and return.

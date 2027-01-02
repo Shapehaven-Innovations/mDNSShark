@@ -158,7 +158,7 @@ struct PortsAndServicesTests {
     @Test func equalityNoticesSweepAndSSDPEvidence() {
         let base = device()
         for edit: (inout DiscoveredDevice) -> Void in [
-            { $0.sweepOpenPorts = [80] }, { $0.sweepRefusedPorts = [80] }, { $0.heardSSDP = true }, { $0.isAssumedGateway = true },
+            { $0.sweepOpenPorts = [80] }, { $0.sweepRefusedPorts = [80] }, { $0.heardSSDP = true }, { $0.answeredARP = true }, { $0.isAssumedGateway = true }
         ] {
             var changed = base
             edit(&changed)

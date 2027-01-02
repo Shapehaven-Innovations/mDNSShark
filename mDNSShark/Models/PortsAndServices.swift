@@ -36,6 +36,7 @@ struct PortsAndServices: Equatable {
     }
 
     static let ssdpLine = "SSDP Response"
+    static let arpLine = "ARP reply"
     static let silentGatewayLine = "Default Gateway, no response"
 
     let rows: [Row]
@@ -93,7 +94,7 @@ struct PortsAndServices: Equatable {
         func line(_ title: String, _ ports: [String]) -> [String] { ports.isEmpty ? [] : ["\(title): \(ports.joined(separator: ", "))"] }
         notes = line("Closed (TCP RST)", closed.sorted().map(String.init)) + line("No answer", silent.sorted().map(String.init))
             + line("Failed", failed.sorted { $0.key < $1.key }.map { "\($0.key) (\($0.value))" })
-            + (device.heardSSDP ? [Self.ssdpLine] : [])
+            + (device.heardSSDP ? [Self.ssdpLine] : []) + (device.answeredARP ? [Self.arpLine] : [])
             // The ".1" guess is not called the default gateway; only the one the system reports is.
             + (device.isAssumedGateway && device.isDefaultGateway == true && !answered ? [Self.silentGatewayLine] : [])
     }

@@ -32,6 +32,8 @@ final class NetworkScanViewModel: ObservableObject {
     /// The ARP table and its entry lifetime, read when the inventory builds observations; empty unless the real table is in use.
     var arpEntries: @Sendable () -> [ARPTableEntry]
     var arpMaxAgeSeconds = ARPTableEntry.systemMaxAge()
+    /// True when something on this network answers ARP for nearly every address, so silent devices cannot be told apart.
+    @Published private(set) var arpAnswersForAll = false
     /// The IPv6 neighbour table; empty unless the real tables are in use.
     var ipv6Neighbours: @Sendable () -> [ARPTableEntry] = { [] }
     /// Set by the inventory: what each row shows from its saved record. Nil leaves `DiscoveredDevice.saved` unset, so tests without an inventory stay inert.
@@ -207,6 +209,7 @@ final class NetworkScanViewModel: ObservableObject {
             }
             samsungTVSend = { coordinator.enrichSamsungTV(ip: $0) }
         }
+        scanner.arpPlan = { [weak self] listed, assumed in MainActor.assumeIsolated { self?.arpPlan(listed: listed, assumed: assumed) } }
         // At most one merge per 250 ms while resolves stream in; the scan-ending sink below applies the final list, so nothing is lost.
         scanner.$devices
             .throttle(for: .milliseconds(250), scheduler: DispatchQueue.main, latest: true)
@@ -220,7 +223,9 @@ final class NetworkScanViewModel: ObservableObject {
                 let wasScanning = self.isScanning
                 self.isScanning = scanning
                 // The scan ending drops whatever it did not re-find; a restart has already set the scanner scanning again.
-                if !scanning, !self.scanner.isScanning, self.holdingUntilFirstResult || !self.heldDevicesByID.isEmpty || !self.heldServices.isEmpty {
+                // Rows added as the scan ended are applied first, so `scanFinished` listeners see them.
+                if !scanning, !self.scanner.isScanning, self.holdingUntilFirstResult || !self.heldDevicesByID.isEmpty || !self.heldServices.isEmpty
+                    || self.scanner.devices.count != self.lastRaw.count || self.arpAnswersForAll != self.scanner.arpAnswersForAll {
                     self.holdingUntilFirstResult = false
                     self.heldDevicesByID = [:]
                     self.heldServices = []
@@ -279,6 +284,16 @@ final class NetworkScanViewModel: ObservableObject {
         }
     }
 
+    /// Who answered ARP for this scan without being `listed`; nil before a scan or when the phone changed networks during it.
+    private func arpPlan(listed: Set<String>, assumed: Set<String>) -> ARPRows.Plan? {
+        let own = currentOwnAddresses()
+        guard let scanStartedAt, ownAddressesProvider().primarySubnet == own.primarySubnet,
+              let ownIPv4 = NetworkScanner.preferredAddress(from: own.primary.filter { LocalInterfaces.ipv4Value($0) != nil }) else { return nil }
+        return ARPRows.plan(entries: arpEntries(), listed: listed, assumed: assumed,
+                            swept: Set(LocalDeviceScanner.sweepTargets(ownIPv4: ownIPv4, subnet: own.primarySubnet)), subnet: own.primarySubnet,
+                            own: Set(own.all), scanStart: scanStartedAt, maxAge: arpMaxAgeSeconds)
+    }
+
     /// Both neighbour tables as they are now, read off the main actor because the read blocks.
     func neighbourTable() async -> NeighbourTable {
         let ipv4 = arpEntries, ipv6 = ipv6Neighbours, maxAge = arpMaxAgeSeconds
@@ -324,6 +339,7 @@ final class NetworkScanViewModel: ObservableObject {
         portStatesByIP.removeAll()
         replyTimeByIP.removeAll()
         wifiThisScan = nil
+        arpAnswersForAll = false
         scanGeneration += 1
         let oldest = scanGeneration - Self.rememberedScans
         identityByIP = identityByIP.filter { $0.value.generation >= oldest }
@@ -608,6 +624,7 @@ final class NetworkScanViewModel: ObservableObject {
     func apply(raw: [NetworkScanner.Device]) {
         lastRaw = raw
         holdingUntilFirstResult = false
+        if arpAnswersForAll != scanner.arpAnswersForAll { arpAnswersForAll = scanner.arpAnswersForAll }
         let merged = overlayingHeld(mergeScan(raw: raw), raw: raw)
         let rows = withSaved(merged.devices.filter { !deletedRowIDs.contains($0.id) })
         let devicesChanged = rows != devices
@@ -946,6 +963,7 @@ final class NetworkScanViewModel: ObservableObject {
                 dispatchGoogleWifiIfNeeded(ip: ip, serviceType: device.serviceType)
             }
         }
+        let addressesWithARow = addressesByEffectiveIP.values.reduce(into: Set<String>()) { $0.formUnion($1) }
         // Sweep and SSDP evidence is gathered from every row at an address, so it does not depend on which arrived first.
         for (device, ip) in zip(raw, plan.effectiveIPByRow) {
             guard let ip, var row = byIP[ip] else { continue }
@@ -959,6 +977,10 @@ final class NetworkScanViewModel: ObservableObject {
             if device.isHeardSSDP { row.heardSSDP = true }
             if !device.ssdpServers.isEmpty { row.ssdpServers = Set(row.ssdpServers + device.ssdpServers).sorted() }
             if device.isAssumed { row.isAssumedGateway = true }
+            if device.answeredARP { row.answeredARP = true }
+            // An address that got its own row since belongs to that row.
+            let extra = device.arpAddresses.subtracting(addressesWithARow)
+            if !extra.isEmpty { row.addresses = Self.orderedAddresses(extra.union(row.addresses)) }
             byIP[ip] = row
         }
         services.sort { ($0.name, $0.typeLabel, $0.id) < ($1.name, $1.typeLabel, $1.id) }
