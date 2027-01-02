@@ -121,6 +121,29 @@ enum LANRouteSelection {
     }
 }
 
+/// The LAN subnet and router addresses a running capture uses.
+struct LANCaptureRoutes: Equatable {
+    /// Nil while no LAN was found.
+    let lan: LANIPv4Route?
+    let routers: [String]
+
+    /// The routes to use after a network change, nil when these still fit. Without a LAN, or for a moment without the router, these stay.
+    func replacement(lan fresh: LANIPv4Route?, gateways: [String]) -> LANCaptureRoutes? {
+        guard let fresh else { return nil }
+        let freshRouters = LANRouteSelection.routers(among: gateways, in: fresh)
+        if let lan, lan.networkAddress == fresh.networkAddress, lan.netmask == fresh.netmask,
+           freshRouters.isEmpty || Set(freshRouters) == Set(routers) { return nil }
+        return LANCaptureRoutes(lan: fresh, routers: freshRouters)
+    }
+
+    /// For capture-meta.json.
+    var statusText: String {
+        guard let lan else { return "not added (no running interface with a routable IPv4 address and netmask)" }
+        return "added \(lan.networkText)/\(lan.netmaskText) via \(lan.interfaceName)"
+            + (routers.isEmpty ? ", no router address reported" : ", router " + routers.joined(separator: ", "))
+    }
+}
+
 /// An interface the listener opens its sockets on.
 struct CaptureInterface: Equatable {
     let name: String

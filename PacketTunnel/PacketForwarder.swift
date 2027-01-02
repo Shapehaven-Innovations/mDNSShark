@@ -23,9 +23,9 @@ final class PacketForwarder {
     private var dnsCache: [String: String] = [:]   // [destIP: hostname] from observed DNS responses
     private let tlsEvents: TLSSessionEvents?
     /// The LAN subnet routed into the tunnel, nil when LAN capture is off.
-    private let lanRoute: LANIPv4Route?
-    /// The LAN subnet at start, known with LAN capture off too; only tells a local DNS server from a public one.
-    private let lanSubnet: LANIPv4Route?
+    private var lanRoute: LANIPv4Route?   // queue only after start
+    /// The LAN subnet, known with LAN capture off too; only tells a local DNS server from a public one.
+    private var lanSubnet: LANIPv4Route?   // queue only after start
     private let sendBudget = SendBudget()
     private var localDNSAnswerCount = 0   // queue only
     // Dropped without an answer: the device's next SYN or datagram, if there is one, gets a fresh connection.
@@ -104,6 +104,14 @@ final class PacketForwarder {
         }
         // The cancelled connections still report what they sent.
         reports.wait(upTo: 1)
+    }
+
+    /// The phone joined another network during the capture.
+    func updateLAN(route: LANIPv4Route?, subnet: LANIPv4Route?) {
+        queue.async {
+            self.lanRoute = route
+            self.lanSubnet = subnet
+        }
     }
 
     /// Private reverse lookups answered on the phone; for the capture meta after `stop()`.

@@ -430,6 +430,29 @@ struct MDNSListenerTests {
         #expect(LANRouteSelection.routers(among: [], in: lan).isEmpty)
     }
 
+    @Test func routesAreReplacedOnlyWhenTheNetworkOrItsRouterChanged() throws {
+        func lan(_ address: [UInt8]) -> LANIPv4Route { LANIPv4Route(interfaceName: "en0", address: address, netmask: slash24) }
+        let home = LANCaptureRoutes(lan: lan([192, 168, 8, 121]), routers: ["192.168.8.1"])
+        // Another Wi-Fi, with and without its router reported.
+        #expect(home.replacement(lan: lan([192, 168, 9, 40]), gateways: ["192.168.9.1"])
+            == LANCaptureRoutes(lan: lan([192, 168, 9, 40]), routers: ["192.168.9.1"]))
+        #expect(home.replacement(lan: lan([192, 168, 9, 40]), gateways: ["192.168.8.1"])?.routers == [])
+        // Two networks with the same subnet differ by their router.
+        #expect(home.replacement(lan: lan([192, 168, 8, 121]), gateways: ["192.168.8.254"])?.routers == ["192.168.8.254"])
+        // The router is reported late, or the netmask changes.
+        #expect(LANCaptureRoutes(lan: home.lan, routers: []).replacement(lan: home.lan, gateways: ["192.168.8.1"]) == home)
+        #expect(home.replacement(lan: LANIPv4Route(interfaceName: "en0", address: [192, 168, 8, 121], netmask: [255, 255, 254, 0]), gateways: ["192.168.8.1"]) != nil)
+        // No network, the same one, a new lease on it, or a moment without its router: nothing to apply.
+        #expect(home.replacement(lan: nil, gateways: []) == nil)
+        #expect(home.replacement(lan: lan([192, 168, 8, 121]), gateways: ["192.168.8.1"]) == nil)
+        #expect(home.replacement(lan: lan([192, 168, 8, 77]), gateways: ["192.168.8.1"]) == nil)
+        #expect(home.replacement(lan: lan([192, 168, 8, 121]), gateways: []) == nil)
+        // A capture started without a LAN takes the first one.
+        let none = LANCaptureRoutes(lan: nil, routers: [])
+        #expect(none.replacement(lan: lan([192, 168, 9, 40]), gateways: ["192.168.9.1"])?.routers == ["192.168.9.1"])
+        #expect(none.replacement(lan: nil, gateways: ["192.168.9.1"]) == nil)
+    }
+
     @Test func lanRouteSkipsLinkLocalAndAddresslessInterfaces() {
         // Field case: Wi-Fi wins; the USB link's 169.254 address is never a LAN route even when Wi-Fi has no IPv4.
         #expect(LANRouteSelection.route(from: cabledPhone)?.interfaceName == "en0")
