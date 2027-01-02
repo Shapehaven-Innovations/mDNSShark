@@ -7,17 +7,15 @@ struct ServiceCardView: View {
 
     var body: some View {
         HStack {
-            Image(systemName: service.isSSDP ? "dot.radiowaves.left.and.right" : "network")
-                .font(.title2).foregroundColor(.secondary)
+            RowIcon(systemName: service.isSSDP ? "dot.radiowaves.left.and.right" : "network", color: .secondary)
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .frame(width: 36)
             VStack(alignment: .leading, spacing: 2) {
-                Text(service.name).font(.body.weight(.semibold))
-                Text(detail).font(.body).foregroundColor(.secondary)
-                ForEach(service.notes, id: \.self) { Text(verbatim: $0).font(.body).foregroundColor(.secondary) }
+                Text(service.name).font(.rowTitle)
+                Text(detail).font(.rowText).foregroundColor(.secondary)
+                ForEach(service.notes, id: \.self) { Text(verbatim: $0).font(.rowText).foregroundColor(.secondary) }
                 if !service.txtLines.isEmpty {
                     FoldRow {
-                        ForEach(service.txtLines, id: \.self) { Text(verbatim: $0).font(.body).foregroundColor(.secondary).textSelection(.enabled) }
+                        ForEach(service.txtLines, id: \.self) { Text(verbatim: $0).font(.rowText).foregroundColor(.secondary).textSelection(.enabled) }
                     } label: {
                         Text("TXT records, \(service.txtRecords.count)").frame(minHeight: 44)
                     }
@@ -39,7 +37,7 @@ struct UnattachedServicesSection: View {
     let services: [DiscoveredService]
 
     var body: some View {
-        Text("Services without a resolved device  \(services.count)").font(.body.weight(.semibold))
+        Text("Services without a resolved device  \(services.count)").font(.rowTitle)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .accessibilityAddTraits(.isHeader)
             .boxHeader()

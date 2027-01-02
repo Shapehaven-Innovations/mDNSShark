@@ -71,8 +71,7 @@ struct LANChangeRowView: View {
         let model = LANChangeRowModel(event: event, maker: maker)
         let stacked = dynamicTypeSize.isAccessibilitySize
         AdaptiveRow(spacing: 12) {
-            Image(systemName: model.symbol).font(.title2).foregroundStyle(tint)
-                .frame(width: stacked ? nil : 36).accessibilityHidden(true)
+            RowIcon(systemName: model.symbol, color: tint)
             VStack(alignment: .leading, spacing: 2) {
                 if stacked {
                     texts(model)
@@ -101,12 +100,12 @@ struct LANChangeRowView: View {
     }
 
     @ViewBuilder private func texts(_ model: LANChangeRowModel) -> some View {
-        Text(model.title).font(.body)
-        Text(verbatim: model.name).font(.body).foregroundStyle(.secondary)
+        Text(model.title).font(.rowText)
+        Text(verbatim: model.name).font(.rowText).foregroundStyle(.secondary)
     }
 
     @ViewBuilder private func detail(_ model: LANChangeRowModel) -> some View {
-        if !model.detail.isEmpty { Text(verbatim: model.detail).font(.body).foregroundStyle(.secondary) }
+        if !model.detail.isEmpty { Text(verbatim: model.detail).font(.rowText).foregroundStyle(.secondary) }
     }
 }
 

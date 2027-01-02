@@ -176,7 +176,7 @@ struct ReceivedDetailsCard: View {
             TitledCard(title: "Details received") {
                 VStack(alignment: .leading, spacing: 10) {
                     if device.facts.isEmpty {
-                        Text("Nothing beyond the port list was received.").font(.body).foregroundStyle(.secondary)
+                        Text("Nothing beyond the port list was received.").font(.rowText).foregroundStyle(.secondary)
                     }
                     ForEach(ReceivedDetails.groups(device.facts)) { ReceivedGroup(group: $0) }
                 }
@@ -190,7 +190,7 @@ struct ReceivedGroup<Item: ReceivedItem, Row: View>: View {
     @ViewBuilder let row: (Item) -> Row
 
     var body: some View {
-        Text(verbatim: group.title).font(.body.weight(.semibold)).accessibilityAddTraits(.isHeader)
+        Text(verbatim: group.title).font(.rowTitle).accessibilityAddTraits(.isHeader)
         rows(group.main)
         if !group.more.isEmpty { ReceivedFold(title: group.moreTitle) { rows(group.more) } }
     }
@@ -213,7 +213,7 @@ struct ReceivedFold<Rows: View>: View {
         DisclosureGroup {
             LazyVStack(alignment: .leading, spacing: 10) { rows }.padding(.top, 8)
         } label: {
-            Text(verbatim: title).font(.body).multilineTextAlignment(.leading)
+            Text(verbatim: title).font(.rowText).multilineTextAlignment(.leading)
         }
     }
 }
@@ -230,7 +230,7 @@ struct CertificateNames: View {
         DetailRow(label: "Names", value: Self.shown(names, expanded: expanded).joined(separator: ", "), literal: true)
         if names.count > Self.shownFirst {
             Button { expanded.toggle() } label: {
-                Text(expanded ? "Show fewer names" : "and \(names.count - Self.shownFirst) more").font(.body)
+                Text(expanded ? "Show fewer names" : "and \(names.count - Self.shownFirst) more").font(.rowText)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -254,14 +254,14 @@ struct CertificateCards: View {
                             VStack(alignment: .leading, spacing: 10) {
                                 more(certificate)
                                 ForEach(Array(certificate.chain.enumerated()), id: \.offset) { index, issuer in
-                                    Text("Chain \(index + 2)").font(.body.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                                    Text("Chain \(index + 2)").font(.rowTitle).accessibilityAddTraits(.isHeader)
                                     rows(issuer)
                                     more(issuer)
                                 }
                             }
                             .padding(.top, 8)
                         } label: {
-                            Text("More").font(.body)
+                            Text("More").font(.rowText)
                         }
                     }
                 }
@@ -292,7 +292,7 @@ struct CertificateCards: View {
         }
         DetailRow(label: "SHA-256", value: certificate.sha256, literal: true)
         if let note = ReceivedDetails.verification(certificate, now: now) {
-            Text(note).font(.body).foregroundStyle(.secondary)
+            Text(note).font(.rowText).foregroundStyle(.secondary)
         }
     }
 }

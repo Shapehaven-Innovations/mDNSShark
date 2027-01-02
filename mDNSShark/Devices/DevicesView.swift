@@ -131,7 +131,7 @@ struct DevicesView: View {
                 ForEach(LANViewOrder.allCases) { Text($0.label).tag($0.rawValue) }
             }
         } label: {
-            Image(systemName: "line.3.horizontal.decrease.circle").font(.title3).tapTarget()
+            Image(systemName: "line.3.horizontal.decrease.circle").font(.symbolButton).tapTarget()
         }
         .buttonStyle(.borderless)
         .accessibilityLabel("Order: \((LANViewOrder(rawValue: lanOrderRaw) ?? .default).label)")
@@ -140,7 +140,7 @@ struct DevicesView: View {
     private var networkLine: some View {
         HStack(spacing: 8) {
             Text(verbatim: NetworkLine.text(cidr: scanVM.networkCIDR, total: scanVM.devices.count, isScanning: scanVM.isScanning))
-                .font(.body.monospacedDigit()).foregroundStyle(.secondary)
+                .font(.rowNumber).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if scanVM.devices.count > 1 { orderMenu }
         }
@@ -181,7 +181,7 @@ struct DevicesView: View {
                 if section.title.isEmpty {
                     Color.clear.frame(height: 4).accessibilityHidden(true).bareRow(vertical: 0)
                 } else {
-                    Text(section.title).font(.body.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    Text(section.title).font(.rowTitle).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .accessibilityAddTraits(.isHeader).boxHeader()
                 }
                 BoxRows(items: section.rows, row: row)
@@ -323,14 +323,14 @@ struct DevicesView: View {
                 ProgressView().controlSize(.small)
                 Text(Self.scanningText(found: bluetoothVM.seenThisScanCount))
             }
-            .font(.body).foregroundColor(.secondary)
+            .font(.rowText).foregroundColor(.secondary)
             .accessibilityElement(children: .combine)
         } else if let summary = bluetoothVM.lastScanSummary {
             let nearby = BluetoothViewModel.nearbyCount(peripherals: bluetoothVM.peripherals, now: now)
             // Zero is said by the empty state instead.
             if nearby > 0 {
                 Text(Self.idleText(nearby: nearby, scannedAt: summary.scannedAt))
-                    .font(.body).foregroundColor(.secondary)
+                    .font(.rowText).foregroundColor(.secondary)
                     .accessibilityLabel(BluetoothStatus.accessibilityLabel(nearby: nearby, scannedAt: summary.scannedAt))
             }
         }
@@ -352,9 +352,9 @@ struct DevicesView: View {
             ZStack {
                 if scanning {
                     ProgressView().tint(.white).scaleEffect(1.5)
-                    Image(systemName: "stop.fill").font(.caption.weight(.bold))
+                    Image(systemName: "stop.fill").font(.stopSymbol)
                 } else {
-                    Image(systemName: BluetoothSymbol.name).font(.title2.weight(.semibold))
+                    Image(systemName: BluetoothSymbol.name).font(.scanSymbol)
                         // The circle has a fixed size, so its symbol stops growing with it.
                         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 }

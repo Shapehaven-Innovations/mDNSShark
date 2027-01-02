@@ -88,7 +88,7 @@ struct LANRecordEditor: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.asciiCapable)
-                        .font(.body.monospaced())
+                        .font(.rowCode)
                         .accessibilityLabel("Wi-Fi address")
                     PasteButton(payloadType: String.self) { strings in
                         guard let pasted = strings.first else { return }
@@ -127,7 +127,7 @@ struct LANRecordEditor: View {
                 Image(systemName: chosenType.symbol).foregroundStyle(.secondary)
                 Text(chosenType.label).foregroundStyle(.primary)
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.body.weight(.semibold))
+                    .font(.rowTitle)
                     .foregroundStyle(.secondary)
             }
             // The whole row opens the menu, not only the value.
@@ -142,7 +142,7 @@ struct LANRecordEditor: View {
         let selected = draft.icon == symbol
         return Button { draft.icon = selected ? nil : symbol } label: {
             Image(systemName: symbol)
-                .font(.body)
+                .font(.rowText)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(RoundedRectangle(cornerRadius: Box.corner)
                     .fill(selected ? AppColors.info.opacity(0.18) : Color(.tertiarySystemFill)))
@@ -176,7 +176,7 @@ struct LANRecordEditor: View {
             if !typed.isEmpty {
                 if let normalized = LANMatcher.normalizeMAC(typed) {
                     HStack(spacing: 5) {
-                        Image(systemName: "checkmark").font(.caption.weight(.semibold))
+                        Image(systemName: "checkmark").font(.rowCheckmark)
                         Text("Saved as ") + Text(normalized).monospaced() + Text(".")
                     }
                     .foregroundStyle(AppColors.secureText)
@@ -290,7 +290,7 @@ struct LANRecordEditSheet: View {
                 if case .disabled(let reason) = availability {
                     BoxSection {
                         Label { Text(reason) } icon: { Image(systemName: "lock") }
-                            .font(.body)
+                            .font(.rowText)
                             .foregroundStyle(.secondary)
                     } header: {
                         Text(verbatim: subtitle).textCase(nil)

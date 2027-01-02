@@ -107,7 +107,7 @@ struct ChangesView: View {
                     Image(systemName: "lock.fill").foregroundStyle(.secondary).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Earlier scans are part of \(PlanName.toolkit)").foregroundStyle(.primary)
-                        Text(count == 1 ? "1 earlier scan with changes" : "\(count) earlier scans with changes").font(.body).foregroundStyle(.secondary)
+                        Text(count == 1 ? "1 earlier scan with changes" : "\(count) earlier scans with changes").font(.rowText).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Text("See plans").foregroundStyle(AppColors.infoText)

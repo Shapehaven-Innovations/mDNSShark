@@ -26,7 +26,7 @@ struct FCCCardView: View {
                 header
                 if let fccID { saved(fccID) } else { empty }
                 if let disabledReason { caption(disabledReason) }
-                if let errorMessage { Text(errorMessage).font(.body).foregroundStyle(AppColors.criticalText) }
+                if let errorMessage { Text(errorMessage).font(.rowText).foregroundStyle(AppColors.criticalText) }
             }
         }
         .contextMenu { if fccID != nil, disabledReason == nil { editButtons } }
@@ -45,7 +45,7 @@ struct FCCCardView: View {
 
     private var header: some View {
         HStack(spacing: 4) {
-            Text("FCC ID").font(.body.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            Text("FCC ID").font(.rowTitle).accessibilityAddTraits(.isHeader)
             Spacer()
             if fccID != nil, disabledReason == nil {
                 Menu { editButtons } label: { headerIcon("ellipsis.circle") }
@@ -64,7 +64,7 @@ struct FCCCardView: View {
 
     /// A 44 point tap target that does not make the header taller.
     private func headerIcon(_ name: String) -> some View {
-        Image(systemName: name).font(.title3)
+        Image(systemName: name).font(.symbolButton)
             .frame(width: 44, height: 44).contentShape(Rectangle())
             .padding(.vertical, -11)
     }
@@ -106,7 +106,7 @@ struct FCCCardView: View {
     }
 
     private func caption(_ text: String) -> some View {
-        Text(text).font(.body).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+        Text(text).font(.rowText).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
