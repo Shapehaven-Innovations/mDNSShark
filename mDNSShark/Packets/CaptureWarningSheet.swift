@@ -11,7 +11,7 @@ struct CaptureWarningSheet: View {
         let isGoogle = servers.allSatisfy { ["8.8.8.8", "8.8.4.4"].contains($0) }
         return [
             ("lock.shield", "Local VPN (packet tunnel)", "Runs on this iPhone. iOS may ask to add a VPN configuration."),
-            ("list.bullet.rectangle", "Captured packets", "DNS, TCP, UDP and ICMP over IPv4, plus mDNS over IPv4 and IPv6, with headers and payload. TLS Inspection adds decrypted HTTPS requests and responses."),
+            ("list.bullet.rectangle", "Captured packets", "DNS, TCP, UDP, ICMP and other IPv4 protocols, plus mDNS over IPv4 and IPv6, with headers and payload. TLS Inspection adds decrypted HTTPS requests and responses."),
             ("key", "Credentials", "Plain HTTP logins are readable. So are HTTPS logins with TLS Inspection on."),
             ("iphone", "Stored on this iPhone", "Kept until you delete the capture or start a new one. Never sent to us or anyone else. Not used for ads, tracking or analytics."),
             ("globe", "DNS resolver: \(servers.joined(separator: ", "))", "\(isGoogle ? "Google Public DNS sees" : servers.count > 1 ? "These servers see" : "This server sees") your lookups. Change it in Settings."),

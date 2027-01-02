@@ -662,7 +662,7 @@ struct SettingsView: View {
             lanTrafficToggle
         } header: {
             InfoTitle("Capture", points: [
-                "Only the selected protocols are recorded.",
+                "Only the selected protocols are recorded. With all on, other IP protocols are recorded too.",
                 "Include LAN traffic is in beta. It captures IPv4 traffic between this device and others on your network, router included.",
                 "It also scans your network when capture starts; the Packets menu decides whether that scan is captured.",
                 "Include LAN traffic applies next capture."
