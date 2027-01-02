@@ -54,7 +54,11 @@ extension NetworkScanViewModel {
         func answeredARP(_ entry: ARPTableEntry) -> Bool {
             entry.isFresh(since: seenAt, maxAge: arpMaxAgeSeconds) || (listedByARP && entry.provesReply(since: seenAt, maxAge: arpMaxAgeSeconds))
         }
-        func fresh(_ entry: ARPTableEntry) -> Bool { answeredARP(entry) || answeredTCPOrSSDP }
+        func fresh(_ entry: ARPTableEntry) -> Bool {
+            // Devices behind a repeater can show its MAC, which must not tie this one to another's record.
+            let isShared = listedByARP && entries.contains { $0.macAddress != nil && $0.macAddress == entry.macAddress && !row.addresses.contains($0.ipAddress) }
+            return (answeredARP(entry) && !isShared) || answeredTCPOrSSDP
+        }
         var macs = rows.compactMap { $0.txtRecords?["mac"] }
         for (address, e) in enrichments {
             guard let mac = e.mac else { continue }

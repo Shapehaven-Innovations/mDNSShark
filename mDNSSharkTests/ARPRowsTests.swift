@@ -110,6 +110,19 @@ struct ARPScanTests {
         #expect(f.observation("192.168.1.78")?.answered == true)
     }
 
+    @Test func aMACSharedWithAnotherAddressIsNotEvidence() {
+        let mac = "a4:77:33:00:00:01"
+        for other in ["a4:77:33:00:00:02", mac] {
+            let f = LANFixture(lookup: { _ in .resolved("a4:77:33:00:00:09") }, entries: [entry("192.168.1.77", mac: mac, age: 100), entry("192.168.1.50", mac: other, age: 100)])
+            let row = LANFixture.sweep("192.168.1.77", answer: nil)
+            row.answeredARP = true
+            f.vm.apply(raw: [row])
+            f.settle("192.168.1.77", [DeviceEnrichment(mac: mac, manufacturer: nil, inferredOS: nil, openPorts: [], source: .arpTableLookup)])
+            #expect(f.observation("192.168.1.77")?.macs == (other == mac ? [] : [mac]))
+            #expect(f.observation("192.168.1.77")?.answered == true)
+        }
+    }
+
     @Test func aRowHeldByAnotherAnswerKeepsTheStricterRule() {
         let f = fixture([entry("192.168.1.77", age: 100)])
         f.vm.apply(raw: [LANFixture.sweep("192.168.1.77", answer: nil)])
