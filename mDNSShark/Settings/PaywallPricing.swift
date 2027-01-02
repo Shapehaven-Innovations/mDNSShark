@@ -165,7 +165,8 @@ enum PaywallPricing {
     /// What Restore found, for the alert after it.
     static func restoreMessage(hasTLS: Bool, hasToolkit: Bool) -> String {
         if hasTLS { return "\(PlanName.pro) is active. It includes TLS Inspection and \(PlanName.toolkit)." }
-        return hasToolkit ? "\(PlanName.toolkit) is active." : "No active purchases were found for this Apple Account."
+        return hasToolkit ? "\(PlanName.toolkit) is active." : "Apple returned no active purchase for this Apple Account. If you bought \(PlanName.toolkit) or \(PlanName.pro), "
+            + "check that you are signed in with the account you bought it with, restart your iPhone and restore again."
     }
 
     // MARK: - The subscriber's own price

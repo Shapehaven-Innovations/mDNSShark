@@ -281,10 +281,15 @@ final class PurchaseManager: ObservableObject {
             try await AppStore.sync()
             await reconcileOwnership()
             await refreshEntitlements()
+            await applyLatestPurchases()
             return true
         } catch StoreKitError.userCancelled {
             return false
         } catch {
+            // Apple's servers could not be asked, but the phone may already know the purchase.
+            let before = (hasAccess, hasToolkit, ownsLifetime)
+            await applyLatestPurchases()
+            if before != (hasAccess, hasToolkit, ownsLifetime) { return true }
             lastError = error.localizedDescription
             return false
         }
@@ -294,6 +299,12 @@ final class PurchaseManager: ObservableObject {
     /// Previews and screenshot tests only: show the paywall as if the user were on
     /// `plan`. The next refreshEntitlements() overwrites it with the real answer.
     func debugSetActivePlan(_ plan: Plan?) { activePlan = plan }
+
+    /// Tests only: the state after Apple's entitlement list came back empty on a new phone.
+    func debugForgetAccess() {
+        publish(expiry: nil)
+        publish(toolkitExpiry: nil)
+    }
     #endif
 
     // MARK: - Internals
@@ -439,6 +450,16 @@ final class PurchaseManager: ObservableObject {
            let e = transaction.expirationDate, e > (expiry ?? .distantPast) {
             logger.notice("handle: currentEntitlements lagged; applying subscription expiry directly")
             publish(expiry: e)
+        }
+    }
+
+    /// Apple's entitlement list can be empty although a purchase is valid, so Restore also asks for the latest purchase of each product.
+    func applyLatestPurchases() async {
+        // Lifetime comes first and is also looked for beside a subscription, which would end.
+        for plan in [Plan.lifetime, .yearly, .monthly] + Plan.toolkit where plan == .lifetime ? !ownsLifetime : !hasAccess {
+            guard case .verified(let transaction)? = await Transaction.latest(for: plan.productID),
+                  transaction.expirationDate.map({ $0 > Date() }) ?? true else { continue }
+            applyIfMissing(transaction)
         }
     }
 
