@@ -124,6 +124,8 @@ struct DiscoveredDevice: Identifiable, Equatable {
     var sweepRefusedPorts: Set<Int> = []
     /// True when any scan row behind this device came from an SSDP reply.
     var heardSSDP = false
+    /// True when the device was listed because it answered ARP.
+    var answeredARP = false
     /// True when the sweep listed this address as the gateway although it did not answer.
     var isAssumedGateway = false
     /// "iPhone" or "iPad" on the row of the phone this app runs on, as the system reports it; nil on every other row.
@@ -154,7 +156,7 @@ struct DiscoveredDevice: Identifiable, Equatable {
             && l.facts == r.facts && l.notKept == r.notKept && l.certificatesByPort == r.certificatesByPort
             && l.probeRefused == r.probeRefused
             && l.sweepOpenPorts == r.sweepOpenPorts && l.sweepRefusedPorts == r.sweepRefusedPorts
-            && l.heardSSDP == r.heardSSDP && l.isAssumedGateway == r.isAssumedGateway && l.saved == r.saved
+            && l.heardSSDP == r.heardSSDP && l.answeredARP == r.answeredARP && l.isAssumedGateway == r.isAssumedGateway && l.saved == r.saved
             && l.ownModel == r.ownModel && l.routerNames == r.routerNames && l.otherNames == r.otherNames && l.replyTime == r.replyTime && l.portStates == r.portStates
             && l.chipMaker == r.chipMaker && l.macs == r.macs && l.manufacturers == r.manufacturers && l.systems == r.systems
     }
