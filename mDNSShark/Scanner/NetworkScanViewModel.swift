@@ -225,7 +225,7 @@ final class NetworkScanViewModel: ObservableObject {
                 // The scan ending drops whatever it did not re-find; a restart has already set the scanner scanning again.
                 // Rows added as the scan ended are applied first, so `scanFinished` listeners see them.
                 if !scanning, !self.scanner.isScanning, self.holdingUntilFirstResult || !self.heldDevicesByID.isEmpty || !self.heldServices.isEmpty
-                    || self.scanner.devices.count != self.lastRaw.count {
+                    || self.scanner.devices.count != self.lastRaw.count || self.arpAnswersForAll != self.scanner.arpAnswersForAll {
                     self.holdingUntilFirstResult = false
                     self.heldDevicesByID = [:]
                     self.heldServices = []
@@ -963,6 +963,7 @@ final class NetworkScanViewModel: ObservableObject {
                 dispatchGoogleWifiIfNeeded(ip: ip, serviceType: device.serviceType)
             }
         }
+        let addressesWithARow = addressesByEffectiveIP.values.reduce(into: Set<String>()) { $0.formUnion($1) }
         // Sweep and SSDP evidence is gathered from every row at an address, so it does not depend on which arrived first.
         for (device, ip) in zip(raw, plan.effectiveIPByRow) {
             guard let ip, var row = byIP[ip] else { continue }
@@ -977,7 +978,9 @@ final class NetworkScanViewModel: ObservableObject {
             if !device.ssdpServers.isEmpty { row.ssdpServers = Set(row.ssdpServers + device.ssdpServers).sorted() }
             if device.isAssumed { row.isAssumedGateway = true }
             if device.answeredARP { row.answeredARP = true }
-            if !device.arpAddresses.isEmpty { row.addresses = Self.orderedAddresses(device.arpAddresses.union(row.addresses)) }
+            // An address that got its own row since belongs to that row.
+            let extra = device.arpAddresses.subtracting(addressesWithARow)
+            if !extra.isEmpty { row.addresses = Self.orderedAddresses(extra.union(row.addresses)) }
             byIP[ip] = row
         }
         services.sort { ($0.name, $0.typeLabel, $0.id) < ($1.name, $1.typeLabel, $1.id) }

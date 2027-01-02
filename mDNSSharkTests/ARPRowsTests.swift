@@ -96,7 +96,7 @@ struct ARPScanTests {
         return f
     }
 
-    @Test func aSilentDeviceIsListedWithItsSourceAndNotCountedAsHeard() throws {
+    @Test func aSilentDeviceIsListedWithItsSourceAndCountsAsHeard() throws {
         let f = fixture([entry("192.168.1.77", age: 100), entry("192.168.1.78")])
         f.vm.scanner.scanNetwork(duration: 30)
         defer { f.vm.scanner.cancelScan() }
@@ -106,8 +106,29 @@ struct ARPScanTests {
         f.vm.apply(raw: f.vm.scanner.devices)
         let row = try #require(f.vm.devices.first { $0.ipAddress == "192.168.1.77" })
         #expect(PortsAndServices(device: row).notes == ["ARP reply"])
-        #expect(f.observation("192.168.1.77")?.answered == false)
+        #expect(f.observation("192.168.1.77")?.answered == true)
         #expect(f.observation("192.168.1.78")?.answered == true)
+    }
+
+    @Test func aRowHeldByAnotherAnswerKeepsTheStricterRule() {
+        let f = fixture([entry("192.168.1.77", age: 100)])
+        f.vm.apply(raw: [LANFixture.sweep("192.168.1.77", answer: nil)])
+        #expect(f.observation("192.168.1.77")?.answered == false)
+    }
+
+    @Test func aFurtherAddressThatGetsItsOwnRowLeavesTheOther() {
+        let f = fixture([])
+        let owner = LANFixture.bonjour("192.168.1.50")
+        owner.arpAddresses = ["192.168.1.7", "192.168.1.8"]
+        f.vm.apply(raw: [owner, LANFixture.bonjour("192.168.1.7")])
+        #expect(f.vm.devices.map(\.addresses) == [["192.168.1.7"], ["192.168.1.8", "192.168.1.50"]])
+    }
+
+    @Test func theNoteAppearsWithoutANewRow() async throws {
+        let f = fixture((21...254).map { entry("192.168.1.\($0)") })
+        f.vm.scanner.scanNetwork(duration: 0.1)
+        for _ in 0..<300 where !f.vm.arpAnswersForAll { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(f.vm.arpAnswersForAll && f.vm.devices.isEmpty)
     }
 
     @Test func aFurtherAddressIsShownAndNotChecked() throws {

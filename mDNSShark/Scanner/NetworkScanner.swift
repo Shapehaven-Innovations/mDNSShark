@@ -330,6 +330,7 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
         func addresses(_ device: Device) -> Set<String> { device.resolvedAddresses.union(device.arpAddresses).union([device.resolvedIPAddress].compactMap { $0 }) }
         let listed = devices.reduce(into: Set<String>()) { $0.formUnion(addresses($1)) }
         guard let plan = arpPlan?(listed, Set(devices.filter(\.isAssumed).compactMap(\.resolvedIPAddress))) else { return }
+        let changed = arpAnswersForAll != plan.answersForAll || !plan.confirmed.isEmpty || !plan.extraAddresses.isEmpty
         arpAnswersForAll = plan.answersForAll
         for device in devices where device.isAssumed && device.resolvedIPAddress.map(plan.confirmed.contains) == true {
             device.isAssumed = false
@@ -346,7 +347,7 @@ class NetworkScanner: NSObject, ObservableObject, NetServiceDelegate {
             (devices + found).first { addresses($0).contains(owner) }?.arpAddresses.formUnion(extra)
         }
         logger.info("ARP read: \(plan.rows.count) new rows, \(plan.extraAddresses.count) devices with further addresses, answers for all: \(plan.answersForAll)")
-        if !found.isEmpty { devices.append(contentsOf: found) } else if !plan.confirmed.isEmpty || !plan.extraAddresses.isEmpty { republishDevices() }
+        if !found.isEmpty { devices.append(contentsOf: found) } else if changed { republishDevices() }
     }
 
     /// Stops every in-flight resolve and drops its references first, so the callbacks a stop() triggers find no mapping and return.
