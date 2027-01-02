@@ -142,6 +142,36 @@ struct PurchaseManagerStoreKitTests {
         #expect(!purchase.hasToolkit)
     }
 
+    @Test(arguments: [PurchaseManager.Plan.lifetime, .yearly, .toolkitMonthly])
+    func restoreFindsAPurchaseTheEntitlementListMissed(_ plan: PurchaseManager.Plan) async throws {
+        await purchase.buy(plan)
+        #expect(purchase.hasToolkit)
+        purchase.debugForgetAccess()
+        #expect(!purchase.hasToolkit)
+        await purchase.applyLatestPurchases()
+        #expect(purchase.hasToolkit)
+        #expect(purchase.hasAccess == !plan.isToolkit)
+    }
+
+    @Test func restoreFindsLifetimeBesideASubscription() async throws {
+        await purchase.buy(.monthly)
+        await purchase.buy(.lifetime)
+        purchase.debugForgetAccess()
+        #expect(!purchase.ownsLifetime)
+        await purchase.applyLatestPurchases()
+        #expect(purchase.ownsLifetime)
+        await purchase.refreshEntitlements()
+        #expect(purchase.ownsLifetime)
+    }
+
+    @Test func restoreLeavesARefundedPurchaseOut() async throws {
+        await purchase.buy(.lifetime)
+        try session.refundTransaction(identifier: transaction(TLSInspectionProduct.lifetime).identifier)
+        #expect(await waitUntil { !purchase.hasAccess })
+        await purchase.applyLatestPurchases()
+        #expect(!purchase.hasAccess)
+    }
+
     @Test func subscriberSeesTheirOwnPrice() async throws {
         await purchase.buy(.monthly)
         #expect(await waitUntil { purchase.activePlan == .monthly })

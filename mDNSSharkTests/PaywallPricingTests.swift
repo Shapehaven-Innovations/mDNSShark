@@ -354,7 +354,7 @@ struct PaywallPricingTests {
     @Test func restoreSaysWhatIsActive() {
         #expect(PaywallPricing.restoreMessage(hasTLS: true, hasToolkit: false) == "Pro is active. It includes TLS Inspection and Toolkit.")
         #expect(PaywallPricing.restoreMessage(hasTLS: false, hasToolkit: true) == "Toolkit is active.")
-        #expect(PaywallPricing.restoreMessage(hasTLS: false, hasToolkit: false).hasPrefix("No active purchases"))
+        #expect(PaywallPricing.restoreMessage(hasTLS: false, hasToolkit: false).hasPrefix("Apple returned no active purchase"))
     }
 
     // MARK: the subscriber's own price
